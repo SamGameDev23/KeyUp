@@ -43,6 +43,15 @@ func (p *phraseology) defineKeyUpRules() {
 
 	cancelReceived := func(captured) string { return "CXLR" }
 	p.command("[ifr] cancellation received", cancelReceived)
+
+	// "Advise when you have the weather and approach request (at the
+	// Portland airport)": the pilot calls back with both.
+	weather := func(captured) string { return "ADVWX" }
+	request := "[and] [the] [notams] [and] [your] [approach] [request]"
+	p.command("advise [when] [you] [have] [the] weather "+request, weather)
+	p.command("advise [when] [you] [have] [the] weather "+request+" at|for [the] {airport} [airport]", weather)
+	p.command("advise [when] [you] [have] [the] weather "+request+" at|for [the] {misheard_words} [airport]", weather)
+	p.command("advise [when] [you] [have] [the] {airport} weather "+request, weather)
 	// "Cancellation" not understood: "I fellation received".
 	p.command("[ifr|i] {misheard_words} received", cancelReceived)
 	p.command("radar service terminated", func(captured) string { return "RST" })

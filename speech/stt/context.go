@@ -297,6 +297,11 @@ func typeAddresses(callsign, acType string) []string {
 			addresses = append(addresses, typeSpoken+" "+trailing3)
 		}
 	}
+	// KeyUp: "November" and the last three, the other abbreviated form
+	// (AIM 4-2-4), when it is shorter than the full callsign.
+	if len(callsign) > 4 {
+		addresses = append(addresses, "november "+trailing3)
+	}
 	return addresses
 }
 

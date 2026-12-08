@@ -614,6 +614,7 @@ func parseApproach(recs []ssaRecord, fixes map[string]Fix, navaids map[string]Na
 	*/
 
 	markTBarNoPT(transitions, recs, fixes, navaids)
+	keyUpMarkTAANoPT(appr.Type, transitions) // KeyUp
 
 	if len(transitions) == 1 {
 		appr.Waypoints = []av.WaypointArray{transitions[""]}

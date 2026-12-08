@@ -344,7 +344,9 @@ func (c ContactIntent) Render(rt *RadioTransmission, r *rand.Rand) {
 	case ContactGoodbye:
 		rt.Add("[goodbye|seeya]")
 	case ContactRadarTerminated:
-		rt.Add("[radar services terminated, seeya|radar services terminated, squawk VFR]")
+		// KeyUp: the code changes to 1200 either way, so the pilot always
+		// reads back the squawk.
+		rt.Add("[radar service terminated, squawk VFR|squawk VFR, good day|radar service terminated, squawk VFR, seeya]")
 	}
 }
 

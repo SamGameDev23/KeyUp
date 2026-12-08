@@ -447,6 +447,11 @@ func (CallsignSnippetFormatter) Spoken(r *rand.Rand, arg any) (string, error) {
 					return typeSpoken + " " + trailing3, nil
 				}
 			}
+			// KeyUp: no name for the type, so "November" and the last
+			// three.
+			if trailing3 := GetTrailing3Spoken(callsign); trailing3 != "" && len(callsign) > 4 {
+				return "november " + trailing3, nil
+			}
 		}
 
 		// Otherwise spell out the full registration

@@ -134,6 +134,7 @@ const (
 	PendingTransmissionSpontaneousReportingPointInSight                                // Unprompted reporting point "in sight"
 	PendingTransmissionEstablished                                                     // "Established" on the approach, as the controller asked
 	PendingTransmissionCancelIFR                                                       // KeyUp: cancelling IFR, in the air or after landing
+	PendingTransmissionWeatherReport                                                   // KeyUp: "we have the weather", with the approach request
 )
 
 // FutureFrequencyChange represents a pilot switching to a new frequency.
@@ -274,6 +275,9 @@ func (s *Sim) contactApplies(pc PendingContact) bool {
 
 	case PendingTransmissionCancelIFR:
 		return !ac.KeyUp.IFRCancelled
+
+	case PendingTransmissionWeatherReport:
+		return !ac.Nav.Approach.EffectivelyCleared()
 
 	default:
 		// A type without a rule above is never said.
@@ -947,6 +951,9 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 	case PendingTransmissionCancelIFR:
 		rt = s.keyUpCancelTransmission(ac)
 
+	case PendingTransmissionWeatherReport:
+		rt = s.keyUpWeatherTransmission(ac, r)
+
 	case PendingTransmissionRequestVisual:
 		runway := ""
 		if ac.Nav.Approach.Assigned != nil {
@@ -1008,10 +1015,20 @@ func contactPrefix(ac *Aircraft, ctrl *av.Controller, r *rand.Rand) *speech.Radi
 		heavySuper += " emergency aircraft"
 	}
 
-	csArg := speech.CallsignArg{
+	var csArg any = speech.CallsignArg{
 		Callsign:           ac.ADSBCallsign,
 		IsEmergency:        ac.EmergencyState != nil,
 		AlwaysFullCallsign: true,
+	}
+	// KeyUp: once the controller has used the abbreviated callsign, the
+	// pilot does too (AIM 4-2-4).
+	if strings.HasPrefix(string(ac.ADSBCallsign), "N") && ac.LastAddressingForm == AddressingFormTypeTrailing3 &&
+		ac.EmergencyState == nil {
+		csArg = speech.GACallsignArg{
+			Callsign:     ac.ADSBCallsign,
+			AircraftType: ac.AircraftType,
+			UseTypeForm:  true,
+		}
 	}
 
 	if ac.TypeOfFlight == av.FlightTypeDeparture {

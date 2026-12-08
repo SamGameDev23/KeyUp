@@ -27,6 +27,7 @@ import (
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/aviation/db"
+	"github.com/mmp/vice/math"
 	"github.com/mmp/vice/rand"
 	"github.com/mmp/vice/speech"
 	"github.com/mmp/vice/util"
@@ -39,7 +40,17 @@ const advisoryFrequency ControlPosition = "_CTAF"
 const (
 	// airborneCancelChance is how often a pilot cancels IFR in the air,
 	// when the weather at the airport is VMC.
-	airborneCancelChance = 0.4
+	airborneCancelChance = 0.3
+	// immediateCancelChance is how often a pilot cancels IFR in the
+	// readback of the change to the advisory frequency, close in and in
+	// VMC.
+	immediateCancelChance = 0.2
+	// immediateCancelDistance is how close to the airport, in nautical
+	// miles, a pilot may cancel at once.
+	immediateCancelDistance = 15
+	// haveWeatherChance is how often a pilot asked to advise when they
+	// have the weather already has it.
+	haveWeatherChance = 0.25
 	// cancelUnansweredTimeout is how long a pilot who cancelled waits for
 	// the controller to answer before giving up.
 	cancelUnansweredTimeout = 60 * time.Second
@@ -74,6 +85,10 @@ type KeyUpArrival struct {
 	CancelledAt    Time
 	// CancelAckedAt is when the controller said "IFR cancellation received".
 	CancelAckedAt Time
+	// WeatherReportAt is when the pilot, asked to advise when they have
+	// the weather, calls with it and their approach request.
+	WeatherReportAt Time
+
 	// HintsGiven records which training hints have been posted about the
 	// aircraft, so that each is posted only once.
 	HintsGiven uint8
@@ -138,6 +153,10 @@ func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (i
 		intent, err = s.IFRCancellationReceived(tcw, callsign)
 		return intent, true, err
 
+	case command == "ADVWX":
+		intent, err = s.AdviseWeather(tcw, callsign)
+		return intent, true, err
+
 	case command == "FC":
 		// "Frequency change approved" to an aircraft cleared for an
 		// approach to an airport without a tower releases it to the
@@ -164,7 +183,7 @@ func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (i
 		from := TCP(ac.ControllerFrequency)
 		intent, err = s.ContactTower(tcw, callsign, av.Frequency(freq))
 		if err == nil && ac.GotContactTower && ac.ControllerFrequency != from {
-			s.approveAdvisory(ac, from)
+			s.approveAdvisory(ac, from, false)
 			s.keyUpHint(ac, from, hintNoTower, fmt.Sprintf("%s has no control tower: say \"change to advisory frequency approved\" (7110.65 4-8-8)",
 				db.AirportDisplayId(ac.ArrivalAirport)))
 		}
@@ -206,7 +225,9 @@ func (s *Sim) ChangeToAdvisory(tcw TCW, callsign av.ADSBCallsign) (speech.Comman
 				})
 				return advisoryFrequencyIntent{VFR: true}
 			}
-			s.approveAdvisory(ac, TCP(ac.ControllerFrequency))
+			if s.approveAdvisory(ac, TCP(ac.ControllerFrequency), true) {
+				return advisoryFrequencyIntent{CancelNow: true}
+			}
 			return advisoryFrequencyIntent{}
 		})
 }
@@ -232,21 +253,56 @@ func advisoryRefusal(ac *Aircraft) speech.CommandIntent {
 	return ac.towerContactRefusal()
 }
 
-// approveAdvisory sends an IFR aircraft to the advisory frequency. It will
-// cancel IFR with the controller at tcp.
-func (s *Sim) approveAdvisory(ac *Aircraft, tcp TCP) {
+// approveAdvisory releases an IFR aircraft to the advisory frequency; it
+// will cancel IFR with the controller at tcp. In VMC the pilot may cancel
+// at once, if cancelNow allows it: then it stays on the frequency and true
+// is returned. Otherwise the pilot cancels later, in the air or after
+// landing.
+func (s *Sim) approveAdvisory(ac *Aircraft, tcp TCP, cancelNow bool) bool {
 	k := &ac.KeyUp
 	k.AdvisoryApproved = true
 	if tcp != "" && tcp != "_TOWER" && tcp != advisoryFrequency {
 		k.CancelTCP = tcp
 	}
 	ac.GotContactTower = true
-	s.setControllerFrequency(ac, advisoryFrequency)
 
-	if k.AirborneCancelAt.IsZero() && s.airportIsVMC(ac.ArrivalAirport) && s.Rand.Float32() < airborneCancelChance {
-		delay := s.Rand.Float32Range(10, 60)
-		k.AirborneCancelAt = s.State.SimTime.Add(time.Duration(delay * float32(time.Second)))
+	if s.airportIsVMC(ac.ArrivalAirport) {
+		_, human := s.ControlPositions[k.CancelTCP]
+		human = human && !s.isVirtualController(k.CancelTCP)
+		near := math.NMDistance2LL(ac.Position(), ac.ArrivalAirportLocation()) < immediateCancelDistance
+		switch u := s.Rand.Float32(); {
+		case cancelNow && human && near && u < immediateCancelChance:
+			k.IFRCancelled = true
+			k.CancelledAt = s.State.SimTime
+			return true
+		case k.AirborneCancelAt.IsZero() && u < immediateCancelChance+airborneCancelChance:
+			delay := s.Rand.Float32Range(10, 60)
+			k.AirborneCancelAt = s.State.SimTime.Add(time.Duration(delay * float32(time.Second)))
+		}
 	}
+	s.setControllerFrequency(ac, advisoryFrequency)
+	return false
+}
+
+// AdviseWeather asks the pilot of an IFR arrival to advise when they have
+// the weather at the airport and their approach request. Most call back
+// with it a little later; some have it already.
+func (s *Sim) AdviseWeather(tcw TCW, callsign av.ADSBCallsign) (speech.CommandIntent, error) {
+	return s.dispatchControlledAircraftCommand(tcw, callsign,
+		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
+			if ac.FlightRules != av.FlightRulesIFR {
+				return speech.MakeUnableIntent("unable. We're VFR")
+			}
+			if !ac.IsArrival() {
+				return notLandingHere
+			}
+			if s.Rand.Float32() < haveWeatherChance {
+				return weatherReportIntent{Approach: s.requestedApproach(ac)}
+			}
+			delay := s.Rand.Float32Range(20, 60)
+			ac.KeyUp.WeatherReportAt = s.State.SimTime.Add(time.Duration(delay * float32(time.Second)))
+			return weatherWilcoIntent{}
+		})
 }
 
 // IFRCancellationReceived acknowledges the pilot's cancellation of IFR
@@ -310,6 +366,13 @@ func (s *Sim) keyUpUpdate() {
 			continue
 		}
 		k := &ac.KeyUp
+		if !k.WeatherReportAt.IsZero() && now.After(k.WeatherReportAt) {
+			k.WeatherReportAt = Time{}
+			tcp := TCP(ac.ControllerFrequency)
+			if _, ok := s.ControlPositions[tcp]; ok && !s.isVirtualController(tcp) {
+				s.enqueuePilotTransmission(callsign, tcp, PendingTransmissionWeatherReport)
+			}
+		}
 		if !k.AdvisoryApproved && !k.Landed {
 			continue
 		}
@@ -390,7 +453,18 @@ func (s *Sim) keyUpCancelTransmission(ac *Aircraft) *speech.RadioTransmission {
 		return speech.MakeContactTransmission("[on the ground at {airport}|we're down at {airport}|landed {airport}], [cancel IFR|cancelling IFR|please cancel our IFR]",
 			ac.ArrivalAirport)
 	}
-	return speech.MakeContactTransmission("[we'd like to cancel IFR|cancel IFR|we have the field, cancel IFR]")
+	miles := int(math.NMDistance2LL(ac.Position(), ac.ArrivalAirportLocation()) + 0.5)
+	return speech.MakeContactTransmission("[{num} miles out, we'd like to cancel IFR in the air|we'd like to cancel IFR now, {num} miles from the field|field in sight {num} miles out, cancel IFR in the air]",
+		max(miles, 1))
+}
+
+// keyUpWeatherTransmission is the pilot's call with the weather and their
+// approach request.
+func (s *Sim) keyUpWeatherTransmission(ac *Aircraft, r *rand.Rand) *speech.RadioTransmission {
+	rt := speech.MakeContactTransmission("[we have the weather at {airport}|we've got the {airport} weather|we have the {airport} weather]",
+		ac.ArrivalAirport)
+	speech.ApproachRequestIntent{Approach: s.requestedApproach(ac)}.Render(rt, r)
+	return rt
 }
 
 // keyUpCancelDelivered is called once the pilot has said that they cancel
@@ -439,15 +513,38 @@ func (s *Sim) keyUpHint(ac *Aircraft, tcp TCP, hint uint8, text string) {
 	})
 }
 
+// weatherWilcoIntent is the pilot's answer to "advise when you have the
+// weather".
+type weatherWilcoIntent struct{}
+
+func (weatherWilcoIntent) Render(rt *speech.RadioTransmission, r *rand.Rand) {
+	rt.Add("[wilco|will do|we'll advise|we'll call you with the weather]")
+}
+
+// weatherReportIntent is the pilot's answer to "advise when you have the
+// weather" when they already have it.
+type weatherReportIntent struct {
+	Approach string
+}
+
+func (w weatherReportIntent) Render(rt *speech.RadioTransmission, r *rand.Rand) {
+	rt.Add("[we already have the weather|we have the weather already|we've got the weather]")
+	speech.ApproachRequestIntent{Approach: w.Approach}.Render(rt, r)
+}
+
 // advisoryFrequencyIntent is the pilot's readback of a change to the
 // advisory frequency.
 type advisoryFrequencyIntent struct {
-	AtFix string // for a change at a fix
-	VFR   bool
+	AtFix     string // for a change at a fix
+	VFR       bool
+	CancelNow bool // the pilot cancels IFR right away and stays on frequency
 }
 
 func (a advisoryFrequencyIntent) Render(rt *speech.RadioTransmission, r *rand.Rand) {
 	switch {
+	case a.CancelNow:
+		rt.Add("[we'd like to cancel IFR now|we have the field, we can cancel IFR now|we'll cancel IFR now if that works]")
+		return
 	case a.AtFix != "":
 		rt.Add("[advisory at {fix}|at {fix} we'll go to advisory|switching to advisory at {fix}]", a.AtFix)
 	case a.VFR:

@@ -342,7 +342,9 @@ func (sp *Scope) drawSSAList(ctx *scope.Context, pw [2]float32, listStyle render
 
 		var altimeters []string
 		for _, ap := range airports {
-			if metar, ok := ctx.Client.State.METAR[ap]; ok {
+			// KeyUp: an airport with no weather report of its own shows the
+			// nearest one's altimeter setting.
+			if metar, ok := keyUpAltimeterMETAR(ctx, ap); ok {
 				altimeters = append(altimeters, db.AirportDisplayId(ap)+" "+fmt.Sprintf("%4.2fA", metar.Altimeter_inHg())) // 2-79: A -> automatic
 			}
 		}

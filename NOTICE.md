@@ -13,12 +13,29 @@ the GNU Public License, Version 3."
 
 ## Changes made in KeyUp (most recent first)
 
+- 2026-12-08: RNAV approaches with a hold in lieu of a procedure turn at an
+  initial approach fix that no other one feeds are treated as having a TAA
+  straight-in area: an aircraft that comes to the fix from within 90 degrees
+  of the final course does not fly the hold (aviation/db/keyup_taa.go,
+  aviation/db/arinc424_procs.go).
+- 2026-12-08: "Advise when you have the weather and approach request": the
+  pilot calls back with the weather and an approach request (or has it
+  already). A pilot released to the advisory frequency in VMC may cancel IFR
+  right away in the readback; one that cancels in the air says so. The
+  readback of "radar service terminated" always includes "squawk VFR". "November"
+  and the last three characters are understood as an abbreviated callsign,
+  and once the controller has abbreviated a GA callsign the pilot uses the
+  abbreviated form when calling too (AIM 4-2-4). Files: sim/radio.go,
+  speech/intent_clearance.go, speech/telephony.go, speech/stt/context.go.
 - 2026-12-08: In STARS, the Delete key followed by a click on an aircraft
   deletes it (stars/commands.go). Arrivals to an airport other than the
   facility's own say where they are landing when they check in ("at six
   thousand, inbound Portland").
   Asked for their approach request, pilots ask for an ILS or RNAV approach
   more often and a visual about one time in six (sim/approach.go).
+  The SSA altimeter list shows an airport without a weather report of its
+  own with the altimeter setting of the nearest airport that has one
+  (stars/keyup_ssa.go, stars/ssa.go).
 - 2026-12-08: IFR arrivals to airports without a control tower (7110.65
   4-8-8, 4-2-10, 5-1-9). New file sim/keyup_uncontrolled.go and
   speech/stt/phraseology_keyup.go; small hooks in sim/aircraft.go,
