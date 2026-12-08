@@ -619,7 +619,7 @@ func runGUI(config *Config, configErr error, lg *log.Logger) error {
 		nav.InitNavLog(*navLog, *navLogCategories, *navLogCallsign)
 		mgr, errorLogger = client.MakeServerManager(*serverAddress,
 			func() bool { return !config.DisableTextToSpeech && plat.AudioPlaybackError() == nil },
-			func() bool { return !config.InhibitDataSharing }, config.STTReporterID, &config.BenchmarkedModel, lg,
+			func() bool { return false /* KeyUp: never send recordings/flight records to the vice server */ }, config.STTReporterID, &config.BenchmarkedModel, lg,
 			func(c *client.ControlClient) { // updated client
 				if c != nil {
 					// Determine if this is a STARS or ERAM scenario
@@ -731,7 +731,7 @@ func runGUI(config *Config, configErr error, lg *log.Logger) error {
 	ttsErrorShown := false
 
 	for {
-		plat.SetWindowTitle("vice: " + controlClient.Status())
+		plat.SetWindowTitle("KeyUp: " + controlClient.Status())
 
 		if controlClient == nil {
 			SetDiscordStatus(DiscordStatus{Start: mgr.ConnectionStartTime()}, config, lg)

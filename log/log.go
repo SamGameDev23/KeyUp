@@ -59,7 +59,7 @@ func ConfigDir() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("unable to find user config dir: %w", err)
 	}
-	return filepath.Join(dir, "ViceTrainer"), nil
+	return filepath.Join(dir, "KeyUp"), nil // KeyUp: own settings folder, separate from vice
 }
 
 // configDir is ConfigDir for the places that log to it: a logger that can't

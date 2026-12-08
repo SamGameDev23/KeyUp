@@ -1,3 +1,17 @@
+KeyUp
+=====
+
+**KeyUp** is an ATC training tool for VATSIM controllers to practise between
+mentor sessions: voice-only, with a CRC-like workflow. It is a modified
+version of **vice** by Matt Pharr and the vice contributors
+(https://github.com/mmp/vice, https://pharr.org/vice), and like vice it is
+licensed under the GNU General Public License, version 3 (see LICENSE.txt).
+
+KeyUp is not affiliated with or endorsed by vice, VATSIM or vNAS.
+See NOTICE.md for what KeyUp changes. The original vice README follows.
+
+---
+
 vice
 ====
 

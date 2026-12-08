@@ -66,10 +66,6 @@ func uiShowDiscordOptInDialog(p platform.Platform, config *Config) {
 	uiShowModalDialog(gui.NewModalDialog(&DiscordOptInModalClient{config: config}, p), true)
 }
 
-func uiShowDataSharingOptInDialog(p platform.Platform, config *Config) {
-	uiShowModalDialog(gui.NewModalDialog(&DataSharingOptInModalClient{config: config}, p), true)
-}
-
 func uiShowTargetGenCommandModeDialog(p platform.Platform, config *Config) {
 	client := &NotifyTargetGenModalClient{notifiedNew: &config.NotifiedTargetGenMode}
 	uiShowModalDialog(gui.NewModalDialog(client, p), true)
@@ -386,59 +382,7 @@ func (d *DiscordOptInModalClient) Draw() int {
 	return -1
 }
 
-type DataSharingOptInModalClient struct {
-	config *Config
-}
-
-func (s *DataSharingOptInModalClient) Title() string {
-	return "Data Sharing to Improve vice"
-}
-
-func (s *DataSharingOptInModalClient) Opening() {}
-
-func (s *DataSharingOptInModalClient) Buttons() []gui.DialogButton {
-	return []gui.DialogButton{
-		{
-			Text: "Ok",
-			Action: func() bool {
-				s.config.AskedDataSharingOptIn = true
-				return true
-			},
-		},
-	}
-}
-
-func (s *DataSharingOptInModalClient) Draw() int {
-	style := imgui.CurrentStyle()
-	spc := style.ItemSpacing()
-	spc.Y -= 4
-	imgui.PushStyleVarVec2(imgui.StyleVarItemSpacing, spc)
-
-	imgui.Text("By default, vice sends information about vice sessions to the vice server.")
-	imgui.Text("The vice developers use this to test and improve vice.")
-	imgui.Text("")
-	imgui.Text("When you give instructions by voice, vice sends a recording of each")
-	imgui.Text("transmission, its transcript, and information about the aircraft in your sim.")
-	imgui.Text("")
-	imgui.Text("It also sends a record of each aircraft's flight path and the instructions that")
-	imgui.Text("were issued to it.")
-	imgui.Text("")
-	imgui.Text("Neither one contains information about you other than your voice.")
-	imgui.Text("")
-	imgui.Text("If you do not want vice to do this, you can disable this feature using the")
-	imgui.Text("checkbox below. You can also change this setting any time in the future in")
-	imgui.Text("the settings window " + gui.Icons.Cog + " via the menu bar.")
-
-	imgui.PopStyleVar()
-
-	imgui.Text("")
-
-	send := !s.config.InhibitDataSharing
-	imgui.Checkbox("Send voice recordings and flight records to the vice server", &send)
-	s.config.InhibitDataSharing = !send
-
-	return -1
-}
+// KeyUp: the data-sharing opt-in dialog was removed; KeyUp never shares data with the vice server.
 
 type NotifyTargetGenModalClient struct {
 	notifiedNew *bool

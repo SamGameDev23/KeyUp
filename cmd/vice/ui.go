@@ -138,9 +138,7 @@ func uiInit(r renderer.Renderer, p platform.Platform, config *Config, lg *log.Lo
 	if !config.AskedDiscordOptIn {
 		uiShowDiscordOptInDialog(p, config)
 	}
-	if !config.AskedDataSharingOptIn {
-		uiShowDataSharingOptInDialog(p, config)
-	}
+	// KeyUp never shares data with the vice server, so there is nothing to opt in to.
 	if !config.NotifiedTargetGenMode {
 		uiShowTargetGenCommandModeDialog(p, config)
 	}
@@ -404,13 +402,18 @@ func showAboutDialog() {
 	}
 
 	gui.PushFont(ui.aboutFont)
-	center("vice")
-	center(gui.Icons.Copyright + "2023-2026 Matt Pharr")
+	center("KeyUp")
+	center("An ATC training tool, a modified version of vice")
+	center("vice " + gui.Icons.Copyright + "2023-2026 Matt Pharr and the vice contributors")
 	center("Licensed under the GPL, Version 3")
 	if imgui.IsItemHovered() && imgui.IsMouseClickedBool(imgui.MouseButton(0)) {
 		browser.OpenURL("https://www.gnu.org/licenses/gpl-3.0.html")
 	}
-	center("Source code: " + gui.Icons.Github)
+	center("KeyUp source code: " + gui.Icons.Github)
+	if imgui.IsItemHovered() && imgui.IsMouseClickedBool(imgui.MouseButton(0)) {
+		browser.OpenURL("https://github.com/SamGameDev23/KeyUp")
+	}
+	center("Original vice source code: " + gui.Icons.Github)
 	if imgui.IsItemHovered() && imgui.IsMouseClickedBool(imgui.MouseButton(0)) {
 		browser.OpenURL("https://github.com/mmp/vice")
 	}

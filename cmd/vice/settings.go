@@ -52,9 +52,7 @@ func uiDrawSettingsWindow(c *client.ControlClient, config *Config, activeRadarSc
 	imgui.Checkbox("Update Discord activity status", &update)
 	config.InhibitDiscordActivity = !update
 
-	send := !config.InhibitDataSharing
-	imgui.Checkbox("Send voice recordings and flight records to the vice server", &send)
-	config.InhibitDataSharing = !send
+	// KeyUp: no data sharing with the vice server (see main.go), so no checkbox.
 
 	imgui.Checkbox("Do not show scenario briefs at the start of scenarios", &config.NoBriefAtScenarioStart)
 
