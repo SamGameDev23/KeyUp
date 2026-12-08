@@ -628,11 +628,11 @@ func (sp *Scope) consumeMouseEvents(ctx *scope.Context, ghosts []*av.GhostTrack,
 	if ctx.Mouse.Released[platform.MouseButtonPrimary] {
 
 		if ctx.Keyboard != nil && ctx.Keyboard.KeyControl() {
+			// KeyUp: Ctrl+click opens the flight plan window, as in CRC.
+			// (The middle button still highlights a track.)
 			if trk, _ := sp.tryGetClosestTrack(ctx, ctx.Mouse.Pos, transforms); trk != nil {
-				if state := sp.TrackState[trk.ADSBCallsign]; state != nil {
-					state.IsSelected = !state.IsSelected
-					return
-				}
+				scope.KeyUpRequestFlightPlanWindow(trk.ADSBCallsign)
+				return
 			}
 		}
 
@@ -724,17 +724,9 @@ func (sp *Scope) consumeMouseEvents(ctx *scope.Context, ghosts []*av.GhostTrack,
 			}
 			// Otherwise leave sp.dwellAircraft as is
 		}
-	} else {
-		if trk, _ := sp.tryGetClosestTrack(ctx, ctx.Mouse.Pos, transforms); trk != nil {
-			ps := sp.currentPrefs()
-			style := renderer.TextStyle{
-				Font:  sp.systemFont(ctx, ps.CharSize.Datablocks),
-				Color: ps.Brightness.FullDatablocks.ScaleRGB(sp.Colors.List),
-			}
-			pac := transforms.WindowFromLatLongP(sp.TrackState[trk.ADSBCallsign].track.Location)
-			scope.DrawPausedAircraftState(ctx, trk, pac, style, transforms, cb)
-		}
 	}
+	// KeyUp: no aircraft information box while paused; the flight plan
+	// window (Ctrl+click) shows the flight plan.
 }
 
 func (sp *Scope) setCommandMode(ctx *scope.Context, mode CommandMode) {

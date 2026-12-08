@@ -116,6 +116,7 @@ func New(config *platform.Config, lg *log.Logger) (platform.Window, error) {
 		glfw3.Terminate()
 		return nil, fmt.Errorf("failed to create window: %w", err)
 	}
+	keyUpSetWindowIcon(window) // KeyUp
 	if config.MainWindowSquare {
 		window.SetAspectRatio(1, 1)
 	}

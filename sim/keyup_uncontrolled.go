@@ -161,6 +161,25 @@ func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (i
 		intent, err = s.AdviseWeather(tcw, callsign)
 		return intent, true, err
 
+	case command == "SQ1200":
+		// Heard alone after the pilot cancelled IFR, "squawk VFR" is
+		// what was understood of "IFR cancellation received, radar
+		// service terminated, squawk VFR".
+		if ac, ok := s.Aircraft[callsign]; ok && ac.KeyUp.IFRCancelled && ac.KeyUp.CancelAckedAt.IsZero() &&
+			s.pendingFrequencyExit(callsign) == nil {
+			ac.KeyUp.CancelAckedAt = s.State.SimTime
+			if ac.KeyUp.Landed {
+				s.leaveForAdvisory(ac)
+				return keyUpGoodDayIntent{}, true, nil
+			}
+			intent, err = s.RadarServicesTerminated(tcw, callsign, 0)
+			return intent, true, err
+		}
+
+	case command == "AFF":
+		intent, err = s.ConfirmFacility(tcw, callsign)
+		return intent, true, err
+
 	case command == "VR":
 		intent, err = s.VectorReason(tcw, callsign)
 		return intent, true, err
@@ -209,7 +228,15 @@ func (s *Sim) ChangeToAdvisory(tcw TCW, callsign av.ADSBCallsign) (speech.Comman
 			if k.IFRCancelled {
 				// "Frequency change approved" after the cancellation: the
 				// pilot leaves. "Radar service terminated" would have
-				// done that already.
+				// done that already. On the ground there is no radar
+				// service to terminate.
+				if k.Landed {
+					s.leaveForAdvisory(ac)
+					if k.CancelAckedAt.IsZero() {
+						return keyUpGoodDayIntent{}
+					}
+					return nil // "good day" was said for the cancellation
+				}
 				if s.pendingFrequencyExit(ac.ADSBCallsign) == nil {
 					s.keyUpHint(ac, k.CancelTCP, hintRadarTerminated, fmt.Sprintf("%s: after an IFR cancellation, say \"radar service terminated\" (7110.65 5-1-9)",
 						ac.ADSBCallsign))
@@ -318,10 +345,17 @@ func (s *Sim) AdviseWeather(tcw TCW, callsign av.ADSBCallsign) (speech.CommandIn
 func (s *Sim) IFRCancellationReceived(tcw TCW, callsign av.ADSBCallsign) (speech.CommandIntent, error) {
 	return s.dispatchControlledAircraftCommand(tcw, callsign,
 		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
-			if !ac.KeyUp.IFRCancelled {
+			k := &ac.KeyUp
+			if !k.IFRCancelled {
 				return speech.MakeUnableIntent("[we haven't cancelled IFR yet|say again, we're still IFR]")
 			}
-			ac.KeyUp.CancelAckedAt = s.State.SimTime
+			k.CancelAckedAt = s.State.SimTime
+			if k.Landed {
+				// On the ground, radar service has ended with the landing
+				// (7110.65 5-1-9): the pilot is done.
+				s.leaveForAdvisory(ac)
+				return keyUpGoodDayIntent{}
+			}
 			return nil
 		})
 }
@@ -402,7 +436,7 @@ func (s *Sim) keyUpUpdate() {
 
 		terminated := ac.ControllerFrequency == "" || ac.ControllerFrequency == advisoryFrequency ||
 			s.pendingFrequencyExit(callsign) != nil
-		if !k.CancelAckedAt.IsZero() && !terminated && now.Sub(k.CancelAckedAt) > radarTerminatedGrace {
+		if !k.Landed && !k.CancelAckedAt.IsZero() && !terminated && now.Sub(k.CancelAckedAt) > radarTerminatedGrace {
 			s.keyUpHint(ac, k.CancelTCP, hintRadarTerminated, fmt.Sprintf("%s: after \"IFR cancellation received\", also say \"radar service terminated\" (7110.65 5-1-9)",
 				callsign))
 			s.leaveForAdvisory(ac)
@@ -469,7 +503,7 @@ func (s *Sim) keyUpCancelTransmission(ac *Aircraft) *speech.RadioTransmission {
 // keyUpWeatherTransmission is the pilot's call with the weather and their
 // approach request.
 func (s *Sim) keyUpWeatherTransmission(ac *Aircraft, r *rand.Rand) *speech.RadioTransmission {
-	rt := speech.MakeContactTransmission("[we have the weather at {airport}|we've got the {airport} weather|we have the {airport} weather]",
+	rt := speech.MakeContactTransmission("[we have the weather at {airport}|we've got the weather at {airport}|we have the weather for {airport}]",
 		ac.ArrivalAirport)
 	speech.ApproachRequestIntent{Approach: s.requestedApproach(ac)}.Render(rt, r)
 	return rt
@@ -527,6 +561,13 @@ func (s *Sim) keyUpHint(ac *Aircraft, tcp TCP, hint uint8, text string) {
 		ToController: tcp,
 		WrittenText:  "KeyUp: " + text,
 	})
+}
+
+// keyUpGoodDayIntent is a pilot's goodbye on leaving the frequency.
+type keyUpGoodDayIntent struct{}
+
+func (keyUpGoodDayIntent) Render(rt *speech.RadioTransmission, r *rand.Rand) {
+	rt.Add("[good day|thanks, good day|good day, thanks for the help]")
 }
 
 // weatherWilcoIntent is the pilot's answer to "advise when you have the

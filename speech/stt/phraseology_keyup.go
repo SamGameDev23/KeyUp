@@ -56,6 +56,12 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("[ifr|i] {misheard_words} received", cancelReceived)
 	p.command("radar service terminated", func(captured) string { return "RST" })
 
+	// "Affirmative, you're talking to Nashville Approach", to a pilot who
+	// asked whether this is the facility.
+	affirm := func(captured) string { return "AFF" }
+	p.command("[affirm|affirmative|yes] [you're|you are] talking|talk|speaking to [the] {any_word} approach|departure", affirm)
+	p.command("affirm|affirmative [this is] [the] {any_word} approach|departure", affirm)
+
 	// The purpose of a vector, given when the pilot asks for it.
 	reason := func(captured) string { return "VR" }
 	p.command("[it's|that's|it|that] [is] [a] vector|vectors for spacing|sequencing|sequence|traffic|weather|delay", reason)

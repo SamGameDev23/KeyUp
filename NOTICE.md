@@ -13,6 +13,13 @@ the GNU Public License, Version 3."
 
 ## Changes made in KeyUp (most recent first)
 
+- 2026-12-08: The main window shows the KeyUp icon (platform/glfw). On the
+  ground, "IFR cancellation received" (with "frequency change approved") is
+  all the pilot needs (7110.65 5-1-9: radar service ends with the landing);
+  "squawk VFR" heard alone after an airborne cancellation counts as "radar
+  service terminated". The coach's facility check is less strict and uses
+  the same name as the pilot; "affirmative, you're talking to Nashville
+  Approach" gets a roger. "We have the weather at Murfreesboro".
 - 2026-12-08: Placeholder KeyUp icon (a radar antenna patch) in place of the
   vice icon: cmd/vice/icons/windows/*.png, cmd/vice/icons/generic/*.png, source
   cmd/vice/icons/generic/keyup-icon.svg.
@@ -59,6 +66,17 @@ the GNU Public License, Version 3."
   The SSA altimeter list shows an airport without a weather report of its
   own with the altimeter setting of the nearest airport that has one
   (stars/keyup_ssa.go, stars/ssa.go).
+- 2026-12-08: Flight plan window, as in CRC (cmd/vice/keyup_fpwindow.go,
+  scope/keyup_fpwindow.go, sim/keyup_flightplan.go; hooks in sim/flightplan.go,
+  stars/commands.go, cmd/vice/ui.go and cmd/vice/config.go). Ctrl+click on a
+  track opens it with AID, CID, BCN (with an assign button), TYP, EQP, DEP,
+  DEST, SPD, ALT ("VFR/025" for VFR), RTE and RMK; Amend changes the flight
+  plan (the strip) only, and an aircraft without one gets an empty plan to
+  create. One window, whose position is kept. Ctrl+click no longer
+  highlights a track (the middle button still does), and the aircraft
+  information box shown while paused is removed. FlightPlan has a Remarks
+  field and FlightPlanSpecifier sets the departure and arrival airports,
+  cruise speed, route and remarks.
 - 2026-12-08: IFR arrivals to airports without a control tower (7110.65
   4-8-8, 4-2-10, 5-1-9). New file sim/keyup_uncontrolled.go and
   speech/stt/phraseology_keyup.go; small hooks in sim/aircraft.go,

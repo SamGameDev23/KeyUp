@@ -359,6 +359,8 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 			applyPinWindowClass("Flight Strips", config, p)
 			config.FlightStripWindow.DrawWindow(&ui.showFlightStrips, controlClient, p, config.UnpinnedWindows, lg)
 		}
+
+		keyUpDrawFlightPlanWindow(controlClient, config, p) // KeyUp
 	}
 
 	for _, event := range events {

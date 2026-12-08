@@ -149,6 +149,7 @@ type FlightPlan struct {
 
 	Location math.Point2LL
 	Route    string
+	Remarks  string // KeyUp: the flight plan window's RMK
 
 	PointOuts                   []PointOut
 	PointOutHistory             []ControlPosition
@@ -537,6 +538,7 @@ func (fp *FlightPlan) Update(spec FlightPlanSpecifier, sim *Sim) (err error) {
 	if spec.ForceACTypeDisplayEndTime.IsSet {
 		fp.ForceACTypeDisplayEndTime = spec.ForceACTypeDisplayEndTime.Get()
 	}
+	spec.keyUpApply(fp)
 	return
 }
 
@@ -602,6 +604,13 @@ type FlightPlanSpecifier struct {
 	InhibitACTypeDisplay      util.Optional[bool]
 	AutoHandoffInhibited      util.Optional[bool]
 	ForceACTypeDisplayEndTime util.Optional[Time]
+
+	// KeyUp: fields of the flight plan window (keyup_flightplan.go).
+	DepartureAirport util.Optional[av.ICAOAirportCode]
+	ArrivalAirport   util.Optional[av.ICAOAirportCode]
+	CruiseSpeed      util.Optional[int]
+	Route            util.Optional[string]
+	Remarks          util.Optional[string]
 }
 
 func (s FlightPlanSpecifier) GetFlightPlan(localPool *av.LocalSquawkCodePool,
@@ -652,6 +661,7 @@ func (s FlightPlanSpecifier) GetFlightPlan(localPool *av.LocalSquawkCodePool,
 
 		ManuallyCreated: true, // Always for ones created via a fp specifier
 	}
+	s.keyUpApply(&sfp)
 
 	if perf, ok := db.DB.AircraftPerformance[sfp.AircraftType]; ok {
 		sfp.CWTCategory = perf.Category.CWT

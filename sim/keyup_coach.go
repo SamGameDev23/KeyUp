@@ -34,6 +34,9 @@ type KeyUpCoach struct {
 	// Vectored is set once the first vector off the route was checked.
 	Vectored bool
 
+	// AskedFacility is set while the pilot waits for the controller to
+	// confirm the facility.
+	AskedFacility bool
 	// AskedReason is set while the pilot waits for the purpose of the
 	// vector they asked about.
 	AskedReason bool
@@ -94,9 +97,13 @@ func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, execu
 		c.IdentifiedTo = before.tcp
 		if ctrl := s.State.Controllers[before.tcp]; ctrl != nil && ctrl.RadioName != "" {
 			if !keyUpSaysFacility(said, ctrl.RadioName) {
+				// The name as the pilot says it ({actrl} makes "Departure"
+				// "Approach").
+				name := strings.Replace(ctrl.RadioName, "Departure", "Approach", 1)
 				s.keyUpCoachHint(before.tcp, fmt.Sprintf("%s: on the first transmission to an aircraft, say \"%s\" (7110.65 2-4-8)",
-					callsign, ctrl.RadioName))
+					callsign, name))
 				questions = append(questions, coachQuestionIntent{Text: "[confirm this is {actrl}?|is this {actrl}?]", Ctrl: ctrl})
+				c.AskedFacility = true
 			}
 		}
 	}
@@ -150,8 +157,7 @@ func (s *Sim) keyUpAppendQuestions(callsign av.ADSBCallsign, tr *speech.RadioTra
 func keyUpSaysFacility(said, radioName string) bool {
 	city := strings.ToLower(strings.Fields(radioName + " x")[0])
 	notFacility := map[string]bool{"the": true, "rnav": true, "ils": true, "visual": true, "localizer": true,
-		"gps": true, "vor": true, "expect": true, "cleared": true, "for": true, "runway": true, "missed": true,
-		"straight-in": true, "in": true, "an": true, "a": true}
+		"gps": true, "vor": true, "cleared": true, "runway": true, "missed": true, "straight-in": true}
 	words := strings.Fields(said)
 	for i, w := range words {
 		if w == city {
@@ -181,6 +187,19 @@ func (s *Sim) VectorReason(tcw TCW, callsign av.ADSBCallsign) (speech.CommandInt
 				return nil
 			}
 			ac.KeyUp.Coach.AskedReason = false
+			return speech.RogerIntent{}
+		})
+}
+
+// ConfirmFacility is the controller's "affirmative" to a pilot who asked
+// whether this is the facility; the pilot acknowledges it.
+func (s *Sim) ConfirmFacility(tcw TCW, callsign av.ADSBCallsign) (speech.CommandIntent, error) {
+	return s.dispatchControlledAircraftCommand(tcw, callsign,
+		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
+			if !ac.KeyUp.Coach.AskedFacility {
+				return nil
+			}
+			ac.KeyUp.Coach.AskedFacility = false
 			return speech.RogerIntent{}
 		})
 }
