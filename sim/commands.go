@@ -538,6 +538,10 @@ func (s *Sim) ContactAtAltitude(tcw TCW, callsign av.ADSBCallsign, altitude int,
 // change (TO, TO/(frequency), or FC) to make later, at fix if it is given,
 // or the pilot's answer if they are unable to make it.
 func (s *Sim) laterContactReadback(tcw TCW, ac *Aircraft, command, fix string) speech.CommandIntent {
+	if command == "ADV" {
+		// KeyUp: the change to the advisory frequency.
+		return s.advisoryReadback(ac, fix)
+	}
 	if freq, tower := strings.CutPrefix(command, "TO"); tower {
 		if unable := ac.towerContactRefusal(); unable != nil {
 			return unable

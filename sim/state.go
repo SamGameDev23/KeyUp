@@ -195,7 +195,9 @@ func makeDerivedState(s *Sim) DerivedState {
 	// Build Tracks from Aircraft
 	ds.Tracks = make(map[av.ADSBCallsign]*Track)
 	for callsign, ac := range util.SortedMap(s.Aircraft) {
-		if !s.isRadarVisible(ac) {
+		// KeyUp: an aircraft on the ground waiting to cancel IFR stays
+		// visible so that the controller can answer it.
+		if !s.isRadarVisible(ac) && !ac.KeyUp.Landed {
 			continue
 		}
 

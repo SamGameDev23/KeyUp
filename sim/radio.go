@@ -133,6 +133,7 @@ const (
 	PendingTransmissionReportingPointInSight                                           // Delayed reporting point "in sight" after "looking"
 	PendingTransmissionSpontaneousReportingPointInSight                                // Unprompted reporting point "in sight"
 	PendingTransmissionEstablished                                                     // "Established" on the approach, as the controller asked
+	PendingTransmissionCancelIFR                                                       // KeyUp: cancelling IFR, in the air or after landing
 )
 
 // FutureFrequencyChange represents a pilot switching to a new frequency.
@@ -270,6 +271,9 @@ func (s *Sim) contactApplies(pc PendingContact) bool {
 
 	case PendingTransmissionSpontaneousReportingPointInSight:
 		return ac.SightedReportingPoint != nil && !ac.Nav.Approach.EffectivelyCleared()
+
+	case PendingTransmissionCancelIFR:
+		return !ac.KeyUp.IFRCancelled
 
 	default:
 		// A type without a rule above is never said.
@@ -504,6 +508,9 @@ func (s *Sim) deliverContact(pc PendingContact, pt PilotTransmission) {
 
 	case PendingTransmissionGoAround:
 		ac.SentAroundForSpacing = false
+
+	case PendingTransmissionCancelIFR:
+		s.keyUpCancelDelivered(ac)
 	}
 
 	s.eventStream.Post(Event{
@@ -935,6 +942,9 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 	case PendingTransmissionEstablished:
 		rt = &speech.RadioTransmission{Type: speech.RadioTransmissionContact}
 		ac.establishedReport().Render(rt, r)
+
+	case PendingTransmissionCancelIFR:
+		rt = s.keyUpCancelTransmission(ac)
 
 	case PendingTransmissionRequestVisual:
 		runway := ""

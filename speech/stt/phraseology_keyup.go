@@ -1,0 +1,46 @@
+// speech/stt/phraseology_keyup.go
+// Copyright(c) KeyUp contributors, licensed under the GNU Public License, Version 3.
+// SPDX: GPL-3.0-only
+
+package stt
+
+// defineKeyUpRules adds KeyUp's phraseology for IFR arrivals to airports
+// without a tower: the change to the advisory frequency (7110.65 4-8-8),
+// how to cancel IFR and its acknowledgment (4-2-10), and the traffic
+// statement that goes with them.
+func (p *phraseology) defineKeyUpRules() {
+	advisory := func(captured) string { return "ADV" }
+	p.command("change to advisory [frequency] [approved]", advisory).in(categoryContact)
+	p.command("advisory frequency [change] approved", advisory).in(categoryContact)
+	p.command("frequency change approved", advisory).in(categoryContact)
+
+	atFix := func(c captured) string { return "A" + c.str(0) + "/ADV" }
+	p.command("change to advisory [frequency] [approved] at {contact_fix}", atFix).in(categoryContact)
+	p.command("at {contact_fix} change to advisory [frequency] [approved]", atFix).in(categoryContact)
+	p.command("frequency change approved at {contact_fix}", atFix).in(categoryContact)
+	p.command("at {contact_fix} frequency change approved", atFix).in(categoryContact)
+
+	// "No traffic observed between you and the Lebanon airport."
+	p.remark(kindInformational, "no [known] traffic observed")
+	p.remark(kindInformational, "no [known] traffic observed between you and [the] {airport} [airport]")
+	p.remark(kindInformational, "no [known] traffic observed between you and [the] {misheard_words} [airport]")
+
+	// Or, when there is traffic, a traffic advisory about the airport
+	// instead (7110.65 2-1-21): "traffic in the left pattern runway one
+	// niner", "traffic is a Cessna on left downwind runway three two",
+	// "departure holding short runway two".
+	where := "[in|on] [the] left|right [hand] [traffic] pattern|downwind|base|crosswind|upwind [for] [runway {runway_number}]"
+	p.remark(kindInformational, "traffic [is] "+where)
+	p.remark(kindInformational, "traffic [is] [a|an] {aircraft_type} "+where)
+	p.remark(kindInformational, "traffic [is] [in|on] [the] pattern [for] [runway {runway_number}]")
+	p.remark(kindInformational, "[traffic] [is] [a|an] [{aircraft_type}] [ifr|vfr] departure holding short [of] [runway {runway_number}]")
+	p.remark(kindInformational, "[traffic] [is] [a|an] [{aircraft_type}] [ifr|vfr] departure [off|from] runway {runway_number}")
+
+	// "Report cancellation of IFR in the air or on the ground on this
+	// frequency."
+	p.remark(kindInformational, "report cancellation [of] ifr [in the air or on the ground] [on] [this] [frequency]")
+	p.remark(kindInformational, "report [your] ifr cancellation [in the air or on the ground] [on] [this] [frequency]")
+
+	p.command("[ifr] cancellation received", func(captured) string { return "CXLR" })
+	p.command("radar service terminated", func(captured) string { return "RST" })
+}

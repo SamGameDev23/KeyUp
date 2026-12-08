@@ -131,6 +131,10 @@ func (s *Sim) landAtWaypoint(ac *Aircraft, wp av.Waypoint) bool {
 	}
 	s.lg.Debug("landing at waypoint", slog.Any("waypoint", wp))
 	s.recordArrivalLanding(ac, runway)
+	if s.keyUpHoldLanded(ac) {
+		// KeyUp: it stays on the ground until it has cancelled IFR.
+		return true
+	}
 	s.deleteAircraft(ac, DeleteLanded)
 	return true
 }

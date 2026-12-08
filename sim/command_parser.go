@@ -466,13 +466,14 @@ func parseViaExceptAltitude(arg string) (*float32, error) {
 }
 
 // isContactCommand reports whether command is one that A(fix)/ can defer
-// to the fix, and LV and RC to an altitude: TO, TO/(frequency), or FC.
+// to the fix, and LV and RC to an altitude: TO, TO/(frequency), FC, or
+// KeyUp's ADV.
 func isContactCommand(command string) bool {
 	if freq, ok := strings.CutPrefix(command, "TO/"); ok {
 		_, err := parseNumber(freq)
 		return err == nil
 	}
-	return command == "TO" || command == "FC"
+	return command == "TO" || command == "FC" || command == "ADV"
 }
 
 // parseDescendVia parses the arguments of DVS, each at most once: A and the
@@ -636,6 +637,11 @@ func (s *Sim) runOneControlCommand(tcw TCW, callsign av.ADSBCallsign, command st
 			from = 100 * hundreds
 		}
 		return s.AssignAltitudeAtDiscretion(tcw, callsign, alt, from, afterSpeed, delayReduction)
+	}
+
+	// KeyUp: commands for arrivals to airports without a tower.
+	if intent, handled, err := s.keyUpCommand(tcw, callsign, command); handled {
+		return intent, err
 	}
 
 	switch command[0] {

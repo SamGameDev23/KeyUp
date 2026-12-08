@@ -1,0 +1,428 @@
+// sim/keyup_uncontrolled.go
+// Copyright(c) KeyUp contributors, licensed under the GNU Public License, Version 3.
+// SPDX: GPL-3.0-only
+
+package sim
+
+// KeyUp: IFR arrivals to airports without an operating control tower.
+//
+// The controller releases the pilot to the advisory frequency once direct
+// communications are no longer needed (7110.65 4-8-8), first telling them
+// how to cancel IFR (4-2-10): "no traffic observed between you and the
+// Lebanon airport, report cancellation of IFR in the air or on the ground
+// on this frequency, change to advisory frequency approved". The pilot
+// later calls back on the approach frequency to cancel, either in the air
+// when the weather allows or after landing. The controller answers "IFR
+// cancellation received, radar service terminated" (4-2-10, 5-1-9).
+//
+// Until the arrival has cancelled, no other IFR aircraft can use the
+// airport ("one in, one out"); KeyUp warns when a departure from there is
+// released while an arrival is still open.
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	av "github.com/mmp/vice/aviation"
+	"github.com/mmp/vice/aviation/db"
+	"github.com/mmp/vice/rand"
+	"github.com/mmp/vice/speech"
+	"github.com/mmp/vice/util"
+)
+
+// advisoryFrequency is the frequency that an aircraft released to the
+// common traffic advisory frequency is tuned to. No controller works it.
+const advisoryFrequency ControlPosition = "_CTAF"
+
+const (
+	// airborneCancelChance is how often a pilot cancels IFR in the air,
+	// when the weather at the airport is VMC.
+	airborneCancelChance = 0.4
+	// cancelUnansweredTimeout is how long a pilot who cancelled waits for
+	// the controller to answer before giving up.
+	cancelUnansweredTimeout = 60 * time.Second
+	// cancelQueuedTimeout is how long a landed aircraft waits for a
+	// chance to say its cancellation on a busy frequency.
+	cancelQueuedTimeout = 4 * time.Minute
+	// radarTerminatedGrace is how long after "IFR cancellation received"
+	// the controller has to say "radar service terminated".
+	radarTerminatedGrace = 4 * time.Second
+)
+
+// KeyUpArrival is the state of an IFR arrival to an airport without an
+// operating control tower.
+type KeyUpArrival struct {
+	// AdvisoryApproved is set once the controller approved the change to
+	// the advisory frequency.
+	AdvisoryApproved bool
+	// CancelTCP is the position the pilot calls to cancel IFR.
+	CancelTCP TCP
+	// AirborneCancelAt is when the pilot calls to cancel IFR in the air,
+	// if they will.
+	AirborneCancelAt Time
+
+	// Landed is set once the aircraft is on the ground, waiting to cancel.
+	Landed         bool
+	LandedAt       Time
+	GroundCancelAt Time
+
+	CancelQueued   bool
+	CancelQueuedAt Time
+	IFRCancelled   bool
+	CancelledAt    Time
+	// CancelAckedAt is when the controller said "IFR cancellation received".
+	CancelAckedAt Time
+	// HintsGiven records which training hints have been posted about the
+	// aircraft, so that each is posted only once.
+	HintsGiven uint8
+}
+
+// The training hints that KeyUp posts about an arrival.
+const (
+	hintNoTower uint8 = 1 << iota
+	hintLandedWithoutRelease
+	hintRadarTerminated
+	hintCancelUnanswered
+)
+
+// isUncontrolledAirport reports whether the airport has no air traffic
+// control tower. Airports the database does not know are taken to have one.
+func isUncontrolledAirport(icao av.ICAOAirportCode) bool {
+	if db.DB == nil || icao == "" {
+		return false
+	}
+	if _, ok := db.DB.Airports[icao]; !ok {
+		return false
+	}
+	// Towers are listed by their FAA identifier.
+	id := string(icao)
+	if len(id) == 4 && (id[0] == 'K' || id[0] == 'P') {
+		id = id[1:]
+	}
+	return !db.DB.IsATCT(id) && !db.DB.IsTRACON(id) && !db.DB.IsATCT(string(icao)) && !db.DB.IsTRACON(string(icao))
+}
+
+// keyUpIFRArrivalToUncontrolled reports whether the aircraft is an IFR
+// aircraft landing at an airport without a tower.
+func keyUpIFRArrivalToUncontrolled(ac *Aircraft) bool {
+	return ac.FlightRules == av.FlightRulesIFR && isUncontrolledAirport(ac.ArrivalAirport)
+}
+
+// keyUpCommand runs the KeyUp commands and KeyUp's handling of the vice
+// commands that it changes. handled is false for any other command.
+func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (intent speech.CommandIntent, handled bool, err error) {
+	switch {
+	case command == "ADV":
+		intent, err = s.ChangeToAdvisory(tcw, callsign)
+		return intent, true, err
+
+	case command == "CXLR":
+		intent, err = s.IFRCancellationReceived(tcw, callsign)
+		return intent, true, err
+
+	case command == "FC":
+		// "Frequency change approved" to an aircraft cleared for an
+		// approach to an airport without a tower releases it to the
+		// advisory frequency.
+		if ac, ok := s.Aircraft[callsign]; ok && ac.Nav.Approach.Cleared && !s.trackHandedOff(ac) &&
+			keyUpIFRArrivalToUncontrolled(ac) {
+			intent, err = s.ChangeToAdvisory(tcw, callsign)
+			return intent, true, err
+		}
+
+	case command == "TO" || strings.HasPrefix(command, "TO/"):
+		// There is no tower to contact. The pilot goes to the advisory
+		// frequency, and the controller is told what to say instead.
+		ac, ok := s.Aircraft[callsign]
+		if !ok || !keyUpIFRArrivalToUncontrolled(ac) || ac.KeyUp.AdvisoryApproved {
+			break
+		}
+		var freq int
+		if f, ok := strings.CutPrefix(command, "TO/"); ok {
+			if freq, err = strconv.Atoi(f); err != nil {
+				return nil, true, ErrInvalidCommandSyntax
+			}
+		}
+		from := TCP(ac.ControllerFrequency)
+		intent, err = s.ContactTower(tcw, callsign, av.Frequency(freq))
+		if err == nil && ac.GotContactTower && ac.ControllerFrequency != from {
+			s.approveAdvisory(ac, from)
+			s.keyUpHint(ac, from, hintNoTower, fmt.Sprintf("%s has no control tower: say \"change to advisory frequency approved\" (7110.65 4-8-8)",
+				db.AirportDisplayId(ac.ArrivalAirport)))
+		}
+		return intent, true, err
+	}
+	return nil, false, nil
+}
+
+// ChangeToAdvisory approves the aircraft's change to the advisory
+// frequency of the airport it is landing at (7110.65 4-8-8).
+func (s *Sim) ChangeToAdvisory(tcw TCW, callsign av.ADSBCallsign) (speech.CommandIntent, error) {
+	return s.dispatchControlledAircraftCommand(tcw, callsign,
+		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
+			if unable := advisoryRefusal(ac); unable != nil {
+				return unable
+			}
+			if ac.FlightRules == av.FlightRulesVFR {
+				// The VFR pilot leaves the frequency once they have read
+				// back.
+				s.cancelFutureFrequencyChange(ac.ADSBCallsign)
+				s.FutureFrequencyChanges = append(s.FutureFrequencyChanges, FutureFrequencyChange{
+					ADSBCallsign: ac.ADSBCallsign,
+					Time:         s.State.SimTime.Add(s.frequencySwitchDelay()),
+				})
+				return advisoryFrequencyIntent{VFR: true}
+			}
+			s.approveAdvisory(ac, TCP(ac.ControllerFrequency))
+			return advisoryFrequencyIntent{}
+		})
+}
+
+// advisoryReadback is the pilot's readback of a change to the advisory
+// frequency to make later, at fix if it is given, or their refusal.
+func (s *Sim) advisoryReadback(ac *Aircraft, fix string) speech.CommandIntent {
+	if unable := advisoryRefusal(ac); unable != nil {
+		return unable
+	}
+	return advisoryFrequencyIntent{AtFix: fix, VFR: ac.FlightRules == av.FlightRulesVFR}
+}
+
+// advisoryRefusal returns the pilot's refusal to change to the advisory
+// frequency, or nil if they can.
+func advisoryRefusal(ac *Aircraft) speech.CommandIntent {
+	if ac.FlightRules == av.FlightRulesVFR {
+		return nil
+	}
+	if !isUncontrolledAirport(ac.ArrivalAirport) {
+		return speech.MakeUnableIntent("unable. {airport} has a tower, should we contact tower?", ac.ArrivalAirport)
+	}
+	return ac.towerContactRefusal()
+}
+
+// approveAdvisory sends an IFR aircraft to the advisory frequency. It will
+// cancel IFR with the controller at tcp.
+func (s *Sim) approveAdvisory(ac *Aircraft, tcp TCP) {
+	k := &ac.KeyUp
+	k.AdvisoryApproved = true
+	if tcp != "" && tcp != "_TOWER" && tcp != advisoryFrequency {
+		k.CancelTCP = tcp
+	}
+	ac.GotContactTower = true
+	s.setControllerFrequency(ac, advisoryFrequency)
+
+	if k.AirborneCancelAt.IsZero() && s.airportIsVMC(ac.ArrivalAirport) && s.Rand.Float32() < airborneCancelChance {
+		delay := s.Rand.Float32Range(10, 60)
+		k.AirborneCancelAt = s.State.SimTime.Add(time.Duration(delay * float32(time.Second)))
+	}
+}
+
+// IFRCancellationReceived acknowledges the pilot's cancellation of IFR
+// (7110.65 4-2-10). The controller also says "radar service terminated".
+func (s *Sim) IFRCancellationReceived(tcw TCW, callsign av.ADSBCallsign) (speech.CommandIntent, error) {
+	return s.dispatchControlledAircraftCommand(tcw, callsign,
+		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
+			if !ac.KeyUp.IFRCancelled {
+				return speech.MakeUnableIntent("[we haven't cancelled IFR yet|say again, we're still IFR]")
+			}
+			ac.KeyUp.CancelAckedAt = s.State.SimTime
+			return nil
+		})
+}
+
+// keyUpHoldLanded is called when an aircraft lands. An IFR aircraft that
+// lands at an airport without a tower and has not cancelled IFR stays on
+// the ground until it has, and true is returned. It is no longer flown.
+func (s *Sim) keyUpHoldLanded(ac *Aircraft) bool {
+	k := &ac.KeyUp
+	if k.IFRCancelled || k.Landed || !keyUpIFRArrivalToUncontrolled(ac) {
+		return false
+	}
+	if !k.AdvisoryApproved {
+		// Landed still on the approach frequency, so the controller never
+		// released the pilot; they cancel there.
+		tcp := TCP(ac.ControllerFrequency)
+		if _, ok := s.ControlPositions[tcp]; !ok || s.isVirtualController(tcp) {
+			return false
+		}
+		k.CancelTCP = tcp
+		s.keyUpHint(ac, tcp, hintLandedWithoutRelease, fmt.Sprintf("%s landed at %s without a change to the advisory frequency (7110.65 4-8-8)",
+			ac.ADSBCallsign, db.AirportDisplayId(ac.ArrivalAirport)))
+	}
+
+	now := s.State.SimTime
+	k.Landed = true
+	k.LandedAt = now
+	// Most pilots cancel within half a minute; a few take up to a minute.
+	u := s.Rand.Float32()
+	k.GroundCancelAt = now.Add(time.Duration((5 + 55*u*u) * float32(time.Second)))
+
+	// Stop on the runway, with the transponder off.
+	fs := &ac.Nav.FlightState
+	fs.Altitude = fs.ArrivalAirportElevation
+	fs.PrevAltitude = fs.Altitude
+	fs.IAS, fs.GS, fs.AltitudeRate = 0, 0, 0
+	ac.Nav.Approach.Cleared = false
+	ac.Mode = av.TransponderModeStandby
+	ac.ConditionalContact = nil
+	return true
+}
+
+// keyUpUpdate runs once a second. It has pilots call to cancel IFR, and
+// takes landed aircraft off the airport once they have.
+func (s *Sim) keyUpUpdate() {
+	now := s.State.SimTime
+	for _, callsign := range util.SortedMapKeys(s.Aircraft) {
+		ac, ok := s.Aircraft[callsign]
+		if !ok {
+			continue
+		}
+		k := &ac.KeyUp
+		if !k.AdvisoryApproved && !k.Landed {
+			continue
+		}
+
+		if !k.IFRCancelled {
+			if !k.CancelQueued {
+				airborne := !k.Landed && !k.AirborneCancelAt.IsZero() && now.After(k.AirborneCancelAt)
+				ground := k.Landed && now.After(k.GroundCancelAt)
+				if airborne || ground {
+					s.queueCancelIFR(ac)
+				}
+			} else if k.Landed && now.Sub(k.CancelQueuedAt) > cancelQueuedTimeout {
+				// The frequency was never free; the pilot cancelled by
+				// phone.
+				s.deleteAircraft(ac, DeleteLanded)
+			}
+			continue
+		}
+
+		terminated := ac.ControllerFrequency == "" || s.pendingFrequencyExit(callsign) != nil
+		if !k.CancelAckedAt.IsZero() && !terminated && now.Sub(k.CancelAckedAt) > radarTerminatedGrace {
+			s.keyUpHint(ac, k.CancelTCP, hintRadarTerminated, fmt.Sprintf("%s: after \"IFR cancellation received\", also say \"radar service terminated\" (7110.65 5-1-9)",
+				callsign))
+			s.leaveForAdvisory(ac)
+			terminated = true
+		}
+
+		if k.Landed {
+			if ac.ControllerFrequency == "" || ac.ControllerFrequency == advisoryFrequency {
+				s.deleteAircraft(ac, DeleteLanded)
+			} else if now.Sub(k.CancelledAt) > cancelUnansweredTimeout {
+				s.keyUpHint(ac, k.CancelTCP, hintCancelUnanswered, fmt.Sprintf("%s's IFR cancellation was not answered (7110.65 4-2-10)", callsign))
+				s.deleteAircraft(ac, DeleteLanded)
+			}
+		} else if !terminated && ac.ControllerFrequency == ControlPosition(k.CancelTCP) &&
+			now.Sub(k.CancelledAt) > cancelUnansweredTimeout {
+			s.keyUpHint(ac, k.CancelTCP, hintCancelUnanswered, fmt.Sprintf("%s's IFR cancellation was not answered (7110.65 4-2-10)", callsign))
+			s.leaveForAdvisory(ac)
+		}
+	}
+}
+
+// queueCancelIFR has the pilot go back to the approach frequency and call
+// to cancel IFR.
+func (s *Sim) queueCancelIFR(ac *Aircraft) {
+	k := &ac.KeyUp
+	tcp := k.CancelTCP
+	if tcp == "" && ac.FlightPlan != nil {
+		tcp = ac.FlightPlan.TrackingController
+	}
+	if _, ok := s.ControlPositions[tcp]; !ok || s.isVirtualController(tcp) {
+		// Nobody to call: the pilot cancels with flight service.
+		k.IFRCancelled = true
+		k.CancelledAt = s.State.SimTime
+		if k.Landed {
+			s.deleteAircraft(ac, DeleteLanded)
+		}
+		return
+	}
+	k.CancelTCP = tcp
+	k.CancelQueued = true
+	k.CancelQueuedAt = s.State.SimTime
+	s.setControllerFrequency(ac, tcp)
+	s.enqueuePilotTransmission(ac.ADSBCallsign, tcp, PendingTransmissionCancelIFR)
+}
+
+// leaveForAdvisory has a pilot who cancelled IFR go back to the advisory
+// frequency.
+func (s *Sim) leaveForAdvisory(ac *Aircraft) {
+	s.cancelFutureFrequencyChange(ac.ADSBCallsign)
+	s.setControllerFrequency(ac, advisoryFrequency)
+}
+
+// keyUpCancelTransmission is what the pilot says to cancel IFR.
+func (s *Sim) keyUpCancelTransmission(ac *Aircraft) *speech.RadioTransmission {
+	if ac.KeyUp.Landed {
+		return speech.MakeContactTransmission("[on the ground at {airport}|we're down at {airport}|landed {airport}], [cancel IFR|cancelling IFR|please cancel our IFR]",
+			ac.ArrivalAirport)
+	}
+	return speech.MakeContactTransmission("[we'd like to cancel IFR|cancel IFR|we have the field, cancel IFR]")
+}
+
+// keyUpCancelDelivered is called once the pilot has said that they cancel
+// IFR.
+func (s *Sim) keyUpCancelDelivered(ac *Aircraft) {
+	ac.KeyUp.IFRCancelled = true
+	ac.KeyUp.CancelledAt = s.State.SimTime
+}
+
+// keyUpCheckRelease warns the controller who released an IFR departure
+// from an airport without a tower while an IFR arrival there has not yet
+// cancelled ("one in, one out").
+func (s *Sim) keyUpCheckRelease(dep *Aircraft, tcp TCP) {
+	if dep.FlightRules != av.FlightRulesIFR || !isUncontrolledAirport(dep.DepartureAirport) {
+		return
+	}
+	for _, callsign := range util.SortedMapKeys(s.Aircraft) {
+		ac := s.Aircraft[callsign]
+		if ac == dep || ac.ArrivalAirport != dep.DepartureAirport || ac.FlightRules != av.FlightRulesIFR ||
+			ac.KeyUp.IFRCancelled {
+			continue
+		}
+		if ac.KeyUp.AdvisoryApproved || ac.KeyUp.Landed || ac.Nav.Approach.Cleared {
+			s.eventStream.Post(Event{
+				Type:         StatusMessageEvent,
+				ToController: tcp,
+				WrittenText: fmt.Sprintf("KeyUp: %s released while %s, inbound to %s, has not cancelled IFR (one in, one out)",
+					dep.ADSBCallsign, callsign, db.AirportDisplayId(dep.DepartureAirport)),
+			})
+			return
+		}
+	}
+}
+
+// keyUpHint posts a training hint about the aircraft to the controller at
+// tcp, once per aircraft and hint.
+func (s *Sim) keyUpHint(ac *Aircraft, tcp TCP, hint uint8, text string) {
+	if ac.KeyUp.HintsGiven&hint != 0 {
+		return
+	}
+	ac.KeyUp.HintsGiven |= hint
+	s.eventStream.Post(Event{
+		Type:         StatusMessageEvent,
+		ToController: tcp,
+		WrittenText:  "KeyUp: " + text,
+	})
+}
+
+// advisoryFrequencyIntent is the pilot's readback of a change to the
+// advisory frequency.
+type advisoryFrequencyIntent struct {
+	AtFix string // for a change at a fix
+	VFR   bool
+}
+
+func (a advisoryFrequencyIntent) Render(rt *speech.RadioTransmission, r *rand.Rand) {
+	switch {
+	case a.AtFix != "":
+		rt.Add("[advisory at {fix}|at {fix} we'll go to advisory|switching to advisory at {fix}]", a.AtFix)
+	case a.VFR:
+		rt.Add("[frequency change approved, good day|switching, good day|thanks, good day]")
+		return
+	default:
+		rt.Add("[change to advisory approved|going to advisory|over to advisory|switching to advisory]")
+	}
+	rt.Add("[we'll report the cancel|will report cancellation|we'll cancel with you|]")
+}

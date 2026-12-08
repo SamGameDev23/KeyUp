@@ -28,6 +28,7 @@ var thePhraseology = sync.OnceValue(func() *phraseology {
 	p.defineRouteRules()
 	p.defineApproachRules()
 	p.defineRadioRules()
+	p.defineKeyUpRules()
 	p.defineAdvisoryRules()
 	p.defineDiscourseRules()
 	return p

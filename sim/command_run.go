@@ -335,7 +335,7 @@ func (s *Sim) clearAircraftSTTCommands(callsign av.ADSBCallsign) {
 // changesFrequency reports whether command sends the aircraft off the
 // controller's frequency.
 func (s *Sim) changesFrequency(command string) bool {
-	if command == "TO" || strings.HasPrefix(command, "TO/") || command == "FC" || command == "RST" {
+	if command == "TO" || strings.HasPrefix(command, "TO/") || command == "FC" || command == "RST" || command == "ADV" {
 		return true
 	}
 	if tcp, ok := strings.CutPrefix(command, "CT"); ok {

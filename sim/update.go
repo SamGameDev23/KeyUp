@@ -268,6 +268,11 @@ func (s *Sim) updateState() {
 			if ac.WaitingForLaunch {
 				continue
 			}
+			if ac.KeyUp.Landed {
+				// KeyUp: on the ground at an airport without a tower,
+				// waiting to cancel IFR.
+				continue
+			}
 
 			arrivalMETAR := s.State.METAR[ac.ArrivalAirport]
 			updateResult := ac.Update(s.wxModel, s.State.SimTime, &arrivalMETAR, s.bravoAirspace, nil /* s.lg*/)
@@ -411,6 +416,7 @@ func (s *Sim) updateState() {
 		}
 
 		s.possiblyRequestFlightFollowing()
+		s.keyUpUpdate()
 
 		s.processFutureFrequencyChanges()
 		s.processVirtualControllerContacts()

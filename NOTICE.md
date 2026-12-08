@@ -13,6 +13,21 @@ the GNU Public License, Version 3."
 
 ## Changes made in KeyUp (most recent first)
 
+- 2026-12-08: IFR arrivals to airports without a control tower (7110.65
+  4-8-8, 4-2-10, 5-1-9). New file sim/keyup_uncontrolled.go and
+  speech/stt/phraseology_keyup.go; small hooks in sim/aircraft.go,
+  sim/command_parser.go, sim/command_run.go, sim/commands.go, sim/control.go,
+  sim/radio.go, sim/state.go, sim/update.go, sim/waypointactions.go,
+  speech/stt/phraseology.go, speech/stt/phraseology_radio.go and
+  speech/stt/decode.go. "Change to advisory frequency approved" and
+  "frequency change approved" release the pilot to the advisory frequency;
+  pilots cancel IFR on the approach frequency in the air (VMC) or after
+  landing, and stay on the runway until they have; "IFR cancellation
+  received", "radar service terminated", and traffic advisories about the
+  airport (pattern traffic, a departure holding short) are understood; training hints
+  for a missing communications release, a missing "radar service
+  terminated", an unanswered cancellation, and an IFR release while an
+  arrival has not cancelled (one in, one out).
 - 2026-12-08: Renamed the application to KeyUp (window title, About window,
   executable name) and gave it its own settings folder ("KeyUp") so it does not
   share settings with an installed vice. KeyUp never sends voice recordings or

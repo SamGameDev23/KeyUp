@@ -72,7 +72,7 @@ func (p *phraseology) defineRadioRules() {
 	p.command("contact {facility_frequency} at {contact_fix}", atFix(1, handoff)).in(categoryContact)
 	p.command("at {contact_fix} contact approach|departure|center [{frequency}]", atFix(0, handoff)).in(categoryContact)
 	p.command("at {contact_fix} contact {facility_frequency}", atFix(0, handoff)).in(categoryContact)
-	p.remark(kindCommand, "frequency change approved")
+	// KeyUp: "frequency change approved" is in phraseology_keyup.go.
 
 	p.command("squawk [code] {squawk}", func(c captured) string { return "SQ" + c.str(0) })
 	p.command("ident|identified", func(captured) string { return "ID" })

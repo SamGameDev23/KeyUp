@@ -138,6 +138,9 @@ type Aircraft struct {
 
 	LastRadioTransmission Time
 
+	// KeyUp is the state of an IFR arrival to an airport without a tower.
+	KeyUp KeyUpArrival
+
 	// LastInstructionTime and LastInstructionFrequency record when the
 	// pilot last got an instruction and on which frequency.
 	LastInstructionTime      Time

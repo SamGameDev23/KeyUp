@@ -727,9 +727,10 @@ func compose(cmds []string, ac *Aircraft) []string {
 	}
 
 	// "Radar service terminated, squawk VFR": the pilot squawks 1200 for
-	// the radar service terminated, and says so.
+	// the radar service terminated, and says so. KeyUp: the frequency
+	// change approved after it is part of it too.
 	if slices.Contains(cmds, "RST") {
-		cmds = slices.DeleteFunc(cmds, func(cmd string) bool { return cmd == "SQ1200" })
+		cmds = slices.DeleteFunc(cmds, func(cmd string) bool { return cmd == "SQ1200" || cmd == "ADV" || cmd == "FC" })
 	}
 
 	// "Follow that traffic" asks whether the pilot has it, unless a visual

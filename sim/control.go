@@ -302,6 +302,7 @@ func (s *Sim) ReleaseDeparture(tcw TCW, callsign av.ADSBCallsign) error {
 	if err := s.STARSComputer.ReleaseDeparture(callsign); err == nil {
 		ac.Released = true
 		ac.ReleaseTime = s.State.SimTime
+		s.keyUpCheckRelease(ac, fp.InboundHandoffController)
 		s.publish()
 		return nil
 	} else {
