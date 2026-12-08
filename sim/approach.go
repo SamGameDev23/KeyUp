@@ -209,20 +209,20 @@ func (s *Sim) SayApproachRequest(tcw TCW, callsign av.ADSBCallsign) (speech.Comm
 
 // requestedApproach returns the full name of the approach a pilot asks
 // for: one to a runway in use for arrivals, or a visual approach to one if
-// the weather allows it. Pilots mostly ask for an ILS or a visual, less
-// often for an RNAV, and rarely for anything else. A pilot asked again
+// the weather allows it. Pilots mostly ask for an ILS or an RNAV, less
+// often for a visual, and rarely for anything else. A pilot asked again
 // asks for the same approach. It returns "" if there is none.
 func (s *Sim) requestedApproach(ac *Aircraft) string {
 	ap := s.State.Airports[ac.ArrivalAirport]
 	if ap == nil {
 		return ""
 	}
+	// KeyUp: pilots mostly ask for an ILS or an RNAV; a visual about one
+	// time in six.
 	weight := func(t av.ApproachType) int {
 		switch t {
-		case av.ILSApproach, av.VisualApproach, av.ChartedVisualApproach:
-			return 6
-		case av.RNAVApproach:
-			return 3
+		case av.ILSApproach, av.RNAVApproach:
+			return 5
 		default:
 			return 1
 		}

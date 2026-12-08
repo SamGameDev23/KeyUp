@@ -13,6 +13,12 @@ the GNU Public License, Version 3."
 
 ## Changes made in KeyUp (most recent first)
 
+- 2026-12-08: In STARS, the Delete key followed by a click on an aircraft
+  deletes it (stars/commands.go). Arrivals to an airport other than the
+  facility's own say where they are landing when they check in ("at six
+  thousand, inbound Portland").
+  Asked for their approach request, pilots ask for an ILS or RNAV approach
+  more often and a visual about one time in six (sim/approach.go).
 - 2026-12-08: IFR arrivals to airports without a control tower (7110.65
   4-8-8, 4-2-10, 5-1-9). New file sim/keyup_uncontrolled.go and
   speech/stt/phraseology_keyup.go; small hooks in sim/aircraft.go,

@@ -414,6 +414,12 @@ func (sp *Scope) processKeyboardInput(ctx *scope.Context) {
 		case imgui.KeyF16:
 			sp.setCommandMode(ctx, CommandModeMacro)
 
+		case imgui.KeyDelete:
+			// KeyUp: Delete, then a click on an aircraft, deletes it (the
+			// target gen command X).
+			sp.setCommandMode(ctx, CommandModeTargetGen)
+			sp.previewAreaInput = "X"
+
 		case imgui.KeyTab:
 			if imgui.IsKeyDown(imgui.KeyLeftShift) { // Check if LeftShift is pressed
 				sp.setCommandMode(ctx, CommandModeTargetGenLock)

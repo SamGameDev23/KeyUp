@@ -726,6 +726,15 @@ func compose(cmds []string, ac *Aircraft) []string {
 		}
 	}
 
+	// KeyUp: "IFR cancellation received, (radar service terminated,) squawk
+	// VFR". Squawk VFR is only given with radar service terminated, so a
+	// garbled "radar service terminated" is taken to have been said.
+	if slices.Contains(cmds, "CXLR") && !slices.Contains(cmds, "RST") {
+		if i := slices.Index(cmds, "SQ1200"); i >= 0 {
+			cmds[i] = "RST"
+		}
+	}
+
 	// "Radar service terminated, squawk VFR": the pilot squawks 1200 for
 	// the radar service terminated, and says so. KeyUp: the frequency
 	// change approved after it is part of it too.

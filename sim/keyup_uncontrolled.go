@@ -96,12 +96,28 @@ func isUncontrolledAirport(icao av.ICAOAirportCode) bool {
 	if _, ok := db.DB.Airports[icao]; !ok {
 		return false
 	}
-	// Towers are listed by their FAA identifier.
+	id := faaID(icao)
+	return !db.DB.IsATCT(id) && !db.DB.IsTRACON(id) && !db.DB.IsATCT(string(icao)) && !db.DB.IsTRACON(string(icao))
+}
+
+// faaID returns the FAA identifier of an airport, by which towers and
+// TRACONs are listed: KMQY is MQY.
+func faaID(icao av.ICAOAirportCode) string {
 	id := string(icao)
 	if len(id) == 4 && (id[0] == 'K' || id[0] == 'P') {
 		id = id[1:]
 	}
-	return !db.DB.IsATCT(id) && !db.DB.IsTRACON(id) && !db.DB.IsATCT(string(icao)) && !db.DB.IsTRACON(string(icao))
+	return id
+}
+
+// keyUpInboundAirport adds the airport to an arrival's check-in, unless it
+// lands at the facility's own airport: "at six thousand, inbound
+// Murfreesboro".
+func (s *Sim) keyUpInboundAirport(ac *Aircraft, rt *speech.RadioTransmission) {
+	if ac.TypeOfFlight != av.FlightTypeArrival || ac.ArrivalAirport == "" || faaID(ac.ArrivalAirport) == s.State.Facility {
+		return
+	}
+	rt.Add("[inbound|inbound to|landing] {airport}", ac.ArrivalAirport)
 }
 
 // keyUpIFRArrivalToUncontrolled reports whether the aircraft is an IFR
@@ -162,6 +178,21 @@ func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (i
 func (s *Sim) ChangeToAdvisory(tcw TCW, callsign av.ADSBCallsign) (speech.CommandIntent, error) {
 	return s.dispatchControlledAircraftCommand(tcw, callsign,
 		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
+			k := &ac.KeyUp
+			if k.IFRCancelled {
+				// "Frequency change approved" after the cancellation: the
+				// pilot leaves. "Radar service terminated" would have
+				// done that already.
+				if s.pendingFrequencyExit(ac.ADSBCallsign) == nil {
+					s.keyUpHint(ac, k.CancelTCP, hintRadarTerminated, fmt.Sprintf("%s: after an IFR cancellation, say \"radar service terminated\" (7110.65 5-1-9)",
+						ac.ADSBCallsign))
+				}
+				s.leaveForAdvisory(ac)
+				return advisoryFrequencyIntent{VFR: true}
+			}
+			if k.Landed {
+				return speech.MakeUnableIntent("[standby, we're about to cancel|we're on the ground, we'll cancel in a moment]")
+			}
 			if unable := advisoryRefusal(ac); unable != nil {
 				return unable
 			}
@@ -298,7 +329,8 @@ func (s *Sim) keyUpUpdate() {
 			continue
 		}
 
-		terminated := ac.ControllerFrequency == "" || s.pendingFrequencyExit(callsign) != nil
+		terminated := ac.ControllerFrequency == "" || ac.ControllerFrequency == advisoryFrequency ||
+			s.pendingFrequencyExit(callsign) != nil
 		if !k.CancelAckedAt.IsZero() && !terminated && now.Sub(k.CancelAckedAt) > radarTerminatedGrace {
 			s.keyUpHint(ac, k.CancelTCP, hintRadarTerminated, fmt.Sprintf("%s: after \"IFR cancellation received\", also say \"radar service terminated\" (7110.65 5-1-9)",
 				callsign))

@@ -862,6 +862,7 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 	case PendingTransmissionArrival:
 		rt = ac.ContactMessage()
 		rt.Type = speech.RadioTransmissionContact
+		s.keyUpInboundAirport(ac, rt)
 		if pc.ATIS != "" {
 			rt.Add("[we have information {ch}|information {ch}|we have {ch}]", pc.ATIS)
 		}

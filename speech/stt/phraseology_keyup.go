@@ -41,6 +41,9 @@ func (p *phraseology) defineKeyUpRules() {
 	p.remark(kindInformational, "report cancellation [of] ifr [in the air or on the ground] [on] [this] [frequency]")
 	p.remark(kindInformational, "report [your] ifr cancellation [in the air or on the ground] [on] [this] [frequency]")
 
-	p.command("[ifr] cancellation received", func(captured) string { return "CXLR" })
+	cancelReceived := func(captured) string { return "CXLR" }
+	p.command("[ifr] cancellation received", cancelReceived)
+	// "Cancellation" not understood: "I fellation received".
+	p.command("[ifr|i] {misheard_words} received", cancelReceived)
 	p.command("radar service terminated", func(captured) string { return "RST" })
 }
