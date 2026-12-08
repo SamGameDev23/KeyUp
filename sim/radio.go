@@ -42,6 +42,7 @@ func (s *Sim) postReadbackTransmission(from av.ADSBCallsign, tr *speech.RadioTra
 			tr.Merge(suffix)
 		}
 	}
+	s.keyUpAppendQuestions(from, tr) // KeyUp coach
 
 	tcp := s.State.PrimaryPositionForTCW(tcw)
 	rd, err := tr.Render(s.textRand)
@@ -936,7 +937,12 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 		rt.Type = speech.RadioTransmissionUnexpected
 
 	case PendingTransmissionRequestTowerSwitch:
-		rt = speech.MakeContactTransmission("[should we switch to tower|do you want us with tower|should we contact tower]")
+		if keyUpIFRArrivalToUncontrolled(ac) {
+			// KeyUp: no tower to switch to.
+			rt = speech.MakeContactTransmission("[can we switch to advisory|request frequency change to advisory|okay to go to the advisory frequency]")
+		} else {
+			rt = speech.MakeContactTransmission("[should we switch to tower|do you want us with tower|should we contact tower]")
+		}
 		rt.Type = speech.RadioTransmissionUnexpected
 
 	case PendingTransmissionEmergency:

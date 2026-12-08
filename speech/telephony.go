@@ -379,7 +379,10 @@ func (CallsignSnippetFormatter) Written(arg any) (string, error) {
 	icao, fnum := av.SplitCallsign(callsign)
 	if isSpelledCallsign(callsign) {
 		// For GA callsigns with type form, show abbreviated version
-		if useTypeForm && acType != "" {
+		if useTypeForm && len(callsign) > 4 {
+			// KeyUp: "N" and the last three, as it is said.
+			cs = "N" + fnum[max(len(fnum)-3, 0):]
+		} else if useTypeForm && acType != "" {
 			acAlias := db.DB.AircraftTypeAliases[acType]
 			if acAlias == "" {
 				acAlias = acType
@@ -429,6 +432,13 @@ func (CallsignSnippetFormatter) Spoken(r *rand.Rand, arg any) (string, error) {
 	icao, fnum := av.SplitCallsign(callsign)
 
 	if isSpelledCallsign(callsign) {
+		// KeyUp: the abbreviated callsign is "November" and the last
+		// three (AIM 4-2-4), as controllers use it.
+		if useTypeForm {
+			if trailing3 := GetTrailing3Spoken(callsign); trailing3 != "" && len(callsign) > 4 {
+				return "november " + trailing3, nil
+			}
+		}
 		// For GA callsigns with type form, use aircraft type + trailing 3
 		if useTypeForm && acType != "" {
 			typeVariants := db.DB.Say.ACTypes[acType]

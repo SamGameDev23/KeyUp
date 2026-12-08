@@ -89,6 +89,10 @@ type KeyUpArrival struct {
 	// the weather, calls with it and their approach request.
 	WeatherReportAt Time
 
+	// Coach is what the KeyUp coach keeps about the aircraft
+	// (keyup_coach.go).
+	Coach KeyUpCoach
+
 	// HintsGiven records which training hints have been posted about the
 	// aircraft, so that each is posted only once.
 	HintsGiven uint8
@@ -155,6 +159,10 @@ func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (i
 
 	case command == "ADVWX":
 		intent, err = s.AdviseWeather(tcw, callsign)
+		return intent, true, err
+
+	case command == "VR":
+		intent, err = s.VectorReason(tcw, callsign)
 		return intent, true, err
 
 	case command == "FC":
@@ -465,6 +473,14 @@ func (s *Sim) keyUpWeatherTransmission(ac *Aircraft, r *rand.Rand) *speech.Radio
 		ac.ArrivalAirport)
 	speech.ApproachRequestIntent{Approach: s.requestedApproach(ac)}.Render(rt, r)
 	return rt
+}
+
+// keyUpGoAround is called when the aircraft goes around: a pilot who had
+// not yet cancelled IFR is back with the controller for another approach.
+func (ac *Aircraft) keyUpGoAround() {
+	if k := &ac.KeyUp; !k.IFRCancelled {
+		*k = KeyUpArrival{CancelTCP: k.CancelTCP, HintsGiven: k.HintsGiven}
+	}
 }
 
 // keyUpCancelDelivered is called once the pilot has said that they cancel

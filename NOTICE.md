@@ -13,6 +13,29 @@ the GNU Public License, Version 3."
 
 ## Changes made in KeyUp (most recent first)
 
+- 2026-12-08: Placeholder KeyUp icon (a radar antenna patch) in place of the
+  vice icon: cmd/vice/icons/windows/*.png, cmd/vice/icons/generic/*.png, source
+  cmd/vice/icons/generic/keyup-icon.svg.
+- 2026-12-08: Windows (Settings, Messages, Launch Control and the rest) stay
+  inside the main window as in CRC; one dragged outside it becomes its own
+  window without a taskbar button (cmd/vice/ui.go). A pilot who asked for
+  the purpose of a vector acknowledges the answer ("vector for spacing")
+  (speech/stt/phraseology_lateral.go).
+- 2026-12-08: KeyUp coach (sim/keyup_coach.go, hooked into
+  sim/command_run.go): for spoken transmissions, the pilot asks about what
+  was left out and a hint is posted: the purpose of the first vector off the
+  route (7110.65 5-6-2), the facility name on the first transmission to an
+  aircraft (2-4-8), and for an approach clearance on a vector the position
+  from a fix on the final approach course and an altitude until established
+  (5-9-4). The question comes at the end of the full readback, after the
+  callsign (sim/radio.go).
+- 2026-12-08: An IFR arrival to an airport without a tower that is close in
+  and not yet released asks to switch to advisory, not to tower. An aircraft
+  on the ground waiting to cancel IFR is no longer shown on the scope (below
+  radar coverage) but can still be answered (sim/state.go, stars/radar.go). A
+  go-around before the cancellation starts the arrival over
+  (sim/goaround.go). The abbreviated callsign pilots use is "November" and
+  the last three.
 - 2026-12-08: RNAV approaches with a hold in lieu of a procedure turn at an
   initial approach fix that no other one feeds are treated as having a TAA
   straight-in area: an aircraft that comes to the fix from within 90 degrees

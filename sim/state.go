@@ -232,6 +232,7 @@ func makeDerivedState(s *Sim) DerivedState {
 			ATPAVolume:                ac.ATPAVolume(),
 			IsTentative:               s.State.SimTime.Sub(ac.FirstSeen) < 5*time.Second,
 			RequestedFlightFollowing:  ac.RequestedFlightFollowing,
+			RadarLost:                 ac.KeyUp.Landed,
 			VirtuallyControlled: ac.FlightPlan != nil &&
 				s.isVirtualController(ac.FlightPlan.TrackingController),
 		}
@@ -559,7 +560,11 @@ type Track struct {
 	IsTentative               bool   // first 5 seconds after first contact
 	CWTCategory               string // True CWT from aircraft performance DB, not from NAS flight plan
 	RequestedFlightFollowing  bool   // VFR aircraft that has requested flight following
-	VirtuallyControlled       bool   // tracked by a virtual controller rather than a human one
+	// RadarLost is set (KeyUp) for an aircraft on the ground at an airport
+	// without a tower, below radar coverage, that has not cancelled IFR.
+	// Scopes don't show it; the pilot can still be answered.
+	RadarLost           bool
+	VirtuallyControlled bool // tracked by a virtual controller rather than a human one
 }
 
 func (t *Track) IsAssociated() bool {

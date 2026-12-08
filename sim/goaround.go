@@ -62,6 +62,7 @@ func (s *Sim) startGoAround(ac *Aircraft, proc *GoAroundProcedure, altitude floa
 
 	ac.WentAround = true
 	ac.GotContactTower = false
+	ac.keyUpGoAround()
 	ac.AskedAboutTowerSwitch = false
 	ac.SpacingGoAroundDeclined = false
 	ac.GoAroundOnRunwayHeading = proc.IsRunwayHeading

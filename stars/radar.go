@@ -41,6 +41,10 @@ func (sp *Scope) updateVisibleTracks(ctx *scope.Context) {
 	single := sp.radarMode(ctx.FacilityAdaptation.RadarSites) == RadarModeSingle
 
 	for _, trk := range ctx.Client.State.Tracks {
+		if trk.RadarLost {
+			// KeyUp: on the ground below radar coverage.
+			continue
+		}
 		visible := false
 		state := sp.TrackState[trk.ADSBCallsign]
 

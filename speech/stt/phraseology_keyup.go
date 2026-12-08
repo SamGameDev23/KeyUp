@@ -55,4 +55,9 @@ func (p *phraseology) defineKeyUpRules() {
 	// "Cancellation" not understood: "I fellation received".
 	p.command("[ifr|i] {misheard_words} received", cancelReceived)
 	p.command("radar service terminated", func(captured) string { return "RST" })
+
+	// The purpose of a vector, given when the pilot asks for it.
+	reason := func(captured) string { return "VR" }
+	p.command("[it's|that's|it|that] [is] [a] vector|vectors for spacing|sequencing|sequence|traffic|weather|delay", reason)
+	p.command("[it's|that's] for spacing|sequencing|sequence|weather|delay", reason)
 }

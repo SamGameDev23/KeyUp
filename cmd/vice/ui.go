@@ -449,10 +449,11 @@ func applyPinWindowClass(windowTitle string, config *Config, p platform.Platform
 	appFocused := p.IsAppFocused()
 
 	wc := imgui.NewWindowClass()
-	// Always keep child windows as separate OS windows, even when they
-	// overlap the main viewport.
-	setFlags := imgui.ViewportFlagsNoAutoMerge
-	clearFlags := imgui.ViewportFlags(0)
+	// KeyUp: windows stay inside the main window, as in CRC; one dragged
+	// out of it (to another monitor) becomes its own window, without a
+	// taskbar button of its own.
+	setFlags := imgui.ViewportFlagsNoTaskBarIcon
+	clearFlags := imgui.ViewportFlagsNoAutoMerge
 	if !unpinned && appFocused {
 		setFlags |= imgui.ViewportFlagsTopMost
 	} else {

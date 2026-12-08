@@ -46,8 +46,9 @@ func (p *phraseology) defineHeadingRules() {
 	p.command("[turn] left {degrees} degrees|degree", degrees("L")).in(categoryHeading)
 	p.command("[turn] right {degrees} degrees|degree", degrees("R")).in(categoryHeading)
 
-	// The reason for a vector is not an instruction.
-	p.remark(kindCommand, "vectors|vector [for] [the] sequence|spacing|final|traffic")
+	// The reason for a vector is not an instruction. KeyUp: it answers a
+	// pilot who asked for it (VR).
+	p.command("vectors|vector [for] [the] sequence|spacing|final|traffic", func(captured) string { return "VR" })
 }
 
 // reciprocal returns the opposite of a magnetic course, with 360 for

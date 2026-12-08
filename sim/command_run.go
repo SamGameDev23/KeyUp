@@ -146,6 +146,8 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 	var remaining string
 	refused := false
 
+	coach := s.keyUpCoachBefore(tcw, callsign, transcript) // KeyUp
+
 	order, clearance := s.executionOrder(commands)
 	for k, i := range order {
 		command := commands[i]
@@ -193,6 +195,12 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 			Commands:   strings.Join(executed, " "),
 			Transcript: transcript,
 		})
+	}
+
+	// KeyUp: the pilot asks about what the controller left out.
+	if !refused && cmdErr == nil && s.keyUpCoach(callsign, coach, executed, transcript) && len(intents) == 0 {
+		// Something to ask though nothing to read back.
+		intents = append(intents, speech.RogerIntent{})
 	}
 
 	// Render all intents together as a single transmission, including the ones collected
