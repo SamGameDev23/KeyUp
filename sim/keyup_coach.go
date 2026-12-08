@@ -14,6 +14,8 @@ package sim
 //   - For an approach clearance to an aircraft on a vector: its position
 //     from a fix on the final approach course, and an altitude to maintain
 //     until established (5-9-4).
+//   - The destination's altimeter setting for an arrival that did not
+//     report the ATIS (4-7-10); see keyup_altimeter.go.
 
 import (
 	"fmt"
@@ -40,6 +42,15 @@ type KeyUpCoach struct {
 	// AskedReason is set while the pilot waits for the purpose of the
 	// vector they asked about.
 	AskedReason bool
+
+	// AltimeterDone is set once the arrival's altimeter setting has been
+	// checked, or was not needed; AskedAltimeter while the pilot waits for
+	// it.
+	AltimeterDone  bool
+	AskedAltimeter bool
+	// altimeterReadback is the setting the pilot reads back when there is
+	// nothing else to read back.
+	altimeterReadback int
 
 	// questions are what the pilot asks after the callsign at the end of
 	// the readback being rendered.
@@ -85,12 +96,19 @@ func (s *Sim) keyUpCoachBefore(tcw TCW, callsign av.ADSBCallsign, transcript str
 func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, executed []string,
 	transcript string) bool {
 	ac, ok := s.Aircraft[callsign]
-	if !ok || !before.active || len(executed) == 0 {
+	if !ok || !before.active {
 		return false
 	}
 	said := strings.ToLower(transcript)
 	c := &ac.KeyUp.Coach
 	var questions []coachQuestionIntent
+	c.altimeterReadback = 0
+	if len(executed) == 0 {
+		// Only the altimeter setting can be given without an instruction.
+		s.keyUpCheckAltimeter(ac, before, executed, said, &questions)
+		c.questions = questions
+		return len(questions) > 0 || c.altimeterReadback != 0
+	}
 
 	// The facility's name on the first transmission (2-4-8).
 	if before.firstContact {
@@ -107,6 +125,9 @@ func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, execu
 			}
 		}
 	}
+
+	// The altimeter setting for an arrival without the ATIS (4-7-10).
+	s.keyUpCheckAltimeter(ac, before, executed, said, &questions)
 
 	// The purpose of the first vector off the route (5-6-2).
 	if !before.onHeading && !c.Vectored && slices.ContainsFunc(executed, keyUpVectorRe.MatchString) {
@@ -216,14 +237,18 @@ func (s *Sim) keyUpCoachHint(tcp TCP, text string) {
 // coachQuestionIntent is a pilot's question at the end of a readback about
 // something the controller left out.
 type coachQuestionIntent struct {
-	Text string
-	Ctrl *av.Controller
+	Text    string
+	Ctrl    *av.Controller
+	Airport av.ICAOAirportCode // for {airport}
 }
 
 func (q coachQuestionIntent) Render(rt *speech.RadioTransmission, r *rand.Rand) {
-	if q.Ctrl != nil {
+	switch {
+	case q.Ctrl != nil:
 		rt.Add(q.Text, q.Ctrl)
-	} else {
+	case q.Airport != "":
+		rt.Add(q.Text, q.Airport)
+	default:
 		rt.Add(q.Text)
 	}
 }

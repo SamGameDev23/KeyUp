@@ -66,17 +66,37 @@ the GNU Public License, Version 3."
   The SSA altimeter list shows an airport without a weather report of its
   own with the altimeter setting of the nearest airport that has one
   (stars/keyup_ssa.go, stars/ssa.go).
-- 2026-12-08: Flight plan window, as in CRC (cmd/vice/keyup_fpwindow.go,
-  scope/keyup_fpwindow.go, sim/keyup_flightplan.go; hooks in sim/flightplan.go,
-  stars/commands.go, cmd/vice/ui.go and cmd/vice/config.go). Ctrl+click on a
-  track opens it with AID, CID, BCN (with an assign button), TYP, EQP, DEP,
-  DEST, SPD, ALT ("VFR/025" for VFR), RTE and RMK; Amend changes the flight
-  plan (the strip) only, and an aircraft without one gets an empty plan to
-  create. One window, whose position is kept. Ctrl+click no longer
+- 2026-12-08: Flight plan window laid out like CRC's Flight Plan Editor
+  (cmd/vice/keyup_fpwindow.go, scope/keyup_fpwindow.go,
+  sim/keyup_flightplan.go; hooks in sim/flightplan.go, stars/commands.go,
+  cmd/vice/ui.go and cmd/vice/config.go). Ctrl+click on a track opens it:
+  AID, CID and BCN are shown, the button next to BCN gives the plan a new
+  beacon code; TYP, EQ, DEP, DEST, SPD, ALT ("VFR/045" for VFR), RTE and RMK
+  can be edited, values centered as in CRC. Amend (or Enter) changes the
+  flight plan (the strip) only; an aircraft without one gets an empty plan
+  that Create makes as it is, with a beacon code. IFR arrivals whose plan
+  only has "/. STAR" are shown a made-up route (VORs between the airports,
+  the entry fix, the STAR) and a cruise altitude for their type and
+  distance by the hemispheric rule instead of the altitude they come in at;
+  plans without an equipment suffix show one by aircraft type. One window,
+  resizable, whose position and size are kept. Ctrl+click no longer
   highlights a track (the middle button still does), and the aircraft
   information box shown while paused is removed. FlightPlan has a Remarks
   field and FlightPlanSpecifier sets the departure and arrival airports,
   cruise speed, route and remarks.
+- 2026-12-08: Altimeter setting for arrivals (7110.65 4-7-10), in
+  sim/keyup_altimeter.go with hooks in sim/keyup_coach.go,
+  sim/command_run.go and sim/radio.go. Arrivals report the ATIS of their
+  destination 60% of the time (vice: 85%), never at airports without a
+  tower. When one that didn't is not given the altimeter setting on the
+  first transmission, the pilot asks for it and the coach gives a hint; a
+  setting other than the destination's (or, for airports without a tower,
+  the facility airport's) gets a hint. "Affirm(ative)" alone answers the
+  pilot's question whether this is the facility.
+- 2026-12-08: The Daher Kodiak 100 has its ICAO designator KODI instead of
+  K100 (resources/openscope-aircraft.json, openscope-airlines.json,
+  sayactype.json). The voice says Lafayette (3M7) as it is said in
+  Tennessee, "luh-FAY-it" (speech/tts/keyup_respell.go, speech/tts/engine.go).
 - 2026-12-08: IFR arrivals to airports without a control tower (7110.65
   4-8-8, 4-2-10, 5-1-9). New file sim/keyup_uncontrolled.go and
   speech/stt/phraseology_keyup.go; small hooks in sim/aircraft.go,

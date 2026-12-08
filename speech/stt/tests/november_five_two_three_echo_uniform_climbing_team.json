@@ -681,7 +681,7 @@
     },
     "daher kodiak three echo uniform": {
       "Callsign": "N523EU/T",
-      "AircraftType": "K100",
+      "AircraftType": "KODI",
       "Fixes": {
         "Gwyn": "GYWNN",
         "Montgomery-Gibbs Executive": "KMYF",
@@ -766,7 +766,7 @@
     },
     "kodiak one hundred three echo uniform": {
       "Callsign": "N523EU/T",
-      "AircraftType": "K100",
+      "AircraftType": "KODI",
       "Fixes": {
         "Gwyn": "GYWNN",
         "Montgomery-Gibbs Executive": "KMYF",
@@ -793,7 +793,7 @@
     },
     "november five two three echo uniform": {
       "Callsign": "N523EU",
-      "AircraftType": "K100",
+      "AircraftType": "KODI",
       "Fixes": {
         "Gwyn": "GYWNN",
         "Montgomery-Gibbs Executive": "KMYF",

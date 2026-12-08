@@ -184,7 +184,7 @@
     },
     "daher kodiak five alpha charlie": {
       "Callsign": "N95AC/T",
-      "AircraftType": "K100",
+      "AircraftType": "KODI",
       "Fixes": {
         "Elvis": "ELLVS",
         "Gump": "GUUMP",
@@ -235,7 +235,7 @@
     },
     "kodiak one hundred five alpha charlie": {
       "Callsign": "N95AC/T",
-      "AircraftType": "K100",
+      "AircraftType": "KODI",
       "Fixes": {
         "Elvis": "ELLVS",
         "Gump": "GUUMP",
@@ -308,7 +308,7 @@
     },
     "november niner five alpha charlie": {
       "Callsign": "N95AC",
-      "AircraftType": "K100",
+      "AircraftType": "KODI",
       "Fixes": {
         "Elvis": "ELLVS",
         "Gump": "GUUMP",

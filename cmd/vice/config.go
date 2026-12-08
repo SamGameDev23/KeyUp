@@ -104,6 +104,8 @@ type Config struct {
 	// KeyUpFlightPlanWindowPos is where the KeyUp flight plan window was
 	// last; it stays there, also after it is closed.
 	KeyUpFlightPlanWindowPos [2]float32
+	// KeyUpFlightPlanWindowSize is its size, which can be changed.
+	KeyUpFlightPlanWindowSize [2]float32
 
 	UserPTTKey         imgui.Key
 	SelectedMicrophone string

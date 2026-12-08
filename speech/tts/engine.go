@@ -210,6 +210,7 @@ func CheckTTSLoadError() (error, bool) {
 // another synthesis rather than generating slowly.
 func (t *localTTS) synthesize(mu *sync.Mutex, ttsEngine *OfflineTts, kind, text, voice string, radioSeed uint32,
 	radio bool) ([]int16, error) {
+	text = keyUpRespell(text) // KeyUp
 	start := time.Now()
 	<-t.done
 	loadWait := time.Since(start)

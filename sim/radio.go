@@ -673,7 +673,8 @@ func (s *Sim) atisToReport(ac *Aircraft, tcp TCP, fromPos ControlPosition) strin
 		return ""
 	}
 	letter := s.State.ATISLetter[ac.ArrivalAirport]
-	if letter == "" || s.Rand.Float32() >= 0.85 { // 85% of aircraft give the ATIS
+	// KeyUp: no ATIS at airports without a tower; 60% give it (vice: 85%).
+	if letter == "" || keyUpNoATIS(ac) || s.Rand.Float32() >= keyUpATISChance {
 		return ""
 	}
 

@@ -3488,7 +3488,7 @@
     },
     {
       "name": "Daher Kodiak 100",
-      "icao": "K100",
+      "icao": "KODI",
       "engines": {
         "number": 1,
         "type": "T"

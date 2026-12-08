@@ -4,18 +4,27 @@
 
 package main
 
-// The KeyUp flight plan window, as CRC's: Ctrl+click on a track opens it
-// for that aircraft. There is one window; opening another aircraft's plan
-// switches it. Amend changes ATC's flight plan (the strip) only, not what
-// the pilot flies. An aircraft without a flight plan (a VFR) gets an empty
-// one to fill in and create.
+// The KeyUp flight plan window, laid out like CRC's Flight Plan Editor:
+// Ctrl+click on a track opens it for that aircraft. There is one window;
+// opening another aircraft's plan switches it. AID, CID and BCN can't be
+// edited (the button next to BCN reshuffles the code); everything else can.
+// Amend changes ATC's flight plan (the strip) only, not what the pilot
+// flies. An aircraft without a flight plan (a VFR) gets an empty one to
+// fill in and create. The window can be resized: the RTE and RMK boxes
+// grow with it, the text stays the same size.
 
 import (
+	"hash/fnv"
+	"math/rand/v2"
 	"strconv"
 	"strings"
+	"time"
 
 	av "github.com/mmp/vice/aviation"
+	"github.com/mmp/vice/aviation/db"
 	"github.com/mmp/vice/client"
+	"github.com/mmp/vice/gui"
+	"github.com/mmp/vice/math"
 	"github.com/mmp/vice/platform"
 	"github.com/mmp/vice/scope"
 	"github.com/mmp/vice/sim"
@@ -28,9 +37,9 @@ type keyUpFlightPlanWindow struct {
 	callsign av.ADSBCallsign
 	acid     sim.ACID // of the plan shown; "" when there is none yet
 	cid      string
+	bcn      string
 
-	aid, bcn, typ, eqp, dep, dest, spd, alt, rte, rmk string
-	loadedBcn                                         string
+	typ, eqp, dep, dest, spd, alt, rte, rmk string
 
 	// The plan as loaded: Update toggles the rules when they are set to
 	// the current ones, and resets the count when the type is set.
@@ -38,41 +47,65 @@ type keyUpFlightPlanWindow struct {
 	loadedTyp, loadedEq string
 	loadedCount         int
 
-	message string
-	isError bool
+	// An error from the last Amend/Create/reshuffle, shown on the button.
+	errorText  string
+	errorUntil time.Time
 
-	// newCode is set while a new beacon code (the BCN assign button) is on
-	// its way; the window picks it up once the sim state has it.
+	// newCode is set while a new beacon code is on its way; the window
+	// picks it up once the sim state has it.
 	newCode bool
 }
 
-var keyUpFP keyUpFlightPlanWindow
+var (
+	keyUpFP     keyUpFlightPlanWindow
+	keyUpFPFont *gui.Font
+
+	// The routes and altitudes the window made up for aircraft whose plan
+	// lacks them, so they stay the same when it is opened again.
+	keyUpGeneratedRoutes    = make(map[av.ADSBCallsign]string)
+	keyUpGeneratedAltitudes = make(map[av.ADSBCallsign]int)
+)
+
+// The colors of CRC's window.
+var (
+	keyUpFPBlack  = imgui.Vec4{X: 0, Y: 0, Z: 0, W: 1}
+	keyUpFPTitle  = imgui.Vec4{X: 0.10, Y: 0.10, Z: 0.10, W: 1}
+	keyUpFPBorder = imgui.Vec4{X: 0.28, Y: 0.28, Z: 0.28, W: 1}
+	keyUpFPLabel  = imgui.Vec4{X: 0.92, Y: 0.92, Z: 0.92, W: 1}
+	keyUpFPValue  = imgui.Vec4{X: 0.33, Y: 0.60, Z: 0.92, W: 1}
+	keyUpFPButton = imgui.Vec4{X: 0.24, Y: 0.42, Z: 0.70, W: 1}
+	keyUpFPDim    = imgui.Vec4{X: 0.70, Y: 0.70, Z: 0.70, W: 1}
+	keyUpFPError  = imgui.Vec4{X: 0.95, Y: 0.40, Z: 0.35, W: 1}
+)
 
 // load fills the window from the aircraft's flight plan.
 func (w *keyUpFlightPlanWindow) load(c *client.ControlClient, callsign av.ADSBCallsign) {
-	*w = keyUpFlightPlanWindow{open: true, callsign: callsign, aid: string(callsign)}
+	*w = keyUpFlightPlanWindow{open: true, callsign: callsign}
 	fp := keyUpFindFlightPlan(c, callsign, sim.ACID(callsign))
 	if fp == nil {
 		return
 	}
+	trk := c.State.Tracks[callsign]
+
 	w.acid = fp.ACID
-	w.aid = string(fp.ACID)
 	w.cid = fp.CID
 	if fp.AssignedSquawk != 0 {
 		w.bcn = fp.AssignedSquawk.String()
-		w.loadedBcn = w.bcn
 	}
 	w.typ = fp.AircraftType
 	w.eqp = fp.EquipmentSuffix
-	w.loadedRules, w.loadedTyp, w.loadedEq, w.loadedCount = fp.Rules, fp.AircraftType, fp.EquipmentSuffix, fp.AircraftCount
+	if w.eqp == "" && fp.AircraftType != "" {
+		w.eqp = keyUpEquipmentSuffix(fp.AircraftType)
+	}
 	w.dep = string(fp.DepartureAirport)
 	w.dest = string(fp.ArrivalAirport)
 	if fp.CruiseSpeed > 0 {
 		w.spd = strconv.Itoa(fp.CruiseSpeed)
 	}
-	w.alt = keyUpFormatAltitude(fp.Rules, fp.RequestedAltitude)
-	w.rte = fp.Route
+	w.alt = keyUpFormatAltitude(fp.Rules, keyUpFiledAltitude(callsign, fp, trk))
+	w.rte = keyUpDisplayRoute(callsign, fp, trk)
 	w.rmk = fp.Remarks
+	w.loadedRules, w.loadedTyp, w.loadedEq, w.loadedCount = fp.Rules, fp.AircraftType, fp.EquipmentSuffix, fp.AircraftCount
 }
 
 // keyUpFindFlightPlan returns the aircraft's flight plan: the one of its
@@ -89,6 +122,162 @@ func keyUpFindFlightPlan(c *client.ControlClient, callsign av.ADSBCallsign, acid
 	return nil
 }
 
+// keyUpEquipmentSuffix is the suffix a flight plan without one shows: L
+// (RNAV, RVSM) for jets and turboprops, G (GPS) for pistons.
+func keyUpEquipmentSuffix(aircraftType string) string {
+	if perf, ok := db.DB.AircraftPerformance[aircraftType]; ok && perf.Engine.AircraftType == "P" {
+		return "G"
+	}
+	return "L"
+}
+
+// keyUpDisplayRoute is the route the window shows. vice gives many IFR
+// flights only "/. STAR" (from present position, then the STAR); those get
+// a made-up route that looks filed: a VOR or two between the departure
+// and destination airports, the fix the aircraft comes in over, the STAR.
+func keyUpDisplayRoute(callsign av.ADSBCallsign, fp *sim.FlightPlan, trk *sim.Track) string {
+	route := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(fp.Route), "/."))
+	if fp.Rules != av.FlightRulesIFR || trk == nil || len(strings.Fields(route)) > 1 {
+		return route
+	}
+	if r, ok := keyUpGeneratedRoutes[callsign]; ok {
+		return r
+	}
+
+	var fixes []string
+	for _, fix := range trk.RouteFixes {
+		if fix == "" || strings.HasPrefix(fix, "_") || fix == string(fp.ArrivalAirport) ||
+			fix == string(fp.DepartureAirport) || fix == route {
+			continue
+		}
+		fixes = append(fixes, fix)
+	}
+	var words []string
+	switch {
+	case route != "" || trk.STAR != "":
+		star := keyUpOr(route, trk.STAR)
+		entry := ""
+		if len(fixes) > 0 {
+			entry = fixes[0]
+		}
+		words = append(words, keyUpEnrouteVORs(trk.DepartureAirportLocation, trk.ArrivalAirportLocation, entry)...)
+		if entry != "" {
+			words = append(words, entry)
+		}
+		words = append(words, star)
+	case trk.SID != "":
+		words = append(words, trk.SID)
+		words = append(words, fixes[:min(len(fixes), 4)]...)
+	default:
+		words = append(words, keyUpEnrouteVORs(trk.DepartureAirportLocation, trk.ArrivalAirportLocation, "")...)
+		words = append(words, fixes[:min(len(fixes), 3)]...)
+	}
+	r := strings.Join(words, " ")
+	if r == "" {
+		return route
+	}
+	keyUpGeneratedRoutes[callsign] = r
+	return r
+}
+
+// keyUpEnrouteVORs returns VORs near the line between two airports, in
+// order: none for a short flight, one or two for longer ones.
+func keyUpEnrouteVORs(from, to math.Point2LL, skip string) []string {
+	if from.IsZero() || to.IsZero() {
+		return nil
+	}
+	dist := math.NMDistance2LL(from, to)
+	var at []float32
+	switch {
+	case dist < 100:
+		return nil
+	case dist < 300:
+		at = []float32{0.5}
+	default:
+		at = []float32{0.3, 0.65}
+	}
+	var vors []string
+	for _, t := range at {
+		p := math.Point2LL(math.Lerp2f(t, from, to))
+		best, bestDist := "", float32(45) // nm
+		for id, nav := range db.DB.Navaids {
+			if nav.Type != "VOR" || len(id) != 3 || id == skip {
+				continue
+			}
+			if d := math.NMDistance2LL(p, nav.Location); d < bestDist {
+				best, bestDist = id, d
+			}
+		}
+		if best != "" && (len(vors) == 0 || vors[len(vors)-1] != best) {
+			vors = append(vors, best)
+		}
+	}
+	return vors
+}
+
+// keyUpFiledAltitude is the altitude the window shows as filed. vice gives
+// arrivals the altitude they come in at, which isn't what a pilot files;
+// they get a cruise altitude for their type and the distance they fly, by
+// the hemispheric rule (eastbound odd, westbound even thousands).
+func keyUpFiledAltitude(callsign av.ADSBCallsign, fp *sim.FlightPlan, trk *sim.Track) int {
+	if fp.Rules != av.FlightRulesIFR || fp.TypeOfFlight != av.FlightTypeArrival || trk == nil ||
+		trk.DepartureAirportLocation.IsZero() || trk.ArrivalAirportLocation.IsZero() {
+		return fp.RequestedAltitude
+	}
+	if alt, ok := keyUpGeneratedAltitudes[callsign]; ok {
+		return alt
+	}
+
+	h := fnv.New64a()
+	h.Write([]byte(callsign))
+	r := rand.New(rand.NewPCG(h.Sum64(), 1))
+	pick := func(lo, hi int) int { return lo + r.IntN(hi-lo+1) } // thousands of feet
+
+	dist := math.NMDistance2LL(trk.DepartureAirportLocation, trk.ArrivalAirportLocation)
+	engine := "J"
+	if perf, ok := db.DB.AircraftPerformance[fp.AircraftType]; ok {
+		engine = perf.Engine.AircraftType
+	}
+	var k int
+	switch engine {
+	case "P":
+		switch {
+		case dist < 60:
+			k = pick(3, 5)
+		case dist < 150:
+			k = pick(5, 9)
+		default:
+			k = pick(7, 12)
+		}
+	case "T":
+		switch {
+		case dist < 100:
+			k = pick(9, 15)
+		default:
+			k = pick(17, 25)
+		}
+	default:
+		switch {
+		case dist < 150:
+			k = pick(20, 26)
+		case dist < 300:
+			k = pick(27, 33)
+		default:
+			k = pick(33, 39)
+		}
+	}
+	// Magnetic course near enough: true course plus the variation is not
+	// needed for picking odd or even.
+	course := math.Heading2LL(trk.DepartureAirportLocation, trk.ArrivalAirportLocation)
+	eastbound := float32(course) < 180
+	if (k%2 == 1) != eastbound {
+		k++
+	}
+	alt := k * 1000
+	keyUpGeneratedAltitudes[callsign] = alt
+	return alt
+}
+
 // keyUpFormatAltitude writes a filed altitude as CRC does: "110" for IFR,
 // "VFR/025" for VFR, in hundreds of feet.
 func keyUpFormatAltitude(rules av.FlightRules, alt int) string {
@@ -96,15 +285,15 @@ func keyUpFormatAltitude(rules av.FlightRules, alt int) string {
 		if alt == 0 {
 			return "VFR"
 		}
-		return "VFR/" + leftPad(strconv.Itoa(alt/100), 3)
+		return "VFR/" + keyUpLeftPad(strconv.Itoa(alt/100), 3)
 	}
 	if alt == 0 {
 		return ""
 	}
-	return leftPad(strconv.Itoa(alt/100), 3)
+	return keyUpLeftPad(strconv.Itoa(alt/100), 3)
 }
 
-func leftPad(s string, n int) string {
+func keyUpLeftPad(s string, n int) string {
 	for len(s) < n {
 		s = "0" + s
 	}
@@ -130,33 +319,37 @@ func keyUpParseAltitude(s string) (av.FlightRules, int, bool) {
 	return rules, n * 100, true
 }
 
+func keyUpUpper(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }
+
+// keyUpOneLine makes the text of a multi-line box one line.
+func keyUpOneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// keyUpOr returns s, or alt if s is empty.
+func keyUpOr(s, alt string) string {
+	if s == "" {
+		return alt
+	}
+	return s
+}
+
 // spec returns the flight plan the window's fields give.
 func (w *keyUpFlightPlanWindow) spec() (sim.FlightPlanSpecifier, string) {
 	var spec sim.FlightPlanSpecifier
-	up := func(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }
-
-	aid := up(w.aid)
-	if aid == "" {
-		return spec, "AID is required"
+	creating := w.acid == ""
+	if creating {
+		spec.ACID.Set(sim.ACID(w.callsign))
 	}
-	if w.acid == "" || sim.ACID(aid) != w.acid {
-		spec.ACID.Set(sim.ACID(aid))
-	}
-	if bcn := up(w.bcn); bcn != "" && bcn != w.loadedBcn {
-		if _, err := av.ParseSquawk(bcn); err != nil {
-			return spec, "BCN must be a four-digit beacon code"
-		}
-		spec.SquawkAssignment.Set(bcn)
-	}
-	if creating := w.acid == ""; creating || up(w.typ) != w.loadedTyp || up(w.eqp) != w.loadedEq {
-		spec.AircraftType.Set(up(w.typ))
-		spec.EquipmentSuffix.Set(up(w.eqp))
+	if creating && keyUpUpper(w.typ) == "" {
+		// An empty plan, to fill in later: nothing about the aircraft.
+	} else if creating || keyUpUpper(w.typ) != w.loadedTyp || keyUpUpper(w.eqp) != w.loadedEq {
+		spec.AircraftType.Set(keyUpUpper(w.typ))
+		spec.EquipmentSuffix.Set(keyUpUpper(w.eqp))
 		if !creating && w.loadedCount > 1 {
 			spec.AircraftCount.Set(w.loadedCount)
 		}
 	}
-	spec.DepartureAirport.Set(av.ICAOAirportCode(up(w.dep)))
-	spec.ArrivalAirport.Set(av.ICAOAirportCode(up(w.dest)))
+	spec.DepartureAirport.Set(av.ICAOAirportCode(keyUpUpper(w.dep)))
+	spec.ArrivalAirport.Set(av.ICAOAirportCode(keyUpUpper(w.dest)))
 	if s := strings.TrimSpace(w.spd); s != "" {
 		spd, err := strconv.Atoi(s)
 		if err != nil || spd < 0 {
@@ -168,25 +361,42 @@ func (w *keyUpFlightPlanWindow) spec() (sim.FlightPlanSpecifier, string) {
 	if !ok {
 		return spec, "ALT: hundreds of feet (110) or VFR/025"
 	}
-	if w.acid == "" || rules != w.loadedRules {
+	if creating && strings.TrimSpace(w.alt) == "" {
+		// Without an altitude a new plan is VFR, and gets a VFR code.
+	} else if creating || rules != w.loadedRules {
 		spec.Rules.Set(rules)
 	}
 	spec.RequestedAltitude.Set(alt)
-	spec.Route.Set(up(w.rte))
-	spec.Remarks.Set(strings.TrimSpace(w.rmk))
+	spec.Route.Set(keyUpUpper(keyUpOneLine(w.rte)))
+	spec.Remarks.Set(keyUpOneLine(w.rmk))
 	return spec, ""
 }
 
 // saved notes that the fields are now the flight plan. (The sim state
 // that the window loads from may not have the change yet.)
-func (w *keyUpFlightPlanWindow) saved(message string) {
-	up := func(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }
-	w.acid = sim.ACID(up(w.aid))
-	w.aid = string(w.acid)
-	w.loadedBcn = up(w.bcn)
+func (w *keyUpFlightPlanWindow) saved() {
 	w.loadedRules, _, _ = keyUpParseAltitude(w.alt)
-	w.loadedTyp, w.loadedEq = up(w.typ), up(w.eqp)
-	w.message, w.isError = message, false
+	if w.acid == "" {
+		if strings.TrimSpace(w.alt) == "" {
+			w.loadedRules = av.FlightRulesVFR // as spec() left it
+		}
+		w.acid = sim.ACID(w.callsign)
+		w.newCode = true // pick up the code it got
+	}
+	w.loadedTyp, w.loadedEq = keyUpUpper(w.typ), keyUpUpper(w.eqp)
+	w.errorText = ""
+}
+
+// showError makes the Amend/Create button red for a moment, with the
+// error as its tooltip.
+func (w *keyUpFlightPlanWindow) showError(text string) {
+	w.errorText, w.errorUntil = text, time.Now().Add(6*time.Second)
+}
+
+// keyUpIsWarning reports whether err only warns: vice saves the flight
+// plan and then reports an aircraft type it doesn't know.
+func keyUpIsWarning(err error) bool {
+	return err.Error() == sim.ErrIllegalACType.Error()
 }
 
 // keyUpDrawFlightPlanWindow draws the flight plan window, if it is open.
@@ -199,158 +409,248 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 		return
 	}
 	if w.newCode {
-		if fp := keyUpFindFlightPlan(c, w.callsign, w.acid); fp != nil && fp.AssignedSquawk != 0 && fp.AssignedSquawk.String() != w.loadedBcn {
+		if fp := keyUpFindFlightPlan(c, w.callsign, w.acid); fp != nil && fp.AssignedSquawk != 0 && fp.AssignedSquawk.String() != w.bcn {
 			w.bcn = fp.AssignedSquawk.String()
-			w.loadedBcn = w.bcn
+			w.cid = fp.CID
 			w.newCode = false
-			w.message, w.isError = "New code "+w.bcn, false
 		}
 	}
+	if keyUpFPFont == nil {
+		keyUpFPFont = gui.GetFont(gui.Fonts.RobotoRegular, 10) // 13 px on Windows, as CRC
+	}
+
+	gui.PushFont(keyUpFPFont)
+	imgui.PushStyleVarVec2(imgui.StyleVarWindowPadding, imgui.Vec2{X: 6, Y: 5})
+	imgui.PushStyleVarVec2(imgui.StyleVarFramePadding, imgui.Vec2{X: 3, Y: 2})
+	imgui.PushStyleVarVec2(imgui.StyleVarItemSpacing, imgui.Vec2{X: 4, Y: 3})
+	imgui.PushStyleVarFloat(imgui.StyleVarWindowRounding, 0)
+	imgui.PushStyleVarFloat(imgui.StyleVarFrameRounding, 0)
+	imgui.PushStyleVarFloat(imgui.StyleVarFrameBorderSize, 1)
+	imgui.PushStyleVarFloat(imgui.StyleVarWindowBorderSize, 1)
+	const styleVars = 7
+	colors := []struct {
+		c imgui.Col
+		v imgui.Vec4
+	}{
+		{imgui.ColText, keyUpFPLabel},
+		{imgui.ColWindowBg, keyUpFPBlack},
+		{imgui.ColTitleBg, keyUpFPTitle},
+		{imgui.ColTitleBgActive, keyUpFPTitle},
+		{imgui.ColBorder, keyUpFPBorder},
+		{imgui.ColFrameBg, keyUpFPBlack},
+		{imgui.ColFrameBgHovered, keyUpFPBlack},
+		{imgui.ColFrameBgActive, keyUpFPBlack},
+		{imgui.ColButton, keyUpFPBlack},
+		{imgui.ColButtonHovered, imgui.Vec4{X: 0.07, Y: 0.11, Z: 0.17, W: 1}},
+		{imgui.ColButtonActive, imgui.Vec4{X: 0.11, Y: 0.17, Z: 0.27, W: 1}},
+		{imgui.ColScrollbarBg, keyUpFPBlack},
+		{imgui.ColResizeGrip, imgui.Vec4{}},
+	}
+	for _, col := range colors {
+		imgui.PushStyleColorVec4(col.c, col.v)
+	}
+
+	// Column widths, in digits: AID CID BCN TYP EQ DEP DEST SPD ALT.
+	d := imgui.CalcTextSize("0").X
+	cw := func(n float32) float32 { return n*d + 6 }
+	const gap = 6
+	cols := []float32{cw(8), cw(3), cw(4), cw(5), cw(1.6), cw(5), cw(5), cw(4.5), cw(7)}
+	names := []string{"AID", "CID", "BCN", "TYP", "EQ", "DEP", "DEST", "SPD", "ALT"}
+	buttonW := cw(7)
+	rowW := buttonW + 2*6 + 4
+	for _, width := range cols {
+		rowW += width + gap
+	}
+	minH := 2*imgui.TextLineHeight() + 3*imgui.FrameHeight() + 40
 
 	applyPinWindowClass("Flight Plan", config, p)
 	if pos := config.KeyUpFlightPlanWindowPos; pos != [2]float32{} {
 		imgui.SetNextWindowPosV(imgui.Vec2{X: pos[0], Y: pos[1]}, imgui.CondAppearing, imgui.Vec2{})
 	}
-
-	// A plain, compact window: square corners, dark grey, small padding.
-	imgui.PushStyleVarVec2(imgui.StyleVarWindowPadding, imgui.Vec2{X: 8, Y: 6})
-	imgui.PushStyleVarVec2(imgui.StyleVarFramePadding, imgui.Vec2{X: 4, Y: 2})
-	imgui.PushStyleVarVec2(imgui.StyleVarItemSpacing, imgui.Vec2{X: 6, Y: 4})
-	imgui.PushStyleVarFloat(imgui.StyleVarWindowRounding, 0)
-	imgui.PushStyleVarFloat(imgui.StyleVarFrameRounding, 0)
-	imgui.PushStyleColorVec4(imgui.ColWindowBg, imgui.Vec4{X: 0.17, Y: 0.18, Z: 0.19, W: 1})
-	imgui.PushStyleColorVec4(imgui.ColTitleBg, imgui.Vec4{X: 0.11, Y: 0.12, Z: 0.13, W: 1})
-	imgui.PushStyleColorVec4(imgui.ColTitleBgActive, imgui.Vec4{X: 0.11, Y: 0.12, Z: 0.13, W: 1})
-	imgui.PushStyleColorVec4(imgui.ColFrameBg, imgui.Vec4{X: 0.08, Y: 0.09, Z: 0.10, W: 1})
-	imgui.PushStyleColorVec4(imgui.ColButton, imgui.Vec4{X: 0.26, Y: 0.28, Z: 0.30, W: 1})
-	imgui.PushStyleColorVec4(imgui.ColButtonHovered, imgui.Vec4{X: 0.32, Y: 0.34, Z: 0.37, W: 1})
-	imgui.PushStyleColorVec4(imgui.ColButtonActive, imgui.Vec4{X: 0.38, Y: 0.40, Z: 0.43, W: 1})
-
-	title := "Flight Plan"
-	if w.acid != "" {
-		title += " - " + string(w.acid)
+	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: rowW, Y: minH}, imgui.Vec2{X: 4000, Y: 2000})
+	if size := config.KeyUpFlightPlanWindowSize; size != [2]float32{} {
+		imgui.SetNextWindowSizeV(imgui.Vec2{X: size[0], Y: size[1]}, imgui.CondAppearing)
 	} else {
-		title += " - " + string(w.callsign) + " (none)"
+		imgui.SetNextWindowSizeV(imgui.Vec2{X: rowW + 20, Y: minH + 30}, imgui.CondAppearing)
+	}
+
+	title := "Flight Plan Editor"
+	if w.acid != "" {
+		title = string(w.acid)
 	}
 	open := true
 	imgui.BeginV(title+"###KeyUpFlightPlan", &open,
-		imgui.WindowFlagsAlwaysAutoResize|imgui.WindowFlagsNoCollapse|imgui.WindowFlagsNoSavedSettings)
+		imgui.WindowFlagsNoCollapse|imgui.WindowFlagsNoSavedSettings|imgui.WindowFlagsNoScrollbar)
 
-	label := imgui.Vec4{X: 0.62, Y: 0.65, Z: 0.69, W: 1}
-	upper := imgui.InputTextFlagsCharsUppercase
-	field := func(name, id string, value *string, width float32, flags imgui.InputTextFlags) {
-		imgui.BeginGroup()
-		imgui.TextColored(label, name)
+	start := imgui.CursorPos()
+	labelY := start.Y
+	fieldY := start.Y + imgui.TextLineHeight() + 3
+	const framePadY = 2
+
+	centered := func(x, width, y float32, text string, color imgui.Vec4) {
+		tw := imgui.CalcTextSize(text).X
+		imgui.SetCursorPos(imgui.Vec2{X: x + (width-tw)/2, Y: y})
+		imgui.TextColored(color, text)
+	}
+	submit := false
+	input := func(x, width float32, id string, value *string, flags imgui.InputTextFlags) {
+		imgui.SetCursorPos(imgui.Vec2{X: x, Y: fieldY})
 		imgui.SetNextItemWidth(width)
-		imgui.InputTextWithHint("##"+id, "", value, flags, nil)
-		imgui.EndGroup()
-	}
-
-	field("AID", "aid", &w.aid, 80, upper)
-	imgui.SameLine()
-	imgui.BeginGroup()
-	imgui.TextColored(label, "CID")
-	imgui.SetNextItemWidth(40)
-	cid := w.cid
-	imgui.InputTextWithHint("##cid", "", &cid, imgui.InputTextFlagsReadOnly, nil)
-	imgui.EndGroup()
-	imgui.SameLine()
-	field("BCN", "bcn", &w.bcn, 48, imgui.InputTextFlagsCharsDecimal)
-	if w.acid != "" {
-		// Assign a new code from the pool, as CRC's button next to BCN.
-		imgui.SameLine()
-		imgui.BeginGroup()
-		imgui.TextColored(label, " ")
-		if imgui.Button("Assign") {
-			var spec sim.FlightPlanSpecifier
-			spec.SquawkAssignment.Set("")
-			callsign := w.callsign
-			c.ModifyFlightPlan(w.acid, spec, func(err error) {
-				if err != nil {
-					keyUpFP.message, keyUpFP.isError = err.Error(), true
-				} else if keyUpFP.callsign == callsign {
-					keyUpFP.newCode = true
-				}
-			})
+		// Centered, as CRC's: as much padding left as is left over.
+		padX := max((width-imgui.CalcTextSize(*value).X-d)/2, 3)
+		imgui.PushStyleVarVec2(imgui.StyleVarFramePadding, imgui.Vec2{X: padX, Y: framePadY})
+		imgui.PushStyleColorVec4(imgui.ColText, keyUpFPValue)
+		if imgui.InputTextWithHint("##"+id, "", value, flags|imgui.InputTextFlagsEnterReturnsTrue, nil) {
+			submit = true // Enter amends
 		}
-		imgui.EndGroup()
+		imgui.PopStyleColor()
+		imgui.PopStyleVar()
 	}
-	imgui.SameLine()
-	field("TYP", "typ", &w.typ, 52, upper)
-	imgui.SameLine()
-	field("EQP", "eqp", &w.eqp, 28, upper)
-	imgui.SameLine()
-	field("DEP", "dep", &w.dep, 48, upper)
-	imgui.SameLine()
-	field("DEST", "dest", &w.dest, 48, upper)
-	imgui.SameLine()
-	field("SPD", "spd", &w.spd, 36, imgui.InputTextFlagsCharsDecimal)
-	imgui.SameLine()
-	field("ALT", "alt", &w.alt, 64, upper)
+	upper := imgui.InputTextFlagsCharsUppercase
 
-	field("RTE", "rte", &w.rte, 560, upper)
-	field("RMK", "rmk", &w.rmk, 560, 0)
-
-	if w.message != "" {
-		color := keyUpMessageColor(w.isError)
-		imgui.TextColored(color, strings.ReplaceAll(w.message, "%", "%%"))
-	}
-
-	button := keyUpMainButtonLabel(w.acid == "")
-	if imgui.Button(button) {
-		spec, problem := w.spec()
-		if problem != "" {
-			w.message, w.isError = problem, true
-		} else if w.acid == "" {
-			callsign := w.callsign
-			c.CreateFlightPlan(spec, func(err error) {
-				if err != nil {
-					keyUpFP.message, keyUpFP.isError = err.Error(), true
-				} else if keyUpFP.callsign == callsign {
-					keyUpFP.saved("Created")
-					keyUpFP.newCode = true // pick up the code it got
-				}
-			})
-		} else {
-			callsign := w.callsign
-			c.ModifyFlightPlan(w.acid, spec, func(err error) {
-				if err != nil {
-					keyUpFP.message, keyUpFP.isError = err.Error(), true
-				} else if keyUpFP.callsign == callsign {
-					keyUpFP.saved("Amended")
-				}
-			})
+	x := start.X
+	for i, name := range names {
+		width := cols[i]
+		centered(x, width, labelY, name, keyUpFPLabel)
+		switch name {
+		case "AID":
+			centered(x, width, fieldY+framePadY, keyUpOr(string(w.callsign), "---"), keyUpFPValue)
+		case "CID":
+			centered(x, width, fieldY+framePadY, keyUpOr(w.cid, "---"), keyUpFPValue)
+		case "BCN":
+			centered(x, width, fieldY+framePadY, keyUpOr(w.bcn, "----"), keyUpFPValue)
+			w.drawReshuffle(c, x+(width+imgui.CalcTextSize(name).X)/2+3, labelY)
+		case "TYP":
+			input(x, width, "typ", &w.typ, upper)
+		case "EQ":
+			input(x, width, "eqp", &w.eqp, upper)
+		case "DEP":
+			input(x, width, "dep", &w.dep, upper)
+		case "DEST":
+			input(x, width, "dest", &w.dest, upper)
+		case "SPD":
+			input(x, width, "spd", &w.spd, imgui.InputTextFlagsCharsDecimal)
+		case "ALT":
+			input(x, width, "alt", &w.alt, upper)
 		}
-	}
-	imgui.SameLine()
-	if imgui.Button("Cancel") {
-		w.load(c, w.callsign)
+		x += width + gap
 	}
 
-	pos := imgui.WindowPos()
+	// Amend / Create, as tall as the labels and the fields together.
+	label, textColor := "Amend", keyUpFPDim
+	if w.acid == "" {
+		label = "Create"
+	}
+	if w.errorText != "" && time.Now().Before(w.errorUntil) {
+		label, textColor = "Error", keyUpFPError
+	} else {
+		w.errorText = ""
+	}
+	imgui.SetCursorPos(imgui.Vec2{X: x + 2, Y: start.Y})
+	imgui.PushStyleColorVec4(imgui.ColBorder, keyUpFPButton)
+	imgui.PushStyleColorVec4(imgui.ColText, textColor)
+	clicked := imgui.ButtonV(label+"###amend", imgui.Vec2{X: buttonW, Y: fieldY + imgui.FrameHeight() - start.Y})
+	imgui.PopStyleColorV(2)
+	if w.errorText != "" && imgui.IsItemHovered() {
+		imgui.SetTooltip(strings.ReplaceAll(w.errorText, "%", "%%"))
+	}
+	if clicked {
+		submit = true
+	}
+
+	// RTE and RMK: label left, the boxes take the rest of the window.
+	boxY := fieldY + imgui.FrameHeight() + 6
+	labelW := imgui.CalcTextSize("RMK").X + 6
+	winSize := imgui.WindowSize()
+	boxW := winSize.X - start.X - labelW - 6
+	boxH := max((winSize.Y-boxY-6-4)/2, imgui.FrameHeight())
+	box := func(y float32, name, id string, value *string, flags imgui.InputTextFlags) {
+		imgui.SetCursorPos(imgui.Vec2{X: start.X, Y: y + framePadY})
+		imgui.TextColored(keyUpFPLabel, name)
+		imgui.SetCursorPos(imgui.Vec2{X: start.X + labelW, Y: y})
+		imgui.PushStyleColorVec4(imgui.ColText, keyUpFPValue)
+		if imgui.InputTextMultiline("##"+id, value, imgui.Vec2{X: boxW, Y: boxH}, flags|imgui.InputTextFlagsEnterReturnsTrue, nil) {
+			submit = true // Enter amends; Ctrl+Enter is a new line
+		}
+		imgui.PopStyleColor()
+	}
+	box(boxY, "RTE", "rte", &w.rte, upper|imgui.InputTextFlagsCtrlEnterForNewLine)
+	box(boxY+boxH+4, "RMK", "rmk", &w.rmk, imgui.InputTextFlagsCtrlEnterForNewLine)
+
+	if submit {
+		w.submit(c)
+	}
+
+	pos, size := imgui.WindowPos(), imgui.WindowSize()
 	config.KeyUpFlightPlanWindowPos = [2]float32{pos.X, pos.Y}
+	config.KeyUpFlightPlanWindowSize = [2]float32{size.X, size.Y}
 	imgui.End()
 
-	imgui.PopStyleColorV(7)
-	imgui.PopStyleVarV(5)
+	imgui.PopStyleColorV(int32(len(colors)))
+	imgui.PopStyleVarV(styleVars)
+	gui.PopFont()
 
 	if !open {
 		w.open = false
 	}
 }
 
-// keyUpMessageColor is the color of the window's message line.
-func keyUpMessageColor(isError bool) imgui.Vec4 {
-	if isError {
-		return imgui.Vec4{X: 0.95, Y: 0.45, Z: 0.40, W: 1}
+// drawReshuffle draws the button next to the BCN label that gives the
+// flight plan a new beacon code, as CRC's.
+func (w *keyUpFlightPlanWindow) drawReshuffle(c *client.ControlClient, x, y float32) {
+	imgui.SetCursorPos(imgui.Vec2{X: x, Y: y})
+	imgui.PushStyleVarVec2(imgui.StyleVarFramePadding, imgui.Vec2{})
+	imgui.PushStyleVarFloat(imgui.StyleVarFrameBorderSize, 0)
+	imgui.PushStyleColorVec4(imgui.ColText, keyUpFPDim)
+	disabled := w.acid == ""
+	if disabled {
+		imgui.BeginDisabled()
 	}
-	return imgui.Vec4{X: 0.55, Y: 0.80, Z: 0.55, W: 1}
+	if imgui.Button(gui.Icons.Redo + "##reshuffle") {
+		var spec sim.FlightPlanSpecifier
+		spec.ReassignSquawk.Set(true) // a new code from the pool
+		callsign := w.callsign
+		c.ModifyFlightPlan(w.acid, spec, func(err error) {
+			if keyUpFP.callsign != callsign {
+				return
+			}
+			if err != nil {
+				keyUpFP.showError(err.Error())
+			} else {
+				keyUpFP.newCode = true
+			}
+		})
+	}
+	if disabled {
+		imgui.EndDisabled()
+	} else if imgui.IsItemHovered() {
+		imgui.SetTooltip("New beacon code")
+	}
+	imgui.PopStyleColor()
+	imgui.PopStyleVarV(2)
 }
 
-// keyUpMainButtonLabel is the label of the window's main button.
-func keyUpMainButtonLabel(create bool) string {
-	if create {
-		return "Create"
+// submit amends the flight plan, or creates it if there is none.
+func (w *keyUpFlightPlanWindow) submit(c *client.ControlClient) {
+	spec, problem := w.spec()
+	if problem != "" {
+		w.showError(problem)
+		return
 	}
-	return "Amend"
+	callsign := w.callsign
+	done := func(err error) {
+		if keyUpFP.callsign != callsign {
+			return
+		}
+		if err != nil && !keyUpIsWarning(err) {
+			keyUpFP.showError(err.Error())
+		} else {
+			keyUpFP.saved()
+		}
+	}
+	if w.acid == "" {
+		c.CreateFlightPlan(spec, done)
+	} else {
+		c.ModifyFlightPlan(w.acid, spec, done)
+	}
 }

@@ -61,6 +61,11 @@ func (p *phraseology) defineKeyUpRules() {
 	affirm := func(captured) string { return "AFF" }
 	p.command("[affirm|affirmative|yes] [you're|you are] talking|talk|speaking to [the] {any_word} approach|departure", affirm)
 	p.command("affirm|affirmative [this is] [the] {any_word} approach|departure", affirm)
+	// Just "affirm(ative)" answers the pilot's "confirm this is ... Approach?".
+	// It does nothing if the pilot didn't ask.
+	p.command("affirm|affirmative|affirmed", affirm)
+	p.command("that's correct", affirm)
+	p.command("that is correct", affirm)
 
 	// The purpose of a vector, given when the pilot asks for it.
 	reason := func(captured) string { return "VR" }
