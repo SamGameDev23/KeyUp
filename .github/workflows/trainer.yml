@@ -1,0 +1,175 @@
+# Trainer build: builds a portable Windows version of the fork.
+#
+# Every push builds "trainer-app" (vice.exe + DLLs, small).
+# Run it by hand (Actions -> Trainer Windows build -> Run workflow) with
+# "resources" ticked to also get "trainer-resources" (the resources folder,
+# including the speech models). You only need that the first time and after
+# merging a new VICE version.
+#
+# Put both in one folder: vice.exe, the DLLs and the resources folder next to
+# each other, then start vice.exe from that folder.
+
+name: Trainer Windows build
+
+on:
+  push:
+    paths-ignore:
+      - 'website/**'
+      - '**.md'
+  workflow_dispatch:
+    inputs:
+      resources:
+        description: 'Also package the resources folder (incl. speech models, large)'
+        type: boolean
+        default: false
+
+jobs:
+  build-windows:
+    name: Build Windows (portable)
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout source
+      uses: actions/checkout@v6
+      with:
+        lfs: false
+        fetch-depth: 0
+        submodules: true
+
+    - name: Setup go
+      uses: actions/setup-go@v6
+      with:
+        go-version-file: go.mod
+        cache-dependency-path: go.sum
+
+    - name: Checkout Windows prebuilts
+      uses: actions/checkout@v6
+      with:
+        repository: mmp/vice-windows-ext
+        path: ./ext
+
+    - name: Install windows prebuilts
+      working-directory: ./ext
+      shell: bash
+      run: |
+        unzip -q SDL2-devel-2.24.0-mingw.zip
+        curl -L -o mingw-posix.7z https://github.com/niXman/mingw-builds-binaries/releases/download/12.2.0-rt_v10-rev0/x86_64-12.2.0-release-posix-seh-rt_v10-rev0.7z
+        7z x mingw-posix.7z -omingw
+        echo "${{ github.workspace }}/ext/mingw/mingw64/bin" >> $GITHUB_PATH
+
+    - name: Install Vulkan SDK
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $vulkanVersion = "1.4.357.0"
+        $installerUrl = "https://sdk.lunarg.com/sdk/download/$vulkanVersion/windows/vulkansdk-windows-X64-$vulkanVersion.exe"
+        $installerPath = "$env:TEMP\VulkanSDK-Installer.exe"
+        Invoke-WebRequest -Uri $installerUrl -OutFile $installerPath
+        Start-Process -FilePath $installerPath -ArgumentList "--accept-licenses --default-answer --confirm-command install" -Wait -NoNewWindow
+        $sdkPath = "C:\VulkanSDK\$vulkanVersion"
+        echo "VULKAN_SDK=$sdkPath" >> $env:GITHUB_ENV
+        echo "$sdkPath\Bin" >> $env:GITHUB_PATH
+
+    - name: Copy runtime DLLs to windows/
+      run: |
+        cp ext/mingw/mingw64/bin/libgcc_s_seh-1.dll windows/
+        cp ext/mingw/mingw64/bin/libstdc++-6.dll windows/
+        cp ext/mingw/mingw64/bin/libwinpthread-1.dll windows/
+        cp ext/SDL2-2.24.0/x86_64-w64-mingw32/bin/SDL2.dll windows/
+
+    # The speech models (~1 GB) are downloaded by build.bat from VICE's public
+    # resource host; keep them cached so that happens only when they change.
+    - name: Cache speech models
+      uses: actions/cache@v5
+      with:
+        path: resources/models
+        key: models-${{ hashFiles('resources/models/manifest.json') }}
+
+    - name: Get sherpa-onnx commit SHA
+      id: sherpa-sha
+      shell: pwsh
+      run: echo "sha=$(git -C sherpa-onnx rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+
+    - name: Cache sherpa-onnx build
+      uses: actions/cache@v5
+      with:
+        path: sherpa-onnx/build_go
+        key: sherpa-onnx-win-msvc-${{ steps.sherpa-sha.outputs.sha }}-${{ hashFiles('build.bat') }}
+
+    - name: Get whisper.cpp commit SHA
+      id: whisper-sha
+      shell: pwsh
+      run: echo "sha=$(git -C whisper.cpp rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+
+    - name: Cache whisper.cpp build
+      uses: actions/cache@v5
+      with:
+        path: whisper.cpp/build_go
+        key: whisper-cpp-win-vulkan-posix-${{ steps.whisper-sha.outputs.sha }}-sdk1.4.357.0-${{ hashFiles('build.bat') }}
+
+    # Development (non-release) build: it reads resources from a "resources"
+    # folder next to where it is started, so it needs no download server.
+    - name: Build vice
+      shell: pwsh
+      env:
+        CGO_CFLAGS: "-I ../ext/SDL2-2.24.0/x86_64-w64-mingw32/include"
+        CGO_CPPFLAGS: "-I ../ext/SDL2-2.24.0/x86_64-w64-mingw32/include"
+      run: |
+        $env:CGO_LDFLAGS = "-L ../ext/SDL2-2.24.0/x86_64-w64-mingw32/lib -L $env:VULKAN_SDK/Lib"
+        .\build.bat --icons
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    - name: Package app
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory -Force -Path package | Out-Null
+        Copy-Item vice.exe package\
+        Copy-Item windows\*.dll package\
+        if (Test-Path fonts) { Copy-Item -Recurse fonts package\fonts }
+
+    - name: Upload app
+      uses: actions/upload-artifact@v7
+      with:
+        name: trainer-app
+        path: package/
+        retention-days: 30
+
+    # Only when asked for: the files git lfs tracks (maps, CIFP, traffic,
+    # weather, terrain). Cached so they are only downloaded when they change.
+    - name: Name the LFS cache entry
+      if: inputs.resources
+      id: lfskey
+      shell: bash
+      run: echo "key=lfs-objects-$(git lfs ls-files --long | cut -d' ' -f1 | sort -u | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore LFS objects
+      if: inputs.resources
+      uses: actions/cache@v5
+      with:
+        path: .git/lfs/objects
+        key: ${{ steps.lfskey.outputs.key }}
+        restore-keys: lfs-objects-
+
+    - name: Fetch LFS files
+      if: inputs.resources
+      shell: bash
+      run: |
+        git lfs install
+        # A fork may not hold the LFS objects itself; then get them from VICE.
+        if ! git lfs pull; then
+          git remote add upstream https://github.com/mmp/vice.git
+          git lfs fetch upstream
+          git lfs checkout
+        fi
+        if git lfs ls-files | grep -E '^[0-9a-f]+ - '; then
+          echo "::error::some LFS files are still pointers"
+          exit 1
+        fi
+
+    - name: Upload resources
+      if: inputs.resources
+      uses: actions/upload-artifact@v7
+      with:
+        name: trainer-resources
+        path: resources/
+        retention-days: 30
