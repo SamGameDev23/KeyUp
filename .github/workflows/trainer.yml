@@ -1,15 +1,15 @@
-# Trainer build: builds a portable Windows version of the fork.
+# KeyUp build: builds a portable Windows version of KeyUp.
 #
-# Every push builds "trainer-app" (vice.exe + DLLs, small).
-# Run it by hand (Actions -> Trainer Windows build -> Run workflow) with
-# "resources" ticked to also get "trainer-resources" (the resources folder,
+# Every push builds "keyup-app" (KeyUp.exe + DLLs, small).
+# Run it by hand (Actions -> KeyUp Windows build -> Run workflow) with
+# "resources" ticked to also get "keyup-resources" (the resources folder,
 # including the speech models). You only need that the first time and after
 # merging a new VICE version.
 #
-# Put both in one folder: vice.exe, the DLLs and the resources folder next to
-# each other, then start vice.exe from that folder.
+# Put both in one folder: KeyUp.exe, the DLLs and the resources folder next to
+# each other, then start KeyUp.exe from that folder.
 
-name: Trainer Windows build
+name: KeyUp Windows build
 
 on:
   push:
@@ -123,14 +123,14 @@ jobs:
       shell: pwsh
       run: |
         New-Item -ItemType Directory -Force -Path package | Out-Null
-        Copy-Item vice.exe package\
+        Copy-Item vice.exe package\KeyUp.exe
         Copy-Item windows\*.dll package\
         if (Test-Path fonts) { Copy-Item -Recurse fonts package\fonts }
 
     - name: Upload app
       uses: actions/upload-artifact@v7
       with:
-        name: trainer-app
+        name: keyup-app
         path: package/
         retention-days: 30
 
@@ -166,10 +166,27 @@ jobs:
           exit 1
         fi
 
+    # The pilots' voices (kokoro) must be in the package; fetch them again if
+    # the model sync left them out, and show what is in the models folder.
+    - name: Check speech models
+      if: inputs.resources
+      shell: pwsh
+      run: |
+        if (-not (Test-Path resources\models\kokoro-multi-lang-v1_0)) {
+          Write-Host "kokoro missing; syncing models again"
+          Remove-Item -Force -ErrorAction SilentlyContinue resources\models\.synced
+          powershell -NoProfile -ExecutionPolicy Bypass -File windows\sync-models.ps1 -ManifestPath resources\models\manifest.json -ModelsDir resources\models -StampPath resources\models\.synced
+        }
+        Get-ChildItem resources\models | Format-Table Name, Length
+        if (-not (Test-Path resources\models\kokoro-multi-lang-v1_0)) {
+          Write-Host "::error::kokoro-multi-lang-v1_0 is still missing"
+          exit 1
+        }
+
     - name: Upload resources
       if: inputs.resources
       uses: actions/upload-artifact@v7
       with:
-        name: trainer-resources
+        name: keyup-resources
         path: resources/
         retention-days: 30
