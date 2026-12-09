@@ -449,8 +449,8 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 	}
 	if keyUpFPFont == nil {
 		// Segoe UI at about 15 px on Windows, as CRC.
-		if keyUpFPFont = gui.GetFont(gui.KeyUpUIFont, 11.5); keyUpFPFont == nil {
-			keyUpFPFont = gui.GetFont(gui.Fonts.RobotoRegular, 11.5)
+		if keyUpFPFont = gui.GetFont(gui.KeyUpUIFont, 11); keyUpFPFont == nil {
+			keyUpFPFont = gui.GetFont(gui.Fonts.RobotoRegular, 11)
 		}
 	}
 
