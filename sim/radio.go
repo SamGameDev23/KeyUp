@@ -138,6 +138,8 @@ const (
 	PendingTransmissionWeatherReport                                                   // KeyUp: "we have the weather", with the approach request
 	PendingTransmissionClearanceRequest                                                // KeyUp: IFR clearance request on the ground, no tower
 	PendingTransmissionReadyForDeparture                                               // KeyUp: "ready for departure", no tower
+	PendingTransmissionTowerRelease                                                    // KeyUp: a tower asks for a release on the landline
+	PendingTransmissionTowerReply                                                      // KeyUp: the tower's "rolling" or "holding"
 )
 
 // FutureFrequencyChange represents a pilot switching to a new frequency.
@@ -228,6 +230,10 @@ func (s *Sim) contactApplies(pc PendingContact) bool {
 		return ac.KeyUp.Dep.Phase == depCalled
 	case PendingTransmissionReadyForDeparture:
 		return ac.KeyUp.Dep.Phase == depReadyCalled
+	case PendingTransmissionTowerRelease:
+		return ac.KeyUp.Dep.TowerRequested && !ac.Released && !ac.IsAirborne()
+	case PendingTransmissionTowerReply:
+		return true
 	case PendingTransmissionDeparture, PendingTransmissionArrival, PendingTransmissionPositionCheckIn:
 		// Checking in is moot once the controller has given the pilot an
 		// instruction.
@@ -473,6 +479,11 @@ func (s *Sim) NextPilotTransmission(tcw TCW) *PilotTransmission {
 		return nil
 	}
 	pt.Voice = s.GetReadbackVoice(pc.ADSBCallsign)
+	if pc.Type.keyUpTower() {
+		if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok {
+			pt.Voice = s.keyUpTowerVoice(ac) // KeyUp: the tower's own voice
+		}
+	}
 	return pt
 }
 
@@ -838,8 +849,8 @@ func (s *Sim) renderContact(pc PendingContact) (*PilotTransmission, error) {
 	r := rand.New(pc.ID)
 	rt := s.contactTransmission(pc, ac, r)
 	// The pilot starts with the name of the controller they are calling and
-	// their callsign.
-	if ctrl := s.State.Controllers[pc.TCP]; ctrl != nil {
+	// their callsign. KeyUp: a tower on the landline says its own name.
+	if ctrl := s.State.Controllers[pc.TCP]; ctrl != nil && !pc.Type.keyUpTower() {
 		prefix := contactPrefix(ac, ctrl, r)
 		prefix.Merge(rt)
 		rt = prefix
@@ -880,6 +891,12 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 
 	case PendingTransmissionReadyForDeparture:
 		rt = s.keyUpReadyTransmission(ac)
+
+	case PendingTransmissionTowerRelease:
+		rt = s.keyUpTowerTransmission(ac, keyUpTowerRequest)
+
+	case PendingTransmissionTowerReply:
+		rt = s.keyUpTowerTransmission(ac, ac.KeyUp.Dep.TowerReply)
 
 	case PendingTransmissionArrival:
 		rt = ac.ContactMessage()

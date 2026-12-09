@@ -56,6 +56,8 @@ var (
 		pttGarbling               bool      // true if PTT pressed while audio was playing (no recording)
 		pttMicFailed              bool      // true if mic open failed this press; cleared on release
 		pttCapture                bool      // capturing new PTT key assignment
+		keyUpLandlineCapture      bool      // KeyUp: capturing the landline PTT key
+		keyUpLandlineHeld         bool      // KeyUp: the landline PTT key is down
 		pttPressTime              time.Time // for latency logging
 		pttReleaseTime            time.Time // when the key went up during a recording; zero while it is down
 		audioCaptureWarningLogged bool      // only log audio capture failure once
@@ -563,14 +565,28 @@ func uiHandlePTTKey(p platform.Platform, controlClient *client.ControlClient, co
 		}
 	}
 
+	// KeyUp: the landline PTT records the same way; while it is down the
+	// pilots wait to call (the hold of a garble), as on a real landline.
+	landKey := config.KeyUpLandlineKey
+	landDown := landKey != imgui.KeyNone && imgui.IsKeyDown(landKey)
+	if landDown != ui.keyUpLandlineHeld && controlClient != nil {
+		if landDown {
+			controlClient.BeginGarble()
+		} else {
+			controlClient.EndGarble()
+		}
+	}
+	ui.keyUpLandlineHeld = landDown
+	keyDown := imgui.IsKeyDown(pttKey) || landDown
+
 	// A key that goes down again during the release tail continues the
 	// same transmission.
-	if imgui.IsKeyDown(pttKey) {
+	if keyDown {
 		ui.pttReleaseTime = time.Time{}
 	}
 
 	// Start on initial press (ignore repeats by checking our own flags)
-	if imgui.IsKeyDown(pttKey) && !ui.pttRecording && !ui.pttGarbling && !ui.pttMicFailed && !ui.testPTTActive {
+	if keyDown && !ui.pttRecording && !ui.pttGarbling && !ui.pttMicFailed && !ui.testPTTActive {
 		if p.IsPlayingSpeech() && p.RemainingSpeechDuration() > pttSpeechGraceWindow {
 			// Audio is playing - garble it instead of recording
 			p.SetSpeechGarbled(true)
@@ -624,7 +640,7 @@ func uiHandlePTTKey(p platform.Platform, controlClient *client.ControlClient, co
 	}
 
 	// Detect release
-	if !imgui.IsKeyDown(pttKey) {
+	if !keyDown {
 		ui.pttMicFailed = false
 		if ui.pttGarbling {
 			// Was garbling - stop garbling

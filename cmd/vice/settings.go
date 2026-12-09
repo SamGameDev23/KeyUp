@@ -177,6 +177,40 @@ func uiDrawSettingsWindow(c *client.ControlClient, config *Config, activeRadarSc
 			}
 		}
 
+		// KeyUp: push-to-talk for the landline.
+		imgui.Text("Landline Push-to-Talk Key: ")
+		imgui.SameLine()
+		landName := "none"
+		if config.KeyUpLandlineKey != imgui.KeyNone {
+			landName = platform.GetImGuiKeyName(config.KeyUpLandlineKey)
+		}
+		imgui.TextColored(imgui.Vec4{0, 1, 1, 1}, landName)
+		if ui.keyUpLandlineCapture {
+			imgui.TextColored(imgui.Vec4{1, 1, 0, 1}, "Press any key or side mouse button for the landline...")
+			if kb := p.GetKeyboard(); kb != nil {
+				for key := range kb.Pressed {
+					config.KeyUpLandlineKey = key
+					ui.keyUpLandlineCapture = false
+					break
+				}
+			}
+			for _, b := range []imgui.Key{imgui.KeyMouseX1, imgui.KeyMouseX2} {
+				if imgui.IsKeyPressedBool(b) {
+					config.KeyUpLandlineKey = b
+					ui.keyUpLandlineCapture = false
+				}
+			}
+		} else {
+			imgui.SameLine()
+			if imgui.Button("Change Key##landline") {
+				ui.keyUpLandlineCapture = true
+			}
+			imgui.SameLine()
+			if imgui.Button("Clear##landline") {
+				config.KeyUpLandlineKey = imgui.KeyNone
+			}
+		}
+
 		// Microphone selection
 		imgui.Text("Microphone:")
 		imgui.SameLine()

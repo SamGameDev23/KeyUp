@@ -273,6 +273,7 @@ func (lc *LaunchControlWindow) Draw(p platform.Platform, config *Config) {
 				imgui.EndTable()
 			}
 		} else {
+			changed = keyUpTrafficPresets(lc) || changed // KeyUp
 			changed = drawDepartureUI(&lc.client.State.LaunchConfig, p) || changed
 		}
 	}

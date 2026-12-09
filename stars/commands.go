@@ -417,7 +417,7 @@ func (sp *Scope) processKeyboardInput(ctx *scope.Context) {
 		case imgui.KeyT:
 			// KeyUp: Ctrl+T toggles top-down mode (keyup_tdm.go).
 			if ctx.Keyboard.KeyControl() {
-				keyUpTopDown = !keyUpTopDown
+				KeyUpTopDown = !KeyUpTopDown
 			}
 
 		case imgui.KeyDelete:
@@ -578,6 +578,9 @@ func (sp *Scope) consumeMouseEvents(ctx *scope.Context, ghosts []*av.GhostTrack,
 		return
 	}
 
+	if sp.keyUpTDMMouse(ctx, transforms) { // KeyUp: top-down mode data blocks
+		return
+	}
 	mouse := ctx.Mouse
 	ps := sp.currentPrefs()
 

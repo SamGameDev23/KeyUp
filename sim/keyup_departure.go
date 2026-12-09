@@ -43,6 +43,7 @@ import (
 	"github.com/mmp/vice/aviation/db"
 	"github.com/mmp/vice/rand"
 	"github.com/mmp/vice/speech"
+	"github.com/mmp/vice/util"
 )
 
 // The steps of a departure from an airport without a tower.
@@ -78,6 +79,20 @@ type KeyUpDeparture struct {
 	// ReportedAltitude is set if the pilot gave the altitude on the
 	// airborne call (the readout is verified).
 	ReportedAltitude bool
+
+	// For a satellite with a tower: the tower asked for the release, its
+	// operating initials, and what it is to say next on the landline.
+	TowerRequested bool
+	TowerInitials  string
+	TowerReply     int
+
+	// RadarContactAt is when the controller said "radar contact" (coach).
+	RadarContactAt Time
+	// For the coach, once airborne.
+	AskedAltitude, ClimbHinted, OnItsWay, NavHinted bool
+	// ArrivalChecked is set on an arrival once the one-in-one-out check
+	// of its approach clearance is done.
+	ArrivalChecked bool
 }
 
 // keyUpRequestClearance has a departure from an airport without a tower
@@ -105,7 +120,10 @@ func (s *Sim) keyUpRequestClearance(ac *Aircraft, fp *FlightPlan) bool {
 // at an airport without a tower, talking to the controller about its
 // clearance and release.
 func (ac *Aircraft) keyUpOnGroundForClearance() bool {
-	return ac.KeyUp.Dep.Phase >= depCalled && ac.KeyUp.Dep.Phase <= depReleased && !ac.IsAirborne()
+	if ac.IsAirborne() {
+		return false
+	}
+	return ac.KeyUp.Dep.Phase >= depCalled && ac.KeyUp.Dep.Phase <= depReleased || ac.KeyUp.Dep.TowerRequested
 }
 
 // keyUpClearanceTransmission is the pilot's call for the clearance.
@@ -154,6 +172,9 @@ func (s *Sim) keyUpDepartureCommand(tcw TCW, callsign av.ADSBCallsign, command s
 	ac, ok := s.Aircraft[callsign]
 	if !ok || !ac.keyUpOnGroundForClearance() {
 		return nil, false, nil
+	}
+	if handled, err := s.keyUpTowerCommand(tcw, ac, command); handled || ac.KeyUp.Dep.TowerRequested {
+		return nil, handled, err
 	}
 	d := &ac.KeyUp.Dep
 	say := func(text string, args ...any) speech.CommandIntent { return keyUpSayIntent{Text: text, Args: args} }
@@ -268,6 +289,7 @@ func keyUpCommandNumber(s string) int {
 func (s *Sim) keyUpDepartureUpdate(ac *Aircraft) {
 	d := &ac.KeyUp.Dep
 	now := s.State.SimTime
+	s.keyUpOneInOneOutHint(ac)
 	switch d.Phase {
 	case depTaxiing:
 		if !d.ReadyAt.IsZero() && now.After(d.ReadyAt) {
@@ -283,7 +305,8 @@ func (s *Sim) keyUpDepartureUpdate(ac *Aircraft) {
 		d.Phase = depAirborne
 		fallthrough
 
-	case depAirborne:
+	case depAirborne, depRadarContact:
+		s.keyUpDepartureNavHint(ac)
 		// "Upon entering controlled airspace": a few hundred feet up, the
 		// shortest way to the heading, and the cleared altitude.
 		if d.HeadingDone || ac.Altitude() < s.airportElevation(ac.DepartureAirport)+600 {
@@ -322,7 +345,11 @@ func (k keyUpSayIntent) Render(rt *speech.RadioTransmission, r *rand.Rand) {
 // departure from an airport without a tower: its airport is free for the
 // next IFR operation.
 func (s *Sim) keyUpDepartureRadarContact(ac *Aircraft) {
-	if d := &ac.KeyUp.Dep; d.Phase >= depReleased && d.Phase < depRadarContact {
+	d := &ac.KeyUp.Dep
+	if d.RadarContactAt.IsZero() {
+		d.RadarContactAt = s.State.SimTime
+	}
+	if d.Phase >= depReleased && d.Phase < depRadarContact {
 		d.Phase = depRadarContact
 	}
 }
@@ -351,5 +378,167 @@ func (s *Sim) keyUpClearanceQuestions(ac *Aircraft, executed []string, questions
 	}
 	if has("REL") && !d.HasVoid {
 		*questions = append(*questions, coachQuestionIntent{Text: "[say void time?|and the void time?]"})
+	}
+}
+
+// KeyUp: releases asked for by the tower of a satellite (MQY, JWN) over
+// the landline (gesprek 2):
+//
+//	T: "Nashville, Smyrna Tower, request release, N512CJ, runway 32."
+//	C: "N512CJ released(, initials)" / "hold for release"
+//	T: "512CJ released, rolling(, initials)." / "Holding N512CJ."
+//
+// The tower speaks in its own voice. The aircraft is shown in top-down
+// mode from the request on; the controller radar identifies it off the
+// runway.
+
+// keyUpTowerRequestsRelease has the tower of a satellite ask for the
+// release; it reports whether it did.
+func (s *Sim) keyUpTowerRequestsRelease(ac *Aircraft, fp *FlightPlan) bool {
+	if fp == nil || ac.Released || isUncontrolledAirport(ac.DepartureAirport) ||
+		faaID(ac.DepartureAirport) == s.State.Facility {
+		return false
+	}
+	tcp := fp.InboundHandoffController
+	if _, ok := s.ControlPositions[tcp]; !ok || s.isVirtualController(tcp) {
+		return false
+	}
+	d := &ac.KeyUp.Dep
+	if d.TowerRequested {
+		return true
+	}
+	d.TowerRequested, d.TCP = true, tcp
+	// On the controller's frequency so that the speech recognition knows
+	// the callsign; the pilot has nothing to say until airborne.
+	s.setControllerFrequency(ac, tcp)
+	s.enqueuePilotTransmission(ac.ADSBCallsign, tcp, PendingTransmissionTowerRelease)
+	return true
+}
+
+// keyUpTowerVoice is the voice of the tower at the aircraft's departure
+// airport.
+func (s *Sim) keyUpTowerVoice(ac *Aircraft) string {
+	return s.VoiceAssigner.GetVoice(av.ADSBCallsign("KEYUP_TWR_"+string(ac.DepartureAirport)), s.textRand)
+}
+
+// keyUpTowerTransmission is what the tower says on the landline.
+func (s *Sim) keyUpTowerTransmission(ac *Aircraft, reply int) *speech.RadioTransmission {
+	cs := speech.CallsignArg{Callsign: ac.ADSBCallsign}
+	switch reply {
+	case keyUpTowerReleased:
+		return speech.MakeContactTransmission("[{callsign} released, rolling|released {callsign}, rolling|rolling {callsign}], "+
+			ac.KeyUp.Dep.TowerInitials, cs)
+	case keyUpTowerHolding:
+		return speech.MakeContactTransmission("[holding {callsign}|roger, holding {callsign}|{callsign} holding], "+
+			ac.KeyUp.Dep.TowerInitials, cs)
+	}
+	return speech.MakeContactTransmission("[Nashville|Nashville Approach], {airport} Tower, [request release|release request], {callsign}, runway {rwy}",
+		ac.DepartureAirport, cs, string(ac.DepartureRunway))
+}
+
+const (
+	keyUpTowerRequest = iota
+	keyUpTowerReleased
+	keyUpTowerHolding
+)
+
+// keyUpTowerCommand handles "released" and "hold for release" for a
+// departure the tower asked about.
+func (s *Sim) keyUpTowerCommand(tcw TCW, ac *Aircraft, command string) (handled bool, err error) {
+	d := &ac.KeyUp.Dep
+	if !d.TowerRequested || ac.IsAirborne() {
+		return false, nil
+	}
+	if d.TowerInitials == "" {
+		letters := "ABCDEFGHJKLMNPRSTW"
+		d.TowerInitials = string(letters[s.Rand.Intn(len(letters))]) + string(letters[s.Rand.Intn(len(letters))])
+	}
+	switch command {
+	case "REL":
+		if !ac.Released {
+			if err := s.ReleaseDeparture(tcw, ac.ADSBCallsign); err != nil {
+				return true, err
+			}
+		}
+		d.TowerReply = keyUpTowerReleased
+	case "HFR":
+		d.TowerReply = keyUpTowerHolding
+	default:
+		return false, nil
+	}
+	s.enqueuePilotTransmission(ac.ADSBCallsign, d.TCP, PendingTransmissionTowerReply)
+	return true, nil
+}
+
+// keyUpTower reports whether the transmission is a tower's, on the landline.
+func (t PendingTransmissionType) keyUpTower() bool {
+	return t == PendingTransmissionTowerRelease || t == PendingTransmissionTowerReply
+}
+
+// keyUpDepartureCoach checks what the controller says to a departure from
+// an airport without a tower once it is airborne:
+//   - asking its altitude when it already gave it (frequency time);
+//   - a climb before its Mode C readout was verified, by its report or
+//     by asking (no vertical separation on an unverified readout);
+//   - whether it was put on its way (a direct, own navigation, on course
+//     or a vector), checked a while after radar contact in the update.
+func (s *Sim) keyUpDepartureCoach(ac *Aircraft, tcp TCP, executed []string) {
+	d := &ac.KeyUp.Dep
+	if d.Phase < depAirborne {
+		return
+	}
+	for _, cmd := range executed {
+		switch {
+		case cmd == "SA":
+			if d.ReportedAltitude && !d.AskedAltitude {
+				s.keyUpCoachHint(tcp, string(ac.ADSBCallsign)+": already reported its altitude on the airborne call (unneeded frequency time)")
+			}
+			d.AskedAltitude = true
+		case strings.HasPrefix(cmd, "C") && keyUpCommandNumber(cmd[1:]) > 0:
+			if !d.ReportedAltitude && !d.AskedAltitude && !d.ClimbHinted {
+				d.ClimbHinted = true
+				s.keyUpCoachHint(tcp, string(ac.ADSBCallsign)+": climb given before the Mode C readout was verified (ask \"say altitude\" first)")
+			}
+		case cmd == "RON" || cmd == "POC" || strings.HasPrefix(cmd, "D") && cmd != "DTF" ||
+			(cmd[0] == 'H' || cmd[0] == 'L' || cmd[0] == 'R') && keyUpCommandNumber(cmd[1:]) > 0:
+			d.OnItsWay = true
+		}
+	}
+}
+
+// keyUpDepartureNavHint is the hint for a departure still on its release
+// heading a couple of minutes after radar contact.
+func (s *Sim) keyUpDepartureNavHint(ac *Aircraft) {
+	d := &ac.KeyUp.Dep
+	if d.OnItsWay || d.NavHinted || d.RadarContactAt.IsZero() || d.Phase < depAirborne ||
+		s.State.SimTime.Sub(d.RadarContactAt) < 2*time.Minute {
+		return
+	}
+	d.NavHinted = true
+	what := "runway heading"
+	if d.Heading > 0 {
+		what = "the release heading " + strconv.Itoa(d.Heading)
+	}
+	s.keyUpCoachHint(d.TCP, string(ac.ADSBCallsign)+" is still on "+what+": a direct, own navigation, or a vector?")
+}
+
+// keyUpOneInOneOutHint: an arrival to an airport without a tower cleared
+// for its approach while a departure from it is released but not yet
+// radar identified.
+func (s *Sim) keyUpOneInOneOutHint(ac *Aircraft) {
+	d := &ac.KeyUp.Dep
+	if d.ArrivalChecked || ac.FlightRules != av.FlightRulesIFR || !ac.Nav.Approach.Cleared ||
+		!isUncontrolledAirport(ac.ArrivalAirport) {
+		return
+	}
+	d.ArrivalChecked = true
+	for _, callsign := range util.SortedMapKeys(s.Aircraft) {
+		dep := s.Aircraft[callsign]
+		if dep.DepartureAirport == ac.ArrivalAirport && dep.KeyUp.Dep.Phase >= depReleased &&
+			dep.KeyUp.Dep.Phase < depRadarContact {
+			s.keyUpCoachHint(TCP(ac.ControllerFrequency), string(ac.ADSBCallsign)+" cleared for the approach while "+
+				string(callsign)+", released from "+faaID(ac.ArrivalAirport)+", is not radar identified yet (one in, one out)")
+			return
+		}
 	}
 }

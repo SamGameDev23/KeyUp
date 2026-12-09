@@ -70,13 +70,17 @@ var (
 	keyUpGeneratedAltitudes = make(map[av.ADSBCallsign]int)
 )
 
-// The colors of CRC's window.
+// The colors of CRC's window, measured from it.
 var (
 	keyUpFPBlack  = imgui.Vec4{X: 0, Y: 0, Z: 0, W: 1}
-	keyUpFPTitle  = imgui.Vec4{X: 0.10, Y: 0.10, Z: 0.10, W: 1}
-	keyUpFPBorder = imgui.Vec4{X: 0.28, Y: 0.28, Z: 0.28, W: 1}
-	keyUpFPLabel  = imgui.Vec4{X: 0.92, Y: 0.92, Z: 0.92, W: 1}
-	keyUpFPValue  = imgui.Vec4{X: 0.33, Y: 0.60, Z: 0.92, W: 1}
+	keyUpFPWindow = imgui.Vec4{X: 0.035, Y: 0.035, Z: 0.035, W: 1}
+	keyUpFPTitle  = imgui.Vec4{X: 0.075, Y: 0.075, Z: 0.075, W: 1}
+	keyUpFPBorder = imgui.Vec4{X: 0.20, Y: 0.20, Z: 0.20, W: 1}
+	keyUpFPLabel  = imgui.Vec4{X: 0.85, Y: 0.85, Z: 0.85, W: 1}
+	keyUpFPValue  = imgui.Vec4{X: 0.45, Y: 0.66, Z: 0.95, W: 1}
+	keyUpFPActive = imgui.Vec4{X: 0.47, Y: 0.62, Z: 0.85, W: 1} // border of the field typed in
+	keyUpFPCaret  = imgui.Vec4{X: 1, Y: 1, Z: 1, W: 1}
+	keyUpFPNone   = imgui.Vec4{}
 	keyUpFPButton = imgui.Vec4{X: 0.24, Y: 0.42, Z: 0.70, W: 1}
 	keyUpFPDim    = imgui.Vec4{X: 0.70, Y: 0.70, Z: 0.70, W: 1}
 	keyUpFPError  = imgui.Vec4{X: 0.95, Y: 0.40, Z: 0.35, W: 1}
@@ -444,9 +448,9 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 		}
 	}
 	if keyUpFPFont == nil {
-		// Segoe UI at 13 px on Windows, as CRC.
-		if keyUpFPFont = gui.GetFont(gui.KeyUpUIFont, 10); keyUpFPFont == nil {
-			keyUpFPFont = gui.GetFont(gui.Fonts.RobotoRegular, 10)
+		// Segoe UI at about 15 px on Windows, as CRC.
+		if keyUpFPFont = gui.GetFont(gui.KeyUpUIFont, 11.5); keyUpFPFont == nil {
+			keyUpFPFont = gui.GetFont(gui.Fonts.RobotoRegular, 11.5)
 		}
 	}
 
@@ -464,7 +468,7 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 		v imgui.Vec4
 	}{
 		{imgui.ColText, keyUpFPLabel},
-		{imgui.ColWindowBg, keyUpFPBlack},
+		{imgui.ColWindowBg, keyUpFPWindow},
 		{imgui.ColTitleBg, keyUpFPTitle},
 		{imgui.ColTitleBgActive, keyUpFPTitle},
 		{imgui.ColBorder, keyUpFPBorder},
@@ -481,27 +485,31 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 		imgui.PushStyleColorVec4(col.c, col.v)
 	}
 
-	// Column widths, in digits, as CRC's: AID CID BCN TYP EQ DEP DEST SPD
-	// ALT. The row stays as it is when the window is made wider; the
-	// Amend button and the RTE and RMK boxes take the rest.
+	// Column widths, in digits, measured from CRC's window: AID CID BCN TYP
+	// EQ DEP DEST SPD ALT. The row stays as it is when the window is made
+	// wider; the Amend button and the RTE and RMK boxes take the rest.
 	d := imgui.CalcTextSize("0").X
-	cw := func(n float32) float32 { return float32(int(n*d + 8)) }
-	const gap = 5
-	cols := []float32{cw(7.5), cw(3), cw(4.2), cw(5), cw(1.5), cw(5), cw(5), cw(5), cw(6.5)}
+	cw := func(n float32) float32 { return float32(int(n * d)) }
+	gap := float32(int(1.2 * d))
+	cols := []float32{cw(8), cw(3.5), cw(5), cw(6.2), cw(2.3), cw(6.2), cw(6.2), cw(6.2), cw(8.2)}
 	names := []string{"AID", "CID", "BCN", "TYP", "EQ", "DEP", "DEST", "SPD", "ALT"}
 	labelW := float32(int(imgui.CalcTextSize("RMK").X + 8))
-	minButtonW := cw(7)
+	minButtonW := cw(8.2)
 	rowW := 6 + labelW + minButtonW + 6 + 8
 	for _, width := range cols {
 		rowW += width + gap
 	}
-	minH := 2*imgui.TextLineHeight() + 3*imgui.FrameHeight() + 40
+	rowW += float32(int(1.8 * d)) // after BCN
+	// As small as CRC's window gets: RTE and RMK two lines each.
+	minH := imgui.FrameHeightWithSpacing() + imgui.TextLineHeight() + imgui.FrameHeight() + 6 +
+		2*(2*imgui.TextLineHeight()+2*3) + 4 + 2*6
 
 	applyPinWindowClass("Flight Plan", config, p)
 	if pos := config.KeyUpFlightPlanWindowPos; pos != [2]float32{} {
 		imgui.SetNextWindowPosV(imgui.Vec2{X: pos[0], Y: pos[1]}, imgui.CondAppearing, imgui.Vec2{})
 	}
-	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: rowW, Y: minH}, imgui.Vec2{X: 4000, Y: 2000})
+	// No smaller than CRC's window gets (measured from it: 620 x 155).
+	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: max(rowW, 620), Y: max(minH, 155)}, imgui.Vec2{X: 4000, Y: 2000})
 	if size := config.KeyUpFlightPlanWindowSize; size != [2]float32{} {
 		imgui.SetNextWindowSizeV(imgui.Vec2{X: size[0], Y: size[1]}, imgui.CondAppearing)
 	} else {
@@ -528,26 +536,34 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 	}
 	submit := false
 	input := func(x, width float32, id string, value *string, flags imgui.InputTextFlags, limit func(string) string) {
+		// imgui's text field can't center its text, so it is drawn with
+		// its text and caret hidden, and the text and the caret are drawn
+		// centered over it, as CRC's: also while typing.
+		active := w.editing == id
 		imgui.SetCursorPos(imgui.Vec2{X: x, Y: fieldY})
 		imgui.SetNextItemWidth(width)
-		// Centered, as CRC's: as much padding left as is left over, on a
-		// whole pixel; left-aligned while it is being typed in.
-		padX := float32(3)
-		if w.editing != id {
-			padX = float32(int(max((width-imgui.CalcTextSize(*value).X)/2-1, 3)))
+		border := keyUpFPBorder
+		if active {
+			border = keyUpFPActive
 		}
-		imgui.PushStyleVarVec2(imgui.StyleVarFramePadding, imgui.Vec2{X: padX, Y: framePadY})
-		imgui.PushStyleColorVec4(imgui.ColText, keyUpFPValue)
-		// What may be typed is limited while it is typed, as in CRC.
-		enforce := func(data imgui.InputTextCallbackData) int {
-			if text := data.Buf(); limit(strings.ToUpper(text)) != text {
-				data.DeleteChars(0, data.BufTextLen())
-				data.InsertChars(0, limit(strings.ToUpper(text)))
+		imgui.PushStyleColorVec4(imgui.ColBorder, border)
+		imgui.PushStyleColorVec4(imgui.ColText, keyUpFPNone)
+		imgui.PushStyleColorVec4(imgui.ColInputTextCursor, keyUpFPNone)
+		imgui.PushStyleColorVec4(imgui.ColTextSelectedBg, keyUpFPNone)
+		caret := int32(-1)
+		callback := func(data imgui.InputTextCallbackData) int {
+			// What may be typed is limited while it is typed, as in CRC.
+			if data.EventFlag() == imgui.InputTextFlagsCallbackEdit {
+				if text := data.Buf(); limit(strings.ToUpper(text)) != text {
+					data.DeleteChars(0, data.BufTextLen())
+					data.InsertChars(0, limit(strings.ToUpper(text)))
+				}
 			}
+			caret = data.CursorPos()
 			return 0
 		}
-		if imgui.InputTextWithHint("##"+id, "", value,
-			flags|imgui.InputTextFlagsEnterReturnsTrue|imgui.InputTextFlagsCallbackEdit, enforce) {
+		if imgui.InputTextWithHint("##"+id, "", value, flags|imgui.InputTextFlagsEnterReturnsTrue|
+			imgui.InputTextFlagsCallbackEdit|imgui.InputTextFlagsCallbackAlways, callback) {
 			submit = true // Enter amends
 		}
 		if imgui.IsItemActive() {
@@ -555,8 +571,20 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 		} else if w.editing == id {
 			w.editing = ""
 		}
-		imgui.PopStyleColor()
-		imgui.PopStyleVar()
+		imgui.PopStyleColorV(4)
+
+		lo, hi := imgui.ItemRectMin(), imgui.ItemRectMax()
+		text := *value
+		tw := imgui.CalcTextSize(text).X
+		tx := float32(int(lo.X + (hi.X-lo.X-tw)/2))
+		ty := float32(int(lo.Y + (hi.Y-lo.Y-imgui.TextLineHeight())/2))
+		dl := imgui.WindowDrawList()
+		dl.AddTextVec2(imgui.Vec2{X: tx, Y: ty}, imgui.ColorU32Vec4(keyUpFPValue), text)
+		if imgui.IsItemActive() && caret >= 0 && int(imgui.Time()*2)%2 == 0 {
+			cx := tx + imgui.CalcTextSize(text[:min(int(caret), len(text))]).X
+			dl.AddLine(imgui.Vec2{X: cx, Y: ty}, imgui.Vec2{X: cx, Y: ty + imgui.TextLineHeight()},
+				imgui.ColorU32Vec4(keyUpFPCaret))
+		}
 	}
 	maxLen := func(n int) func(string) string {
 		return func(s string) string {
@@ -594,6 +622,9 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 			input(x, width, "alt", &w.alt, upper, keyUpLimitAltitude)
 		}
 		x += width + gap
+		if name == "BCN" {
+			x += float32(int(1.8 * d)) // room for the reshuffle button, as in CRC
+		}
 	}
 
 	// Amend / Create, as tall as the labels and the fields together.
@@ -628,11 +659,21 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 		imgui.SetCursorPos(imgui.Vec2{X: start.X, Y: y + framePadY})
 		imgui.TextColored(keyUpFPLabel, name)
 		imgui.SetCursorPos(imgui.Vec2{X: start.X + labelW, Y: y})
+		border := keyUpFPBorder
+		if w.editing == id {
+			border = keyUpFPActive
+		}
+		imgui.PushStyleColorVec4(imgui.ColBorder, border)
 		imgui.PushStyleColorVec4(imgui.ColText, keyUpFPValue)
 		if imgui.InputTextMultiline("##"+id, value, imgui.Vec2{X: boxW, Y: boxH}, flags|imgui.InputTextFlagsEnterReturnsTrue, nil) {
 			submit = true // Enter amends; Ctrl+Enter is a new line
 		}
-		imgui.PopStyleColor()
+		if imgui.IsItemActive() {
+			w.editing = id
+		} else if w.editing == id {
+			w.editing = ""
+		}
+		imgui.PopStyleColorV(2)
 	}
 	box(boxY, "RTE", "rte", &w.rte, upper|imgui.InputTextFlagsCtrlEnterForNewLine)
 	box(boxY+boxH+4, "RMK", "rmk", &w.rmk, imgui.InputTextFlagsCtrlEnterForNewLine)

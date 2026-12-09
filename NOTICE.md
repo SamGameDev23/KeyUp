@@ -103,6 +103,28 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-09: Releases asked for by the towers of satellites over the
+  landline (sim/keyup_departure.go; sim/radio.go, sim/spawn_departures.go):
+  the tower asks in its own voice, "released" / "hold for release" are
+  answered with "rolling" / "holding" and the tower's operating initials.
+  A second push-to-talk key for the landline (cmd/vice/ui.go,
+  settings.go, config.go) holds the pilots' calls while it is down.
+- 2026-12-09: Top-down mode as CRC's (stars/keyup_tdm.go, stars.go, ssa.go,
+  ui.go): ground targets are data blocks only (ID; destination or beacon
+  code and type) with a leader line, dragged with the left button,
+  Ctrl+click for the flight plan; "TDM" in the SSA; a setting in the
+  Settings window.
+- 2026-12-09: Coach for departures from airports without a tower: altitude
+  asked when already reported, climb before the readout was verified, a
+  departure still on its release heading two minutes after radar contact,
+  and an approach clearance at the airport while a released departure is
+  not yet radar identified (one in, one out).
+- 2026-12-09: Traffic mix presets in the launch control window
+  (cmd/vice/keyup_traffic.go): "OTS realistic" and "Satellite training".
+  NetJets (EJA) and Flexjet (LXJ) in resources/openscope-airlines.json and
+  sayairline.json.
+- 2026-12-09: Flight plan window no smaller than CRC's, with room after
+  BCN.
 - 2026-12-08: Altimeter setting for arrivals (7110.65 4-7-10), in
   sim/keyup_altimeter.go with hooks in sim/keyup_coach.go,
   sim/command_run.go and sim/radio.go. Arrivals report the ATIS of their

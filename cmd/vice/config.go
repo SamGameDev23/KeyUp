@@ -108,6 +108,7 @@ type Config struct {
 	KeyUpFlightPlanWindowSize [2]float32
 
 	UserPTTKey         imgui.Key
+	KeyUpLandlineKey   imgui.Key // KeyUp: push-to-talk for the landline
 	SelectedMicrophone string
 
 	// WhisperGPUDisabled is set once speech recognition in whisper.cpp

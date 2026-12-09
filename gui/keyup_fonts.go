@@ -22,8 +22,8 @@ const KeyUpUIFont = "KeyUp UI"
 var keyUpSegoeUI []byte
 
 // keyUpAddUIFont adds Segoe UI, if Windows has it, with the FontAwesome
-// icons merged in. Small text is rasterized on whole pixels, without
-// oversampling, so that it is sharp rather than smooth.
+// icons merged in; glyphs are placed on whole pixels and drawn a little
+// more solid than imgui does by default.
 func keyUpAddUIFont(imio *imgui.IO, addIcons func(config *imgui.FontConfig)) {
 	if runtime.GOOS != "windows" {
 		return
@@ -42,9 +42,8 @@ func keyUpAddUIFont(imio *imgui.IO, addIcons func(config *imgui.FontConfig)) {
 	config := imgui.NewFontConfig()
 	config.SetFontDataOwnedByAtlas(false)
 	config.SetPixelSnapH(true)
-	config.SetOversampleH(1)
-	config.SetOversampleV(1)
-	config.SetRasterizerMultiply(1.15)
+	// Darker, more solid glyphs: small light text on black reads better.
+	config.SetRasterizerMultiply(1.3)
 	ifont := imio.Fonts().AddFontFromMemoryTTFV(uintptr(unsafe.Pointer(&keyUpSegoeUI[0])), int32(len(keyUpSegoeUI)),
 		referenceFontSize, config, nil)
 

@@ -516,6 +516,7 @@ func (sp *Scope) Draw(ctx *scope.Context, cb *renderer.CommandBuffer) {
 	sp.drawLeaderLines(ctx, dbs, transforms, cb)
 	sp.drawTracks(ctx, transforms, cb)
 	sp.drawDatablocks(dbs, ctx, transforms, cb)
+	sp.keyUpDrawTDM(ctx, transforms, cb) // KeyUp: top-down mode
 
 	ghosts := sp.getGhostTracks(ctx)
 	sp.drawGhosts(ctx, ghosts, transforms, cb)

@@ -119,6 +119,12 @@ func (sp *Scope) drawSSAList(ctx *scope.Context, pw [2]float32, listStyle render
 
 	pw[1] -= 10 * scale
 
+	// KeyUp: top-down mode is on (keyup_tdm.go).
+	if KeyUpTopDown {
+		td.AddText("TDM", pw, listStyle)
+		newline()
+	}
+
 	filter := ps.SSAList.Filter
 
 	if filter.All || filter.Wx {

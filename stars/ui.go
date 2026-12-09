@@ -32,6 +32,9 @@ func (sp *Scope) DrawUI(p platform.Platform, config *platform.Config) {
 	imgui.SameLine()
 	imgui.RadioButtonIntPtr("ARTS", &sp.FontSelection, fontARTS)
 
+	// KeyUp: top-down mode (keyup_tdm.go), also Ctrl+T.
+	imgui.Checkbox("Top-down mode (Ctrl+T)", &KeyUpTopDown)
+
 	imgui.Text("Monitor: ")
 	for m, colors := range util.SortedMap(monitorColorSets) {
 		imgui.SameLine()

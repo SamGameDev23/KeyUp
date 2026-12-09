@@ -41,12 +41,12 @@ func (sp *Scope) updateVisibleTracks(ctx *scope.Context) {
 	single := sp.radarMode(ctx.FacilityAdaptation.RadarSites) == RadarModeSingle
 
 	for _, trk := range ctx.Client.State.Tracks {
-		groundTDM := trk.KeyUpGround && keyUpTopDown
-		if trk.RadarLost && !groundTDM {
-			// KeyUp: on the ground below radar coverage.
+		if trk.RadarLost {
+			// KeyUp: on the ground below radar coverage (top-down mode
+			// shows a data block for it, keyup_tdm.go).
 			continue
 		}
-		visible := groundTDM // KeyUp: top-down mode shows it on the ground
+		visible := false
 		state := sp.TrackState[trk.ADSBCallsign]
 
 		if trk.IsUnsupportedDB() {

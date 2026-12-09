@@ -1,6 +1,41 @@
 {
   "airlines": [
     {
+      "icao": "EJA",
+      "name": "NetJets",
+      "callsign": {
+        "name": "Execjet",
+        "callsignFormats": ["###", "###@"]
+      },
+      "fleets": {
+        "default": [
+          ["E55P", 4],
+          ["C68A", 3],
+          ["C700", 2],
+          ["CL35", 3],
+          ["C56X", 2],
+          ["GL5T", 1]
+        ]
+      }
+    },
+    {
+      "icao": "LXJ",
+      "name": "Flexjet",
+      "callsign": {
+        "name": "Flexjet",
+        "callsignFormats": ["###", "####"]
+      },
+      "fleets": {
+        "default": [
+          ["E55P", 4],
+          ["E545", 3],
+          ["E550", 2],
+          ["CL35", 3],
+          ["GLF4", 1]
+        ]
+      }
+    },
+    {
       "icao": "ILU",
       "name": "Parkland College",
       "callsign": {

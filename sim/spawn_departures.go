@@ -518,7 +518,8 @@ func (s *Sim) processHeldDepartures(depState *RunwayLaunchState, now Time) {
 func (s *Sim) announceReleaseRequest(ac *Aircraft) {
 	// KeyUp: at an airport without a tower the pilot asks for the IFR
 	// clearance instead (keyup_departure.go).
-	if !ac.Released && s.keyUpRequestClearance(ac, s.STARSComputer.lookupFlightPlanByACID(ACID(ac.ADSBCallsign))) {
+	if fp := s.STARSComputer.lookupFlightPlanByACID(ACID(ac.ADSBCallsign)); !ac.Released &&
+		(s.keyUpRequestClearance(ac, fp) || s.keyUpTowerRequestsRelease(ac, fp)) {
 		return
 	}
 	if ac.Released || s.State.FacilityAdaptation.HasCoordinationList(ac.DepartureAirport) {

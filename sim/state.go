@@ -174,6 +174,11 @@ func makeDerivedState(s *Sim) DerivedState {
 
 	// Build ReleaseDepartures from STARSComputer.HoldForRelease
 	for _, ac := range s.STARSComputer.HoldForRelease {
+		if ac.KeyUp.Dep.Phase != depNone {
+			// KeyUp: a departure from an airport without a tower asks
+			// for its clearance and release by voice, not in the list.
+			continue
+		}
 		fp, _, _ := s.getFlightPlanForACID(ACID(ac.ADSBCallsign))
 		if fp == nil {
 			s.lg.Warnf("%s: no flight plan for hold for release aircraft", string(ac.ADSBCallsign))
