@@ -12,7 +12,6 @@ package main
 
 import (
 	"strings"
-	"time"
 
 	"github.com/mmp/vice/client"
 	"github.com/mmp/vice/gui"
@@ -28,7 +27,6 @@ const keyUpCoachPrefix = "KeyUp coach: "
 const keyUpCoachWindowTitle = "KeyUp Coach"
 
 type keyUpCoachMessage struct {
-	at   time.Time
 	text string
 }
 
@@ -64,7 +62,7 @@ func keyUpCoachProcessEvents(events []sim.Event, c *client.ControlClient) {
 		if n := len(keyUpCoachMessages); n > 0 && keyUpCoachMessages[n-1].text == text {
 			continue
 		}
-		keyUpCoachMessages = append(keyUpCoachMessages, keyUpCoachMessage{at: time.Now(), text: text})
+		keyUpCoachMessages = append(keyUpCoachMessages, keyUpCoachMessage{text: text})
 		if n := len(keyUpCoachMessages); n > 200 {
 			keyUpCoachMessages = keyUpCoachMessages[n-200:]
 		}
@@ -104,11 +102,11 @@ func keyUpDrawCoachWindow(config *Config, p platform.Platform) {
 			imgui.TextUnformatted("No coach notes yet.")
 			imgui.PopStyleColor()
 		}
-		for _, m := range keyUpCoachMessages {
-			imgui.PushStyleColorVec4(imgui.ColText, imgui.Vec4{X: 0.55, Y: 0.55, Z: 0.55, W: 1})
-			imgui.TextUnformatted(m.at.Format("15:04:05"))
-			imgui.PopStyleColor()
-			imgui.SameLine()
+		for i, m := range keyUpCoachMessages {
+			if i > 0 {
+				// A line between the hints, so that each is seen apart.
+				imgui.Separator()
+			}
 			imgui.PushStyleColorVec4(imgui.ColText, imgui.Vec4{X: 0.98, Y: 0.80, Z: 0.30, W: 1})
 			imgui.PushTextWrapPos()
 			imgui.TextUnformatted(m.text)

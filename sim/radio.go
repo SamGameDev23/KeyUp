@@ -141,6 +141,7 @@ const (
 	PendingTransmissionTowerRelease                                                    // KeyUp: a tower asks for a release on the landline
 	PendingTransmissionTowerReply                                                      // KeyUp: the tower's "rolling" or "holding"
 	PendingTransmissionDirectRequest                                                   // KeyUp: a departure long on a heading asks for a direct
+	PendingTransmissionCenterRequest                                                   // KeyUp: a departure not handed off at 15,000 asks about center
 )
 
 // FutureFrequencyChange represents a pilot switching to a new frequency.
@@ -237,6 +238,9 @@ func (s *Sim) contactApplies(pc PendingContact) bool {
 		return true
 	case PendingTransmissionDirectRequest:
 		return ac.IsAirborne() && !ac.KeyUp.Dep.OnItsWay
+	case PendingTransmissionCenterRequest:
+		return ac.IsAssociated() && ac.FlightPlan != nil && ac.FlightPlan.HandoffController == "" &&
+			TCP(ac.ControllerFrequency) == TCP(ac.FlightPlan.TrackingController)
 	case PendingTransmissionDeparture, PendingTransmissionArrival, PendingTransmissionPositionCheckIn:
 		// Checking in is moot once the controller has given the pilot an
 		// instruction.
@@ -907,6 +911,9 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 
 	case PendingTransmissionDirectRequest:
 		rt = s.keyUpDirectRequestTransmission(ac)
+
+	case PendingTransmissionCenterRequest:
+		rt = s.keyUpCenterRequestTransmission(ac)
 
 	case PendingTransmissionArrival:
 		rt = ac.ContactMessage()

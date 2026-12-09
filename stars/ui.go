@@ -34,6 +34,9 @@ func (sp *Scope) DrawUI(p platform.Platform, config *platform.Config) {
 
 	// KeyUp: top-down mode (keyup_tdm.go), also Ctrl+T.
 	imgui.Checkbox("Top-down mode (Ctrl+T)", &KeyUpTopDown)
+	if sp.prefSet != nil { // a sim is loaded
+		imgui.Checkbox("Show DCB (Ctrl+F8)", &sp.currentPrefs().DisplayDCB)
+	}
 
 	imgui.Text("Monitor: ")
 	for m, colors := range util.SortedMap(monitorColorSets) {

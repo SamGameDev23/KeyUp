@@ -103,6 +103,27 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-09: Third round of fixes after testing build A. KeyUp's
+  handling of commands comes before vice's, so that "maintain 3000" in a
+  clearance on the ground is the altitude to maintain and is not flown
+  (sim/command_parser.go); "radar vectors X then as filed" is read back
+  whole; more ways of hearing the void time ("for/four is not off",
+  "above") and "VOR" after a fix ("cleared direct", "V O R", "for")
+  (speech/stt/phraseology_keyup.go). Satellite departures are seen on the
+  scope from takeoff (sim/nas.go). A departure still not flying toward its
+  next fix four minutes after takeoff asks for a direct; one still not
+  handed off at 15,000 asks about center, with a coach tip
+  (sim/keyup_departure.go, sim/radio.go). The pilot no longer asks "confirm
+  this is Nashville Approach?" or about a vector's purpose; those are coach
+  hints only (sim/keyup_coach.go), and the coach window shows a line
+  between hints and no times. A click on a track in beacon mismatch does
+  nothing, as in CRC (stars/cmdslew.go). Ctrl+F8 shows and hides the DCB
+  and Ctrl+F9 starts the range ring spacing, as in CRC, with a "Show DCB"
+  setting (stars/commands.go, stars/ui.go). CRC's scope markers: ".ff",
+  ".marker", ".markers" and ".nomarkers" (stars/keyup_markers.go,
+  stars/stars.go). The flight plan window's field text is 14 px and its
+  labels, title and Amend 12 px, its fields as tall as CRC's, in CRC's
+  blue.
 - 2026-12-09: Second round of fixes after testing build A. Speech
   recognition hears every fix of an aircraft's filed route within 250 nm
   and the VORs within 60 nm (sim/keyup_sttfixes.go, sim/state.go), so that

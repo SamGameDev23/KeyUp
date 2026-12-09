@@ -613,6 +613,13 @@ func (s *Sim) runOneControlCommand(tcw TCW, callsign av.ADSBCallsign, command st
 		return nil, ErrInvalidCommandSyntax
 	}
 
+	// KeyUp: commands for departures and arrivals at airports without a
+	// tower, first: "A30" in a clearance is the altitude to maintain, not
+	// an altitude assignment to fly now.
+	if intent, handled, err := s.keyUpCommand(tcw, callsign, command); handled {
+		return intent, err
+	}
+
 	if isAltitudeAssignment(command) {
 		alt, err := assignedAltitude(command)
 		if err != nil {
@@ -637,11 +644,6 @@ func (s *Sim) runOneControlCommand(tcw TCW, callsign av.ADSBCallsign, command st
 			from = 100 * hundreds
 		}
 		return s.AssignAltitudeAtDiscretion(tcw, callsign, alt, from, afterSpeed, delayReduction)
-	}
-
-	// KeyUp: commands for arrivals to airports without a tower.
-	if intent, handled, err := s.keyUpCommand(tcw, callsign, command); handled {
-		return intent, err
 	}
 
 	switch command[0] {

@@ -41,6 +41,7 @@ import (
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/aviation/db"
+	"github.com/mmp/vice/math"
 	"github.com/mmp/vice/rand"
 	"github.com/mmp/vice/speech"
 	"github.com/mmp/vice/util"
@@ -102,6 +103,9 @@ type KeyUpDeparture struct {
 	// heading.
 	AirborneAt  Time
 	DirectAsked bool
+	// CenterAsked is set once a departure still not handed off to center
+	// at keyUpHandoffAltitude asked about it.
+	CenterAsked bool
 
 	// For the transmission being run (keyUpDepartureTransmission):
 	// holdFrequency keeps the pilot on the frequency; freqPending is set
@@ -240,7 +244,11 @@ func (s *Sim) keyUpRunGroundCommand(tcw TCW, ac *Aircraft, command string) (inte
 
 	case strings.HasPrefix(command, "RVF"):
 		d.HasRoute = true
-		return say("radar vectors {fix}", strings.TrimPrefix(command, "RVF")), true, nil
+		fix, asFiled := strings.CutSuffix(strings.TrimPrefix(command, "RVF"), "/ASF")
+		if asFiled {
+			return say("radar vectors {fix}, then as filed", fix), true, nil
+		}
+		return say("radar vectors {fix}", fix), true, nil
 
 	case strings.HasPrefix(command, "D") && len(command) > 1 && command != "DTF":
 		// "Direct BNA, then as filed" in the clearance.
@@ -446,6 +454,7 @@ func (s *Sim) keyUpDepartureUpdate(ac *Aircraft) {
 	}
 	s.keyUpDepartureNavHint(ac)
 	s.keyUpDirectRequest(ac)
+	s.keyUpHandoffRequest(ac)
 	switch d.Phase {
 	case depTaxiing:
 		if !d.ReadyAt.IsZero() && now.After(d.ReadyAt) {
@@ -710,7 +719,15 @@ func (s *Sim) keyUpDirectRequest(ac *Aircraft) {
 	if _, ok := s.ControlPositions[tcp]; !ok || s.isVirtualController(tcp) {
 		return // not talking to the user
 	}
-	if _, onHeading := ac.Nav.AssignedHeading(); !onHeading || s.keyUpNextRouteFix(ac) == "" {
+	// Still on a heading: not flying toward its next fix (an assigned
+	// heading, or the heading the tower or the departure route gave it).
+	fix := s.keyUpNextRouteFix(ac)
+	loc, ok := db.DB.LookupWaypoint(fix)
+	if fix == "" || !ok {
+		return
+	}
+	course := math.TrueToMagnetic(math.Heading2LL(ac.Position(), loc), ac.Nav.FlightState.MagneticVariation)
+	if math.HeadingDifference(course, ac.Nav.FlightState.Heading) < 15 {
 		return
 	}
 	d.DirectAsked = true
@@ -720,6 +737,38 @@ func (s *Sim) keyUpDirectRequest(ac *Aircraft) {
 		s.keyUpCoachHint(tcp, string(ac.ADSBCallsign)+" asked for a direct after "+
 			strconv.Itoa(int(keyUpDirectRequestAfter.Minutes()))+" minutes on its heading: send it on its way (a direct, own navigation, or a vector with its purpose)")
 	}
+}
+
+// keyUpHandoffAltitude is the altitude by which a departure should have
+// been handed off to center: the top of Nashville Approach's airspace.
+const keyUpHandoffAltitude = 15000
+
+// keyUpHandoffRequest has a departure the user still has at
+// keyUpHandoffAltitude without a handoff ask about center, once, with a
+// coach tip.
+func (s *Sim) keyUpHandoffRequest(ac *Aircraft) {
+	d := &ac.KeyUp.Dep
+	if d.CenterAsked || ac.TypeOfFlight != av.FlightTypeDeparture || !ac.IsAirborne() ||
+		ac.Altitude() < keyUpHandoffAltitude-100 || !ac.IsAssociated() || ac.FlightPlan == nil {
+		return
+	}
+	fp := ac.FlightPlan
+	tcp := TCP(fp.TrackingController)
+	if fp.HandoffController != "" || TCP(ac.ControllerFrequency) != tcp {
+		return // handed off, or not on the frequency of who tracks it
+	}
+	if _, ok := s.ControlPositions[tcp]; !ok || s.isVirtualController(tcp) {
+		return // not the user's
+	}
+	d.CenterAsked = true
+	s.enqueuePilotTransmission(ac.ADSBCallsign, tcp, PendingTransmissionCenterRequest)
+	s.keyUpCoachHint(tcp, string(ac.ADSBCallsign)+": at "+strconv.Itoa(keyUpHandoffAltitude/100*100)+
+		" and not handed off to center yet: hand off before it leaves your airspace, and transfer communications once center has it")
+}
+
+// keyUpCenterRequestTransmission is the pilot asking about center.
+func (s *Sim) keyUpCenterRequestTransmission(_ *Aircraft) *speech.RadioTransmission {
+	return speech.MakeContactTransmission("[when can we expect center?|are we going to center soon?|any word on center?]")
 }
 
 // keyUpNextRouteFix is the first fix of the departure's route ahead.
@@ -744,8 +793,11 @@ func (s *Sim) keyUpNextRouteFix(ac *Aircraft) string {
 // keyUpDirectRequestTransmission is the pilot's request for a direct.
 func (s *Sim) keyUpDirectRequestTransmission(ac *Aircraft) *speech.RadioTransmission {
 	fix := s.keyUpNextRouteFix(ac)
-	hdg, _ := ac.Nav.AssignedHeading()
-	h := int(hdg + 0.5)
+	hdg, ok := ac.Nav.AssignedHeading()
+	if !ok {
+		hdg = ac.Nav.FlightState.Heading
+	}
+	h := (int(hdg+2.5) / 5) * 5 // as the pilot reads it off
 	if h <= 0 {
 		h += 360
 	}

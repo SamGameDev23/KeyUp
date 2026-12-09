@@ -257,7 +257,10 @@ func (sp *Scope) processKeyboardInput(ctx *scope.Context) {
 			var err error
 
 			// If there's an active spinner, it gets keyboard input first.
-			if sp.activeSpinner != nil {
+			if handled, markerErr := sp.keyUpTryMarkerCommand(); handled {
+				// KeyUp: CRC's scope marker dot commands (keyup_markers.go).
+				err = markerErr
+			} else if sp.activeSpinner != nil {
 				mode, inputErr := sp.activeSpinner.KeyboardInput(sp.previewAreaInput)
 				if inputErr != nil {
 					err = inputErr
@@ -361,16 +364,19 @@ func (sp *Scope) processKeyboardInput(ctx *scope.Context) {
 			}
 
 		case imgui.KeyF8:
-			if ctx.Keyboard.KeyControl() && ps.DisplayDCB {
-				sp.dcbShowAux = !sp.dcbShowAux
+			// KeyUp: Ctrl+F8 shows and hides the DCB, as in CRC (vice:
+			// Ctrl+F9; the SHIFT menu is on the DCB's SHIFT button).
+			if ctx.Keyboard.KeyControl() {
+				sp.resetInputState(ctx.Platform)
+				ps.DisplayDCB = !ps.DisplayDCB
 			} else {
 				sp.setCommandMode(ctx, CommandModeFMA_TSAS)
 			}
 
 		case imgui.KeyF9:
-			if ctx.Keyboard.KeyControl() {
-				sp.resetInputState(ctx.Platform)
-				ps.DisplayDCB = !ps.DisplayDCB
+			// KeyUp: Ctrl+F9 is the range ring spacing, as in CRC.
+			if ctx.Keyboard.KeyControl() && ps.DisplayDCB {
+				sp.setCommandMode(ctx, CommandModeRangeRings)
 			} else {
 				sp.setCommandMode(ctx, CommandModeVFRPlan)
 			}

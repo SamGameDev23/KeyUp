@@ -511,6 +511,7 @@ func (sp *Scope) Draw(ctx *scope.Context, cb *renderer.CommandBuffer) {
 
 	sp.drawHighlighted(ctx, transforms, cb)
 	sp.drawVFRAirports(ctx, transforms, cb)
+	sp.keyUpDrawMarkers(ctx, transforms, cb) // KeyUp: .ff scope markers
 
 	dbs := sp.getAllDatablocks(ctx)
 	sp.drawLeaderLines(ctx, dbs, transforms, cb)

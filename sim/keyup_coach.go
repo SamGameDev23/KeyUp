@@ -122,8 +122,7 @@ func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, execu
 				name := strings.Replace(ctrl.RadioName, "Departure", "Approach", 1)
 				s.keyUpCoachHint(before.tcp, fmt.Sprintf("%s: on the first transmission to an aircraft, say \"%s\" (7110.65 2-4-8)",
 					callsign, name))
-				questions = append(questions, coachQuestionIntent{Text: "[confirm this is {actrl}?|is this {actrl}?]", Ctrl: ctrl})
-				c.AskedFacility = true
+				// Only in the coach window: the pilot does not ask (Sam).
 			}
 		}
 	}
@@ -141,8 +140,7 @@ func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, execu
 		c.Vectored = true
 		if !slices.ContainsFunc(keyUpVectorWords, func(w string) bool { return strings.Contains(said, w) }) {
 			s.keyUpCoachHint(before.tcp, fmt.Sprintf("%s: give the purpose of the first vector, e.g. \"vector for spacing\" (7110.65 5-6-2)", callsign))
-			questions = append(questions, coachQuestionIntent{Text: "[and what's the vector for?|say the reason for the vector?|what's that vector for?]"})
-			c.AskedReason = true
+			// Only in the coach window: the pilot does not ask (Sam).
 		}
 	}
 

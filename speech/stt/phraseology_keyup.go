@@ -82,7 +82,13 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("expect {altitude} [in] [{minutes}] [minutes] after departure", expect)
 	p.command("expect {altitude} {misheard_words} after departure", expect)
 	p.command("[then] as filed", cmd("ASF"))
-	p.command("[via] radar vectors [to] {fix} [vor] [via] [vor] [then] [as filed]", func(c captured) string { return "RVF" + c.str(0) })
+	// "/ASF": "then as filed" was said too, and is read back.
+	rvf := func(c captured) string { return "RVF" + c.str(0) }
+	rvfASF := func(c captured) string { return "RVF" + c.str(0) + "/ASF" }
+	p.command("[via] radar vectors [to] {fix} [vor] [via] [vor]", rvf)
+	p.command("[via] radar vectors [to] {fix} [vor] [via] [vor] [then|than] as filed", rvfASF)
+	p.command("[via] radar vectors [to] {fix} v o r", rvf)
+	p.command("[via] radar vectors [to] {fix} v o r [then|than] as filed", rvfASF)
 	p.command("departure [is] [on] this frequency", cmd("DTF"))
 	p.command("departure frequency [is] [on] this frequency", cmd("DTF"))
 	p.command("departure frequency [is] {frequency}", cmd("DTF"))
@@ -98,6 +104,9 @@ func (p *phraseology) defineKeyUpRules() {
 	// "Void" misheard ("clearance for it is not off by five minutes").
 	p.command("[clearance] {misheard_words} [if] [it] [is] "+notOff+" {minutes} minutes", void)
 	p.command("[clearance] void if not off|up|of by {misheard_words}", cmd("VOID0"))
+	// "Void" heard as "for" or "four", which are no misheard words.
+	p.command("[clearance] for|four [if] [it] [is] not off|up|of|above [by|in|within] {minutes} minutes", void)
+	p.command("[clearance] [void] [if] [it] [is] not above [by|in|within] {minutes} minutes", void)
 	// What to do if not off, after the void time: nothing for the pilot to
 	// do but read it back.
 	advise := "advise|advice|advised|advising"
@@ -129,7 +138,14 @@ func (p *phraseology) defineKeyUpRules() {
 
 	// "Direct Shelbyville VOR": the name with "VOR" after it (heard as
 	// "vfr" too).
-	p.command("direct|proceed [direct] [to] {fix_direct} vor|vfr", func(c captured) string { return "D" + c.str(0) }).in(categoryRoute)
+	// Also after "cleared direct", "VOR" written as its letters, and heard
+	// as "for" ("direct Shelby for VOR").
+	direct := func(c captured) string { return "D" + c.str(0) }
+	p.command("direct|proceed [direct] [to] {fix_direct} vor|vfr", direct).in(categoryRoute)
+	p.command("cleared direct [to] {fix_direct} vor|vfr", direct).in(categoryRoute)
+	p.command("direct|proceed [direct] [to] {fix_direct} v o r", direct).in(categoryRoute)
+	p.command("cleared direct [to] {fix_direct} v o r", direct).in(categoryRoute)
+	p.command("direct|proceed [direct] [to] {fix_direct} for [vor]", direct).in(categoryRoute)
 
 	// "Radar contact" is a command (RCT) rather than a remark: a departure
 	// from an airport without a tower frees its airport with it.

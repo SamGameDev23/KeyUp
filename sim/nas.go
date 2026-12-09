@@ -101,6 +101,12 @@ func (s *Sim) isRadarVisible(ac *Aircraft) bool {
 	if spc, _ := ac.Squawk.IsSPC(); spc && ac.Mode != av.TransponderModeStandby {
 		return true
 	}
+	// KeyUp: a departure from a satellite is seen from takeoff, as on
+	// VATSIM, though it has no track yet.
+	if d := ac.KeyUp.Dep; ac.IsAirborne() && (d.Phase >= depReleased || d.TowerRequested) &&
+		ac.Mode != av.TransponderModeStandby {
+		return true
+	}
 	filters := s.State.FacilityAdaptation.Filters
 	return !filters.SurfaceTracking.Inside(ac.Position(), int(ac.Altitude()))
 }

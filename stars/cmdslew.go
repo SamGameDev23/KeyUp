@@ -108,14 +108,10 @@ func registerSlewCommands() {
 			if trk.IsAssociated() {
 				fp := trk.FlightPlan
 
-				// 5.6.1 Change ABC to RBC for track in mismatch (implied)
-				if !trk.IsUnsupportedDB() && state.track.Squawk != fp.AssignedSquawk {
-					spec := sim.FlightPlanSpecifier{}
-					spec.ACID.Set(fp.ACID)
-					spec.ImplicitSquawkAssignment.Set(state.track.Squawk)
-					modifyFlightPlan(sp, ctx, fp.ACID, spec, false)
-					return CommandStatus{}
-				}
+				// KeyUp: no "5.6.1 Change ABC to RBC for track in mismatch
+				// (implied)": as in CRC, a click on a track in mismatch does
+				// nothing; the mismatch ends when the pilot squawks the
+				// assigned code.
 
 				if fp.Suspended {
 					state.SuspendedShowAltitudeEndTime = ctx.InterpolatedSimTime.Add(5 * time.Second)
