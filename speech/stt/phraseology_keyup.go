@@ -90,20 +90,39 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("advise ready [to go] [and] [number one] [for departure]", cmd("ADVRDY"))
 	p.command("advise [when] ready for departure [and] [number one]", cmd("ADVRDY"))
 	p.command("released [for] [departure]", cmd("REL"))
+	p.command("release|releases for departure", cmd("REL"))
 	void := func(c captured) string { return "VOID" + strconv.Itoa(c.int(0)) }
-	p.command("[clearance] void [if] [it] [is] not off [by|in] {minutes} minutes", void)
+	// "Off" is often heard as "up" or "of".
+	notOff := "not off|up|of [by|in|within]"
+	p.command("[clearance] void [if] [it] [is] "+notOff+" {minutes} minutes", void)
 	// "Void" misheard ("clearance for it is not off by five minutes").
-	p.command("[clearance] {misheard_words} [if] [it] [is] not off [by|in] {minutes} minutes", void)
-	p.command("[clearance] void if not off by {misheard_words}", cmd("VOID0"))
-	p.remark(kindInformational, "advise {misheard_words} intentions")
+	p.command("[clearance] {misheard_words} [if] [it] [is] "+notOff+" {minutes} minutes", void)
+	p.command("[clearance] void if not off|up|of by {misheard_words}", cmd("VOID0"))
+	// What to do if not off, after the void time: nothing for the pilot to
+	// do but read it back.
+	advise := "advise|advice|advised|advising"
+	p.remark(kindInformational, advise+" {misheard_words} intentions")
 	p.remark(kindInformational, "within {misheard_words} minutes [of intentions]")
-	p.remark(kindInformational, "if not off [in] [{minutes}] [minutes] advise {misheard_words} intentions [within {minutes} minutes]")
-	p.remark(kindInformational, "if not off [in] [{minutes}] [minutes] advise {misheard_words} within {minutes} minutes [of intentions]")
+	p.remark(kindInformational, "[if] [it] [is] "+notOff+" [{minutes}] [minutes] "+advise+" {misheard_words} intentions [within|in {minutes} minutes]")
+	p.remark(kindInformational, "[if] [it] [is] "+notOff+" [{minutes}] [minutes] "+advise+" {misheard_words} within|in {minutes} minutes [of] [intentions]")
+	p.remark(kindInformational, "[if] [it] [is] "+notOff+" [{minutes}] [minutes] "+advise+" {misheard_words} no later than {minutes} minutes [of] [intentions]")
+	p.remark(kindInformational, advise+" {misheard_words} no later than {minutes} minutes [of] [intentions]")
+	p.remark(kindInformational, "no later than {minutes} minutes [of] [intentions]")
 	p.remark(kindInformational, "time [now] {misheard_words}")
-	p.command("upon entering controlled airspace [fly] heading {heading}", func(c captured) string { return "UECA" + strconv.Itoa(c.int(0)) })
-	p.command("upon entering controlled airspace turn left [heading] {heading}", func(c captured) string { return "UECA" + strconv.Itoa(c.int(0)) + "L" })
-	p.command("upon entering controlled airspace turn right [heading] {heading}", func(c captured) string { return "UECA" + strconv.Itoa(c.int(0)) + "R" })
-	p.command("upon entering controlled airspace [fly] runway heading", cmd("UECAR"))
+	// The heading upon entering controlled airspace ("control airspace"
+	// as often as not), with or without "heading".
+	ueca := "upon|on entering control|controlled airspace"
+	heading := func(suffix string) func(captured) string {
+		return func(c captured) string { return "UECA" + strconv.Itoa(c.int(0)) + suffix }
+	}
+	p.command(ueca+" [fly] [heading] {heading}", heading(""))
+	p.command(ueca+" turn left [heading] {heading}", heading("L"))
+	p.command(ueca+" turn right [heading] {heading}", heading("R"))
+	p.command(ueca+" [fly] [maintain] runway heading", cmd("UECAR"))
+	p.command("on|after departure [fly] heading {heading}", heading(""))
+	p.command("on|after departure turn left [heading] {heading}", heading("L"))
+	p.command("on|after departure turn right [heading] {heading}", heading("R"))
+	p.command("on|after departure [fly] [maintain] runway heading", cmd("UECAR"))
 	p.remark(kindInformational, "call me when airborne")
 	p.remark(kindInformational, "[call|report] [me] airborne")
 	p.remark(kindInformational, "readback correct")

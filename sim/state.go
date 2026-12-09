@@ -224,7 +224,7 @@ func makeDerivedState(s *Sim) DerivedState {
 			OnApproach:                ac.OnApproach(false), /* don't check altitude */
 			ClearedForApproach:        ac.Nav.Approach.Cleared,
 			Approach:                  approach,
-			Fixes:                     ac.GetSTTFixes(db.DB.IsARTCC(s.State.Facility)),
+			Fixes:                     s.keyUpSTTFixes(ac, ac.GetSTTFixes(db.DB.IsARTCC(s.State.Facility))),
 			ReportingPoints:           ac.ReportingPointsAhead(),
 			RouteFixes:                ac.GetRouteFixes(),
 			ExpectedDirectFix:         ac.Nav.ExpectedDirectFix,

@@ -147,6 +147,7 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 	refused := false
 
 	coach := s.keyUpCoachBefore(tcw, callsign, transcript) // KeyUp
+	s.keyUpDepartureTransmission(callsign, commands)       // KeyUp
 
 	order, clearance := s.executionOrder(commands)
 	for k, i := range order {

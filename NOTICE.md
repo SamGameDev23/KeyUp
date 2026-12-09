@@ -103,6 +103,24 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-09: Second round of fixes after testing build A. Speech
+  recognition hears every fix of an aircraft's filed route within 250 nm
+  and the VORs within 60 nm (sim/keyup_sttfixes.go, sim/state.go), so that
+  "radar vectors Mystic", "direct MYS" spelled and "direct Shelbyville VOR"
+  are understood. On the ground: a heading with the release ("fly heading
+  280") is the heading upon entering controlled airspace, "then ...
+  maintain" an altitude, "release for departure", "void if not up/of by",
+  "no later than ... minutes", "upon entering control airspace 270"; a
+  pilot who did not understand part of the transmission, or has no void
+  time, stays on the frequency instead of following "frequency change
+  approved", and changes once the rest is settled (sim/keyup_departure.go,
+  sim/command_run.go). A departure still on its heading four minutes after
+  takeoff asks for a direct (sim/radio.go). The departure call comes a
+  little earlier. Coach hints have a window of their own
+  (cmd/vice/keyup_coach.go, cmd/vice/messages.go, cmd/vice/ui.go,
+  cmd/vice/config.go). The flight plan window's text is larger and of the
+  lighter blue of the field being typed in; Create fills in a plan of the
+  same ACID that a started track made instead of failing on a duplicate.
 - 2026-12-09: Fixes after testing build A. The landline is separate from
   the pilots' speech recognition (client/keyup_landline.go, client/stt.go,
   client/client.go): "released" / "hold for release" go to the tower's

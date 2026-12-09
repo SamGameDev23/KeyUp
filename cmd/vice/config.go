@@ -106,6 +106,8 @@ type Config struct {
 	KeyUpFlightPlanWindowPos [2]float32
 	// KeyUpFlightPlanWindowSize is its size, which can be changed.
 	KeyUpFlightPlanWindowSize [2]float32
+	// KeyUpHideCoach is set when the KeyUp coach window is closed.
+	KeyUpHideCoach bool
 
 	UserPTTKey         imgui.Key
 	KeyUpLandlineKey   imgui.Key // KeyUp: push-to-talk for the landline

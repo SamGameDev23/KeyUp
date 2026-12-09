@@ -96,6 +96,19 @@ type KeyUpDeparture struct {
 	// ArrivalChecked is set on an arrival once the one-in-one-out check
 	// of its approach clearance is done.
 	ArrivalChecked bool
+
+	// AirborneAt is when the departure was first airborne; DirectAsked is
+	// set once the pilot asked for a direct after a long time on a
+	// heading.
+	AirborneAt  Time
+	DirectAsked bool
+
+	// For the transmission being run (keyUpDepartureTransmission):
+	// holdFrequency keeps the pilot on the frequency; freqPending is set
+	// when it stayed although the change was approved, and switchAfter
+	// has it change after batchLast, the transmission's last command.
+	holdFrequency, freqPending, switchAfter bool
+	batchLast                               string
 }
 
 // keyUpRequestClearance has a departure from an airport without a tower
@@ -179,6 +192,28 @@ func (s *Sim) keyUpDepartureCommand(tcw TCW, callsign av.ADSBCallsign, command s
 		return nil, handled, err
 	}
 	d := &ac.KeyUp.Dep
+	command, known := keyUpGroundCommand(command)
+	if !known {
+		// Not for an aircraft on the ground waiting for its clearance or
+		// release: it is not flown.
+		return keyUpSayIntent{Text: "[say again?|say again, we're still on the ground]"}, true, nil
+	}
+	intent, handled, err = s.keyUpRunGroundCommand(tcw, ac, command)
+	if handled && err == nil && d.switchAfter && command == d.batchLast {
+		// The transmission settled what was missing from the one that
+		// approved the frequency change: the pilot changes now.
+		d.switchAfter, d.freqPending = false, false
+		s.keyUpToAdvisory(ac)
+		intent = keyUpIntents{intent, keyUpSayIntent{Text: "[frequency change approved|switching to advisory]"}}
+	}
+	return intent, handled, err
+}
+
+// keyUpRunGroundCommand runs a clearance or release command to an
+// aircraft on the ground (keyUpGroundCommand's form of it).
+func (s *Sim) keyUpRunGroundCommand(tcw TCW, ac *Aircraft, command string) (intent speech.CommandIntent, handled bool, err error) {
+	callsign := ac.ADSBCallsign
+	d := &ac.KeyUp.Dep
 	say := func(text string, args ...any) speech.CommandIntent { return keyUpSayIntent{Text: text, Args: args} }
 
 	switch {
@@ -235,13 +270,15 @@ func (s *Sim) keyUpDepartureCommand(tcw TCW, callsign av.ADSBCallsign, command s
 		return say("[wilco|we'll advise ready|will call ready]"), true, nil
 
 	case command == "FC" || command == "ADV":
-		// To the advisory frequency: to taxi, or to depart.
-		switch d.Phase {
-		case depCleared, depStandby:
-			d.Phase = depTaxiing
-			d.ReadyAt = s.State.SimTime.Add(s.Rand.DurationRange(60*time.Second, 180*time.Second))
+		if d.holdFrequency {
+			// Part of the transmission was not understood, or the release
+			// has no void time: the pilot stays to sort it out rather
+			// than leave with half of it.
+			d.freqPending = true
+			return nil, true, nil
 		}
-		s.setControllerFrequency(ac, advisoryFrequency)
+		d.freqPending = false
+		s.keyUpToAdvisory(ac)
 		return say("[frequency change approved|switching to advisory|over to advisory]"), true, nil
 
 	case command == "REL":
@@ -283,12 +320,107 @@ func (s *Sim) keyUpDepartureCommand(tcw TCW, callsign av.ADSBCallsign, command s
 	case command == "ID":
 		return say("ident"), true, nil
 
-	case command == "AFF" || command == "ALTM" || command == "RCT" || command == "VR" || command == "SA":
-		return nil, false, nil
 	}
-	// Anything else is not for an aircraft on the ground waiting for its
-	// clearance or release: it is not flown.
-	return say("[say again?|say again, we're still on the ground]"), true, nil
+	// AFF, ALTM, RCT, VR, SA: as for any aircraft.
+	return nil, false, nil
+}
+
+// keyUpGroundCommand returns the form in which a command to an aircraft
+// on the ground for its clearance or release is run, and whether it is
+// one for such an aircraft at all. A heading ("fly heading 280" with the
+// release) is the heading upon entering controlled airspace, and an
+// altitude after "then" ("then as filed, maintain 3000") the one to
+// maintain.
+func keyUpGroundCommand(command string) (string, bool) {
+	if command == "" {
+		return command, false
+	}
+	digits := func(s string) bool {
+		return len(s) == 3 && strings.Trim(s, "0123456789") == ""
+	}
+	switch {
+	case len(command) == 4 && digits(command[1:]) && command[0] == 'H':
+		return "UECA" + command[1:], true
+	case len(command) == 4 && digits(command[1:]) && (command[0] == 'L' || command[0] == 'R'):
+		return "UECA" + command[1:] + command[:1], true
+	case (strings.HasPrefix(command, "TA") || strings.HasPrefix(command, "TC")) && keyUpCommandNumber(command[2:]) > 0:
+		return command[1:], true
+	}
+	for _, c := range []string{"CORQ", "ASF", "DTF", "HFR", "ADVRDY", "FC", "ADV", "REL", "ID",
+		"AFF", "ALTM", "RCT", "VR", "SA"} {
+		if command == c {
+			return command, true
+		}
+	}
+	for _, prefix := range []string{"CLRT", "RVF", "SQ", "VOID", "UECA", "EXP"} {
+		if strings.HasPrefix(command, prefix) {
+			return command, true
+		}
+	}
+	if (command[0] == 'A' || command[0] == 'C') && keyUpCommandNumber(command[1:]) > 0 {
+		return command, true
+	}
+	if command[0] == 'D' && len(command) > 1 && !strings.HasPrefix(command, "SAYAGAIN") {
+		return command, true
+	}
+	return command, false
+}
+
+// keyUpDepartureTransmission looks at a whole transmission to an aircraft
+// on the ground for its clearance or release before it is run: whether
+// the pilot stays on the frequency for now, as it does when part of it
+// was not understood or a release has no void time, and whether it
+// changes frequency at the end of it because it settles what a
+// transmission before it left open.
+func (s *Sim) keyUpDepartureTransmission(callsign av.ADSBCallsign, commands []string) {
+	ac, ok := s.Aircraft[callsign]
+	if !ok || !ac.keyUpOnGroundForClearance() || ac.KeyUp.Dep.TowerRequested || len(commands) == 0 {
+		return
+	}
+	d := &ac.KeyUp.Dep
+	problem, release, void, frequency := false, false, d.HasVoid, false
+	for _, c := range commands {
+		c, known := keyUpGroundCommand(c)
+		switch {
+		case !known:
+			problem = true
+		case c == "REL":
+			release = true
+		case strings.HasPrefix(c, "VOID"):
+			void = true
+		case c == "FC" || c == "ADV":
+			frequency = true
+		}
+	}
+	if release && !void {
+		problem = true
+	}
+	d.holdFrequency = problem
+	d.switchAfter = !problem && !frequency && d.freqPending
+	d.batchLast, _ = keyUpGroundCommand(commands[len(commands)-1])
+}
+
+// keyUpToAdvisory sends the pilot to the advisory frequency: to taxi
+// after the clearance, or to depart after the release.
+func (s *Sim) keyUpToAdvisory(ac *Aircraft) {
+	d := &ac.KeyUp.Dep
+	switch d.Phase {
+	case depCleared, depStandby:
+		d.Phase = depTaxiing
+		d.ReadyAt = s.State.SimTime.Add(s.Rand.DurationRange(60*time.Second, 180*time.Second))
+	}
+	s.setControllerFrequency(ac, advisoryFrequency)
+}
+
+// keyUpIntents is several readbacks of one command, in order.
+type keyUpIntents []speech.CommandIntent
+
+func (k keyUpIntents) Render(rt *speech.RadioTransmission, r *rand.Rand) {
+	for _, intent := range k {
+		if intent != nil {
+			intent.Render(rt, r)
+		}
+	}
 }
 
 // keyUpCommandNumber returns the leading digits of a command's argument, or
@@ -309,7 +441,11 @@ func (s *Sim) keyUpDepartureUpdate(ac *Aircraft) {
 	d := &ac.KeyUp.Dep
 	now := s.State.SimTime
 	s.keyUpOneInOneOutHint(ac)
+	if d.AirborneAt.IsZero() && ac.IsAirborne() && (d.Phase >= depReleased || d.TowerRequested) {
+		d.AirborneAt = now
+	}
 	s.keyUpDepartureNavHint(ac)
+	s.keyUpDirectRequest(ac)
 	switch d.Phase {
 	case depTaxiing:
 		if !d.ReadyAt.IsZero() && now.After(d.ReadyAt) {
@@ -326,7 +462,7 @@ func (s *Sim) keyUpDepartureUpdate(ac *Aircraft) {
 		fallthrough
 
 	case depAirborne, depRadarContact:
-		if !d.Contacted && ac.Altitude() >= s.airportElevation(ac.DepartureAirport)+400 {
+		if !d.Contacted && ac.Altitude() >= s.airportElevation(ac.DepartureAirport)+300 {
 			d.Contacted = true
 			if ac.DepartureContactAltitude != -1 {
 				if fp := s.STARSComputer.lookupFlightPlanByACID(ACID(ac.ADSBCallsign)); fp != nil {
@@ -554,6 +690,67 @@ func (s *Sim) keyUpDepartureNavHint(ac *Aircraft) {
 	d.NavHinted = true
 	s.keyUpCoachHint(TCP(ac.ControllerFrequency), string(ac.ADSBCallsign)+" is still on heading "+
 		strconv.Itoa(int(hdg+0.5))+" since radar contact: a direct, own navigation, or a vector?")
+}
+
+// keyUpDirectRequestAfter is how long a departure flies its release
+// heading before the pilot asks for a direct, if the controller has not
+// sent it on its way.
+const keyUpDirectRequestAfter = 4 * time.Minute
+
+// keyUpDirectRequest has a departure from a satellite or an airport
+// without a tower that is still on a heading a while after takeoff ask
+// for a direct to the next fix of its route, as a pilot would.
+func (s *Sim) keyUpDirectRequest(ac *Aircraft) {
+	d := &ac.KeyUp.Dep
+	if d.DirectAsked || d.OnItsWay || d.AirborneAt.IsZero() || !ac.IsAirborne() ||
+		ac.TypeOfFlight != av.FlightTypeDeparture || s.State.SimTime.Sub(d.AirborneAt) < keyUpDirectRequestAfter {
+		return
+	}
+	tcp := TCP(ac.ControllerFrequency)
+	if _, ok := s.ControlPositions[tcp]; !ok || s.isVirtualController(tcp) {
+		return // not talking to the user
+	}
+	if _, onHeading := ac.Nav.AssignedHeading(); !onHeading || s.keyUpNextRouteFix(ac) == "" {
+		return
+	}
+	d.DirectAsked = true
+	s.enqueuePilotTransmission(ac.ADSBCallsign, tcp, PendingTransmissionDirectRequest)
+	if !d.NavHinted {
+		d.NavHinted = true
+		s.keyUpCoachHint(tcp, string(ac.ADSBCallsign)+" asked for a direct after "+
+			strconv.Itoa(int(keyUpDirectRequestAfter.Minutes()))+" minutes on its heading: send it on its way (a direct, own navigation, or a vector with its purpose)")
+	}
+}
+
+// keyUpNextRouteFix is the first fix of the departure's route ahead.
+func (s *Sim) keyUpNextRouteFix(ac *Aircraft) string {
+	for _, wp := range ac.Nav.AssignedWaypoints() {
+		if av.IsNamedFix(wp.Fix) && wp.Fix != string(ac.DepartureAirport) && wp.Fix != faaID(ac.DepartureAirport) {
+			return wp.Fix
+		}
+	}
+	if fp := s.aircraftFlightPlan(ac); fp != nil {
+		for _, tok := range strings.Fields(fp.Route) {
+			if av.IsNamedFix(tok) {
+				if _, ok := db.DB.LookupWaypoint(tok); ok {
+					return tok
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// keyUpDirectRequestTransmission is the pilot's request for a direct.
+func (s *Sim) keyUpDirectRequestTransmission(ac *Aircraft) *speech.RadioTransmission {
+	fix := s.keyUpNextRouteFix(ac)
+	hdg, _ := ac.Nav.AssignedHeading()
+	h := int(hdg + 0.5)
+	if h <= 0 {
+		h += 360
+	}
+	return speech.MakeContactTransmission("[still on heading {hdg}, request direct {fix}|"+
+		"request direct {fix} when able, we're still on heading {hdg}|any chance of direct {fix}? Still on heading {hdg}]", h, fix)
 }
 
 // keyUpOneInOneOutHint: an arrival to an airport without a tower cleared

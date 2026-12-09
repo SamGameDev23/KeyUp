@@ -259,6 +259,8 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 				imgui.SetTooltip("Toggle messages window")
 			}
 
+			keyUpCoachButton(config) // KeyUp
+
 			if imgui.Button(gui.Icons.ClipboardList) {
 				ui.showFlightStrips = !ui.showFlightStrips
 			}
@@ -336,6 +338,7 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 		// Keep the Messages pane current even when modal dialogs suppress normal window drawing.
 		config.MessagesWindow.ProcessEvents(ui.showMessages && !activeModal, config.DisplaySimLogs,
 			events, controlClient, p, lg)
+		keyUpCoachProcessEvents(events, controlClient) // KeyUp
 	}
 
 	if controlClient != nil && !activeModal {
@@ -363,6 +366,7 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 		}
 
 		keyUpDrawFlightPlanWindow(controlClient, config, p) // KeyUp
+		keyUpDrawCoachWindow(config, p)                     // KeyUp
 	}
 
 	for _, event := range events {

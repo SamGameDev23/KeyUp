@@ -196,6 +196,9 @@ func (mp *MessagesWindow) ProcessEvents(playSound, showSimLogging bool, events [
 			mp.shouldAutoScroll = true
 
 		case sim.StatusMessageEvent:
+			if keyUpIsCoachMessage(event.WrittenText) {
+				break // KeyUp: in the coach window (keyup_coach.go)
+			}
 			// If ToController is set, only show to that controller (or privileged)
 			if event.ToController != "" {
 				toUs := c.State.UserControlsPosition(event.ToController)

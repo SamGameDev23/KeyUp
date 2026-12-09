@@ -70,6 +70,13 @@ var (
 	keyUpGeneratedAltitudes = make(map[av.ADSBCallsign]int)
 )
 
+// The window's font size (points: 12 is CRC's 16 px), and the size its
+// layout is measured in.
+const (
+	keyUpFPFontSize   = 13
+	keyUpFPLayoutSize = 12
+)
+
 // The colors of CRC's window, measured from it.
 var (
 	keyUpFPBlack  = imgui.Vec4{X: 0, Y: 0, Z: 0, W: 1}
@@ -77,9 +84,8 @@ var (
 	keyUpFPTitle  = imgui.Vec4{X: 0.075, Y: 0.075, Z: 0.075, W: 1}
 	keyUpFPBorder = imgui.Vec4{X: 0.20, Y: 0.20, Z: 0.20, W: 1}
 	keyUpFPLabel  = imgui.Vec4{X: 0.85, Y: 0.85, Z: 0.85, W: 1}
-	keyUpFPValue  = imgui.Vec4{X: 0.45, Y: 0.66, Z: 0.95, W: 1}
-	keyUpFPActive = imgui.Vec4{X: 0.55, Y: 0.70, Z: 0.92, W: 1} // border of the field typed in
-	keyUpFPCaret  = imgui.Vec4{X: 1, Y: 1, Z: 1, W: 1}
+	keyUpFPValue  = imgui.Vec4{X: 0.55, Y: 0.70, Z: 0.92, W: 1}
+	keyUpFPActive = keyUpFPValue // border of the field typed in: the same blue as the text
 	keyUpFPNone   = imgui.Vec4{}
 	keyUpFPButton = imgui.Vec4{X: 0.24, Y: 0.42, Z: 0.70, W: 1}
 	keyUpFPDim    = imgui.Vec4{X: 0.70, Y: 0.70, Z: 0.70, W: 1}
@@ -448,9 +454,9 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 		}
 	}
 	if keyUpFPFont == nil {
-		// Segoe UI at 16 px on Windows, as CRC.
-		if keyUpFPFont = gui.GetFont(gui.KeyUpUIFont, 12); keyUpFPFont == nil {
-			keyUpFPFont = gui.GetFont(gui.Fonts.RobotoRegular, 12)
+		// Segoe UI on Windows, as CRC, a little larger than its 16 px.
+		if keyUpFPFont = gui.GetFont(gui.KeyUpUIFont, keyUpFPFontSize); keyUpFPFont == nil {
+			keyUpFPFont = gui.GetFont(gui.Fonts.RobotoRegular, keyUpFPFontSize)
 		}
 	}
 
@@ -491,10 +497,11 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 	// text): AID CID BCN TYP EQ DEP DEST SPD ALT. The row stays as it is
 	// when the window is made wider; the Amend button and the RTE and RMK
 	// boxes take the rest.
-	em := imgui.FontSize()
+	// The layout keeps CRC's sizes (16 px text) with the larger font.
+	em := imgui.FontSize() * keyUpFPLayoutSize / keyUpFPFontSize
 	cw := func(n float32) float32 { return float32(int(n * em)) }
 	gap := float32(int(0.5 * em))
-	cols := []float32{cw(3.9), cw(1.9), cw(2.4), cw(3.25), cw(1.25), cw(3.5), cw(3.2), cw(3.2), cw(4.1)}
+	cols := []float32{cw(4.1), cw(1.9), cw(2.5), cw(3.25), cw(1.25), cw(3.5), cw(3.2), cw(3.2), cw(4.1)}
 	names := []string{"AID", "CID", "BCN", "TYP", "EQ", "DEP", "DEST", "SPD", "ALT"}
 	labelW := float32(int(imgui.CalcTextSize("RMK").X + 8))
 	minButtonW := cw(4.75)
@@ -745,6 +752,18 @@ func (w *keyUpFlightPlanWindow) drawReshuffle(c *client.ControlClient, x, y floa
 
 // submit amends the flight plan, or creates it if there is none.
 func (w *keyUpFlightPlanWindow) submit(c *client.ControlClient) {
+	if w.acid == "" {
+		// A plan may have come since the window opened (a track started
+		// with Ctrl+Shift+click makes one): fill that one in rather than
+		// make a second with the same ACID.
+		if fp := keyUpFindFlightPlan(c, w.callsign, sim.ACID(w.callsign)); fp != nil {
+			w.acid, w.loadedRules = fp.ACID, fp.Rules
+			w.loadedTyp, w.loadedEq, w.loadedCount = fp.AircraftType, fp.EquipmentSuffix, fp.AircraftCount
+			if w.bcn == "" && fp.AssignedSquawk != 0 {
+				w.bcn, w.cid = fp.AssignedSquawk.String(), fp.CID
+			}
+		}
+	}
 	spec, problem := w.spec()
 	if problem != "" {
 		w.showError(problem)
