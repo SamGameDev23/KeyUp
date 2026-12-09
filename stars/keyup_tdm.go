@@ -41,10 +41,20 @@ var (
 
 var keyUpTDMDefaultOffset = [2]float32{18, 18}
 
-// keyUpTDMLines returns a ground target's data block.
-func keyUpTDMLines(trk *sim.Track) string {
+// keyUpTDMLines returns a ground target's data block: its flight plan's,
+// associated or waiting with the same ACID or beacon code, if it has one.
+func keyUpTDMLines(ctx *scope.Context, trk *sim.Track) string {
 	id, second, actype := string(trk.ADSBCallsign), "", ""
-	if fp := trk.FlightPlan; fp != nil {
+	fp := trk.FlightPlan
+	if fp == nil {
+		for _, ufp := range ctx.Client.State.UnassociatedFlightPlans {
+			if string(ufp.ACID) == string(trk.ADSBCallsign) || (trk.Squawk != 0 && ufp.AssignedSquawk == trk.Squawk) {
+				fp = ufp
+				break
+			}
+		}
+	}
+	if fp != nil {
 		id, actype = string(fp.ACID), fp.AircraftType
 		second = string(fp.ArrivalAirport)
 		if second == "" && fp.AssignedSquawk != 0 {
@@ -85,7 +95,7 @@ func (sp *Scope) keyUpDrawTDM(ctx *scope.Context, transforms scope.Transformatio
 			off = keyUpTDMDefaultOffset
 		}
 		p := math.Add2f(pos, off)
-		text := keyUpTDMLines(trk)
+		text := keyUpTDMLines(ctx, trk)
 		ink := style.Font.InkBounds(text, style.LineSpacing)
 		box := math.Extent2D{P0: math.Add2f(p, ink.P0), P1: math.Add2f(p, ink.P1)}
 		keyUpTDMBoxes[callsign] = box

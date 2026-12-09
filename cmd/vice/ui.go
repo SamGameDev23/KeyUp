@@ -599,6 +599,9 @@ func uiHandlePTTKey(p platform.Platform, controlClient *client.ControlClient, co
 			lg.Infof("Push-to-talk: Garbling audio (pressed during playback)")
 		} else {
 			ui.pttPressTime = time.Now()
+			if controlClient != nil {
+				controlClient.SetKeyUpLandline(landDown) // KeyUp
+			}
 
 			// Get preroll samples before starting recording (if capture is active)
 			preroll := p.GetAudioPreroll()

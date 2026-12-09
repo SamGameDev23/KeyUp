@@ -174,7 +174,7 @@ func makeDerivedState(s *Sim) DerivedState {
 
 	// Build ReleaseDepartures from STARSComputer.HoldForRelease
 	for _, ac := range s.STARSComputer.HoldForRelease {
-		if ac.KeyUp.Dep.Phase != depNone {
+		if ac.KeyUp.Dep.Phase != depNone || (ac.FlightRules == av.FlightRulesIFR && isUncontrolledAirport(ac.DepartureAirport)) {
 			// KeyUp: a departure from an airport without a tower asks
 			// for its clearance and release by voice, not in the list.
 			continue
@@ -239,6 +239,7 @@ func makeDerivedState(s *Sim) DerivedState {
 			RequestedFlightFollowing:  ac.RequestedFlightFollowing,
 			RadarLost:                 ac.KeyUp.Landed || ac.keyUpOnGroundForClearance(),
 			KeyUpGround:               ac.keyUpOnGroundForClearance(),
+			KeyUpTowerRequest:         ac.KeyUp.Dep.TowerRequested && !ac.Released && !ac.IsAirborne(),
 			VirtuallyControlled: ac.FlightPlan != nil &&
 				s.isVirtualController(ac.FlightPlan.TrackingController),
 		}
@@ -573,7 +574,10 @@ type Track struct {
 	// KeyUpGround is set (KeyUp) for an aircraft on the ground at a
 	// satellite that is talking to the controller about its clearance or
 	// release; the scope shows it in top-down mode (Ctrl+T).
-	KeyUpGround         bool
+	KeyUpGround bool
+	// KeyUpTowerRequest is set while the tower of a satellite waits for an
+	// answer to its release request on the landline.
+	KeyUpTowerRequest   bool
 	VirtuallyControlled bool // tracked by a virtual controller rather than a human one
 }
 

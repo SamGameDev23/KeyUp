@@ -178,6 +178,11 @@ func (sc *STARSComputer) Update(s *Sim) {
 				}
 
 				if ac.TypeOfFlight == av.FlightTypeDeparture {
+					// KeyUp: from an airport without a tower the controller
+					// starts the track (Ctrl+Shift+click).
+					if ac.KeyUp.Dep.Phase >= depReleased {
+						return false
+					}
 					// Simulate delay in tagging up between the first time it's left the surface tracking filter.
 					if !ac.DepartureFPAcquisitionTime.IsZero() && s.State.SimTime.After(ac.DepartureFPAcquisitionTime) {
 						return true

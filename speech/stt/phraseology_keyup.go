@@ -76,8 +76,13 @@ func (p *phraseology) defineKeyUpRules() {
 	cmd := func(code string) func(captured) string { return func(captured) string { return code } }
 	p.command("[standby] clearance on request [standby] [number {digit}]", cmd("CORQ"))
 	p.command("cleared [to] [the] {airport} [airport]", func(c captured) string { return "CLRT" + fmt.Sprint(c.values[0]) })
+	// The destination not understood: the flight plan's is meant.
+	p.command("cleared [to] [the] {misheard_words} airport", cmd("CLRT"))
+	expect := func(c captured) string { return "EXP" + strconv.Itoa(c.int(0)) }
+	p.command("expect {altitude} [in] [{minutes}] [minutes] after departure", expect)
+	p.command("expect {altitude} {misheard_words} after departure", expect)
 	p.command("[then] as filed", cmd("ASF"))
-	p.command("via radar vectors [to] {fix} [then] [as filed]", func(c captured) string { return "RVF" + c.str(0) })
+	p.command("[via] radar vectors [to] {fix} [vor] [via] [vor] [then] [as filed]", func(c captured) string { return "RVF" + c.str(0) })
 	p.command("departure [is] [on] this frequency", cmd("DTF"))
 	p.command("departure frequency [is] [on] this frequency", cmd("DTF"))
 	p.command("departure frequency [is] {frequency}", cmd("DTF"))
@@ -85,16 +90,27 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("advise ready [to go] [and] [number one] [for departure]", cmd("ADVRDY"))
 	p.command("advise [when] ready for departure [and] [number one]", cmd("ADVRDY"))
 	p.command("released [for] [departure]", cmd("REL"))
-	p.command("[clearance] void if not off in {minutes} minutes", func(c captured) string { return "VOID" + strconv.Itoa(c.int(0)) })
+	void := func(c captured) string { return "VOID" + strconv.Itoa(c.int(0)) }
+	p.command("[clearance] void [if] [it] [is] not off [by|in] {minutes} minutes", void)
+	// "Void" misheard ("clearance for it is not off by five minutes").
+	p.command("[clearance] {misheard_words} [if] [it] [is] not off [by|in] {minutes} minutes", void)
 	p.command("[clearance] void if not off by {misheard_words}", cmd("VOID0"))
+	p.remark(kindInformational, "advise {misheard_words} intentions")
+	p.remark(kindInformational, "within {misheard_words} minutes [of intentions]")
 	p.remark(kindInformational, "if not off [in] [{minutes}] [minutes] advise {misheard_words} intentions [within {minutes} minutes]")
 	p.remark(kindInformational, "if not off [in] [{minutes}] [minutes] advise {misheard_words} within {minutes} minutes [of intentions]")
 	p.remark(kindInformational, "time [now] {misheard_words}")
 	p.command("upon entering controlled airspace [fly] heading {heading}", func(c captured) string { return "UECA" + strconv.Itoa(c.int(0)) })
+	p.command("upon entering controlled airspace turn left [heading] {heading}", func(c captured) string { return "UECA" + strconv.Itoa(c.int(0)) + "L" })
+	p.command("upon entering controlled airspace turn right [heading] {heading}", func(c captured) string { return "UECA" + strconv.Itoa(c.int(0)) + "R" })
 	p.command("upon entering controlled airspace [fly] runway heading", cmd("UECAR"))
 	p.remark(kindInformational, "call me when airborne")
 	p.remark(kindInformational, "[call|report] [me] airborne")
 	p.remark(kindInformational, "readback correct")
+
+	// "Direct Shelbyville VOR": the name with "VOR" after it (heard as
+	// "vfr" too).
+	p.command("direct|proceed [direct] [to] {fix_direct} vor|vfr", func(c captured) string { return "D" + c.str(0) }).in(categoryRoute)
 
 	// "Radar contact" is a command (RCT) rather than a remark: a departure
 	// from an airport without a tower frees its airport with it.

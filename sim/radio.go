@@ -514,6 +514,10 @@ func (s *Sim) deliverContact(pc PendingContact, pt PilotTransmission) {
 
 	switch pc.Type {
 	case PendingTransmissionDeparture:
+		// KeyUp: a departure's check-in gives its altitude (coach); the
+		// airborne call from an airport without a tower does most of the
+		// time.
+		ac.KeyUp.Dep.ReportedAltitude = ac.KeyUp.Dep.Phase < depReleased || keyUpAirborneWithAltitude(pc.ID)
 		if pc.HasQueuedEmergency && ac.EmergencyState != nil {
 			ac.EmergencyState.CurrentStage = 0
 			s.runEmergencyStage(ac)
@@ -877,7 +881,7 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 	switch pc.Type {
 	case PendingTransmissionDeparture:
 		if ac.KeyUp.Dep.Phase >= depReleased {
-			rt = s.keyUpAirborneTransmission(ac) // KeyUp: no tower
+			rt = s.keyUpAirborneTransmission(ac, pc.ID) // KeyUp: no tower
 			break
 		}
 		sid := ""

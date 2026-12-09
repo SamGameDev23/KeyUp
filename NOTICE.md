@@ -103,6 +103,20 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-09: Fixes after testing build A. The landline is separate from
+  the pilots' speech recognition (client/keyup_landline.go, client/stt.go,
+  client/client.go): "released" / "hold for release" go to the tower's
+  waiting request, the callsign optional with one request. Uncontrolled
+  departures: never in the SAT COORD list, no automatic track (sim/nas.go;
+  Ctrl+Shift+click), the departure call made once airborne, commands that
+  are no part of the clearance not flown on the ground, "expect ... after
+  departure", "void" misheard, a spelled fix after "radar vectors", a turn
+  direction with the release heading, CRAFT checked without "cleared to".
+  "Direct <fix> VOR". Coach altitude and heading checks for all
+  departures. Top-down data blocks show the waiting flight plan's
+  destination and type. The flight plan window is sized as CRC's (16 px)
+  and its fields are real text fields, centered, with selection and
+  Ctrl+C. "Smyrna" is said "Smeerna".
 - 2026-12-09: Releases asked for by the towers of satellites over the
   landline (sim/keyup_departure.go; sim/radio.go, sim/spawn_departures.go):
   the tower asks in its own voice, "released" / "hold for release" are

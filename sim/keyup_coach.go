@@ -96,7 +96,9 @@ func (s *Sim) keyUpCoachBefore(tcw TCW, callsign av.ADSBCallsign, transcript str
 func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, executed []string,
 	transcript string) bool {
 	ac, ok := s.Aircraft[callsign]
-	if !ok || !before.active {
+	if !ok || !before.active || ac.KeyUp.Dep.TowerRequested && !ac.IsAirborne() {
+		// KeyUp: a departure the tower asked about is the tower's, on the
+		// landline.
 		return false
 	}
 	said := strings.ToLower(transcript)

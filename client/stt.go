@@ -387,6 +387,12 @@ func (c *ControlClient) StopStreamingSTT(lg *log.Logger) {
 			return
 		}
 
+		// KeyUp: what was said on the landline is for a tower, not a pilot.
+		if c.KeyUpLandline() {
+			c.keyUpHandleLandline(finalText, timingStr, lg)
+			return
+		}
+
 		var callsign, command string
 		if decoded == "" {
 			lg.Infof("STT: no command decoded from %q", finalText)

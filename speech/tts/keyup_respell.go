@@ -15,6 +15,8 @@ var keyUpRespellings = []struct {
 }{
 	// Lafayette, Tennessee (3M7) is "luh-FAY-it", not "lah-fee-ET".
 	{regexp.MustCompile(`(?i)\blafayette\b`), "luh fay it"},
+	// Smyrna (MQY), as said in ZME: "Smeerna".
+	{regexp.MustCompile(`(?i)\bsmyrna\b`), "smeerna"},
 }
 
 // keyUpRespell returns text with the respellings applied.

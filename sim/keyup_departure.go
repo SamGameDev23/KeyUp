@@ -68,6 +68,9 @@ type KeyUpDeparture struct {
 	ClearedTo   av.ICAOAirportCode
 	Altitude    int // cleared altitude, feet
 	Heading     int // upon entering controlled airspace; -1: runway heading
+	HeadingTurn av.TurnDirection
+	Expect      int // "expect ... after departure", feet
+	Contacted   bool
 	VoidMinutes int
 	HasVoid     bool
 	// What was in the clearance, for the coach's CRAFT check.
@@ -149,10 +152,9 @@ func (s *Sim) keyUpReadyTransmission(ac *Aircraft) *speech.RadioTransmission {
 
 // keyUpAirborneTransmission is the departure's call once airborne: with
 // its altitude most of the time, as vice's departures give it.
-func (s *Sim) keyUpAirborneTransmission(ac *Aircraft) *speech.RadioTransmission {
+func (s *Sim) keyUpAirborneTransmission(ac *Aircraft, id uint64) *speech.RadioTransmission {
 	d := &ac.KeyUp.Dep
-	if s.Rand.Float32() < 0.65 {
-		d.ReportedAltitude = true
+	if keyUpAirborneWithAltitude(id) {
 		alt := int(ac.Altitude()+50) / 100 * 100
 		target := d.Altitude
 		if target <= alt {
@@ -258,18 +260,35 @@ func (s *Sim) keyUpDepartureCommand(tcw TCW, callsign av.ADSBCallsign, command s
 		return say("[understand the void time|copy the void time]"), true, nil
 
 	case strings.HasPrefix(command, "UECA"):
-		if h := strings.TrimPrefix(command, "UECA"); h == "R" {
+		h := strings.TrimPrefix(command, "UECA")
+		if h == "R" {
 			d.Heading = -1
 			return say("[runway heading upon entering controlled airspace|runway heading entering controlled airspace]"), true, nil
-		} else {
-			d.Heading = keyUpCommandNumber(h)
-			return say("[heading {hdg} upon entering controlled airspace|fly heading {hdg} entering controlled airspace]", d.Heading), true, nil
 		}
+		d.Heading, d.HeadingTurn = keyUpCommandNumber(h), av.TurnClosest
+		switch {
+		case strings.HasSuffix(h, "L"):
+			d.HeadingTurn = av.TurnLeft
+			return say("[left heading {hdg} upon entering controlled airspace|turn left {hdg} entering controlled airspace]", d.Heading), true, nil
+		case strings.HasSuffix(h, "R"):
+			d.HeadingTurn = av.TurnRight
+			return say("[right heading {hdg} upon entering controlled airspace|turn right {hdg} entering controlled airspace]", d.Heading), true, nil
+		}
+		return say("[heading {hdg} upon entering controlled airspace|fly heading {hdg} entering controlled airspace]", d.Heading), true, nil
+
+	case strings.HasPrefix(command, "EXP"):
+		d.Expect = keyUpCommandNumber(strings.TrimPrefix(command, "EXP")) * 100
+		return say("[expect {alt} after departure|expect {alt} in ten]", d.Expect), true, nil
 
 	case command == "ID":
 		return say("ident"), true, nil
+
+	case command == "AFF" || command == "ALTM" || command == "RCT" || command == "VR" || command == "SA":
+		return nil, false, nil
 	}
-	return nil, false, nil
+	// Anything else is not for an aircraft on the ground waiting for its
+	// clearance or release: it is not flown.
+	return say("[say again?|say again, we're still on the ground]"), true, nil
 }
 
 // keyUpCommandNumber returns the leading digits of a command's argument, or
@@ -290,6 +309,7 @@ func (s *Sim) keyUpDepartureUpdate(ac *Aircraft) {
 	d := &ac.KeyUp.Dep
 	now := s.State.SimTime
 	s.keyUpOneInOneOutHint(ac)
+	s.keyUpDepartureNavHint(ac)
 	switch d.Phase {
 	case depTaxiing:
 		if !d.ReadyAt.IsZero() && now.After(d.ReadyAt) {
@@ -306,7 +326,14 @@ func (s *Sim) keyUpDepartureUpdate(ac *Aircraft) {
 		fallthrough
 
 	case depAirborne, depRadarContact:
-		s.keyUpDepartureNavHint(ac)
+		if !d.Contacted && ac.Altitude() >= s.airportElevation(ac.DepartureAirport)+400 {
+			d.Contacted = true
+			if ac.DepartureContactAltitude != -1 {
+				if fp := s.STARSComputer.lookupFlightPlanByACID(ACID(ac.ADSBCallsign)); fp != nil {
+					s.contactDeparture(ac, fp)
+				}
+			}
+		}
 		// "Upon entering controlled airspace": a few hundred feet up, the
 		// shortest way to the heading, and the cleared altitude.
 		if d.HeadingDone || ac.Altitude() < s.airportElevation(ac.DepartureAirport)+600 {
@@ -314,7 +341,11 @@ func (s *Sim) keyUpDepartureUpdate(ac *Aircraft) {
 		}
 		d.HeadingDone = true
 		if d.Heading > 0 {
-			ac.AssignHeading(d.Heading, av.TurnClosest, now, 0)
+			turn := d.HeadingTurn
+			if turn != av.TurnLeft && turn != av.TurnRight {
+				turn = av.TurnClosest
+			}
+			ac.AssignHeading(d.Heading, turn, now, 0)
 		}
 		if d.Altitude > 0 {
 			ac.AssignAltitude(d.Altitude, false, now, 0)
@@ -362,7 +393,8 @@ func (s *Sim) keyUpClearanceQuestions(ac *Aircraft, executed []string, questions
 	has := func(prefix string) bool {
 		return slices.ContainsFunc(executed, func(c string) bool { return strings.HasPrefix(c, prefix) })
 	}
-	if has("CLRT") {
+	if has("CLRT") || (ac.keyUpOnGroundForClearance() && !ac.KeyUp.Dep.TowerRequested &&
+		(has("ASF") || has("RVF") || has("DTF") || has("HFR"))) {
 		if !d.HasRoute {
 			*questions = append(*questions, coachQuestionIntent{Text: "[confirm as filed?|and the route, as filed?]"})
 		}
@@ -432,8 +464,8 @@ func (s *Sim) keyUpTowerTransmission(ac *Aircraft, reply int) *speech.RadioTrans
 		return speech.MakeContactTransmission("[holding {callsign}|roger, holding {callsign}|{callsign} holding], "+
 			ac.KeyUp.Dep.TowerInitials, cs)
 	}
-	return speech.MakeContactTransmission("[Nashville|Nashville Approach], {airport} Tower, [request release|release request], {callsign}, runway {rwy}",
-		ac.DepartureAirport, cs, string(ac.DepartureRunway))
+	return speech.MakeContactTransmission("[Nashville|Nashville Approach], "+keyUpTowerName(ac.DepartureAirport)+
+		" Tower, [request release|release request], {callsign}, runway {rwy}", cs, string(ac.DepartureRunway))
 }
 
 const (
@@ -455,10 +487,11 @@ func (s *Sim) keyUpTowerCommand(tcw TCW, ac *Aircraft, command string) (handled 
 	}
 	switch command {
 	case "REL":
-		if !ac.Released {
-			if err := s.ReleaseDeparture(tcw, ac.ADSBCallsign); err != nil {
-				return true, err
-			}
+		if ac.Released {
+			return true, nil // already released and answered
+		}
+		if err := s.ReleaseDeparture(tcw, ac.ADSBCallsign); err != nil {
+			return true, err
 		}
 		d.TowerReply = keyUpTowerReleased
 	case "HFR":
@@ -484,7 +517,7 @@ func (t PendingTransmissionType) keyUpTower() bool {
 //     or a vector), checked a while after radar contact in the update.
 func (s *Sim) keyUpDepartureCoach(ac *Aircraft, tcp TCP, executed []string) {
 	d := &ac.KeyUp.Dep
-	if d.Phase < depAirborne {
+	if !ac.IsAirborne() || ac.TypeOfFlight != av.FlightTypeDeparture {
 		return
 	}
 	for _, cmd := range executed {
@@ -510,16 +543,17 @@ func (s *Sim) keyUpDepartureCoach(ac *Aircraft, tcp TCP, executed []string) {
 // heading a couple of minutes after radar contact.
 func (s *Sim) keyUpDepartureNavHint(ac *Aircraft) {
 	d := &ac.KeyUp.Dep
-	if d.OnItsWay || d.NavHinted || d.RadarContactAt.IsZero() || d.Phase < depAirborne ||
-		s.State.SimTime.Sub(d.RadarContactAt) < 2*time.Minute {
+	if d.OnItsWay || d.NavHinted || d.RadarContactAt.IsZero() || !ac.IsAirborne() ||
+		ac.TypeOfFlight != av.FlightTypeDeparture || s.State.SimTime.Sub(d.RadarContactAt) < 2*time.Minute {
 		return
 	}
-	d.NavHinted = true
-	what := "runway heading"
-	if d.Heading > 0 {
-		what = "the release heading " + strconv.Itoa(d.Heading)
+	hdg, onHeading := ac.Nav.AssignedHeading()
+	if !onHeading {
+		return // on its route
 	}
-	s.keyUpCoachHint(d.TCP, string(ac.ADSBCallsign)+" is still on "+what+": a direct, own navigation, or a vector?")
+	d.NavHinted = true
+	s.keyUpCoachHint(TCP(ac.ControllerFrequency), string(ac.ADSBCallsign)+" is still on heading "+
+		strconv.Itoa(int(hdg+0.5))+" since radar contact: a direct, own navigation, or a vector?")
 }
 
 // keyUpOneInOneOutHint: an arrival to an airport without a tower cleared
@@ -541,4 +575,24 @@ func (s *Sim) keyUpOneInOneOutHint(ac *Aircraft) {
 			return
 		}
 	}
+}
+
+// keyUpTowerName is how a satellite's tower is called.
+func keyUpTowerName(ap av.ICAOAirportCode) string {
+	switch faaID(ap) {
+	case "MQY":
+		return "Smyrna"
+	case "JWN":
+		return "John Tune"
+	}
+	if a, ok := db.DB.Airports[ap]; ok && a.Name != "" {
+		return a.Name
+	}
+	return faaID(ap)
+}
+
+// keyUpAirborneWithAltitude reports whether the airborne call with the
+// contact's ID gives the altitude: the same each time it is rendered.
+func keyUpAirborneWithAltitude(id uint64) bool {
+	return rand.New(id).Float32() < 0.65
 }

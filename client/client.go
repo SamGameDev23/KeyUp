@@ -50,6 +50,7 @@ type ControlClient struct {
 
 	// Last callsign that replied "AGAIN" - allows controller to repeat command without callsign
 	lastAgainCallsign av.ADSBCallsign
+	keyUpLandline     bool // KeyUp: the transmission is on the landline (keyup_landline.go)
 
 	lg *log.Logger
 	mu sync.Mutex

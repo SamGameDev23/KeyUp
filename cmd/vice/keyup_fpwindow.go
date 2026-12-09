@@ -55,9 +55,9 @@ type keyUpFlightPlanWindow struct {
 	// picks it up once the sim state has it.
 	newCode bool
 
-	// editing is the field being typed in: it is not centered while it is,
-	// so that what is typed stays in view.
-	editing string
+	// editing is the field being typed in (its box is blue); focus is a
+	// field whose box was clicked, to get the keyboard.
+	editing, focus string
 }
 
 var (
@@ -78,7 +78,7 @@ var (
 	keyUpFPBorder = imgui.Vec4{X: 0.20, Y: 0.20, Z: 0.20, W: 1}
 	keyUpFPLabel  = imgui.Vec4{X: 0.85, Y: 0.85, Z: 0.85, W: 1}
 	keyUpFPValue  = imgui.Vec4{X: 0.45, Y: 0.66, Z: 0.95, W: 1}
-	keyUpFPActive = imgui.Vec4{X: 0.47, Y: 0.62, Z: 0.85, W: 1} // border of the field typed in
+	keyUpFPActive = imgui.Vec4{X: 0.55, Y: 0.70, Z: 0.92, W: 1} // border of the field typed in
 	keyUpFPCaret  = imgui.Vec4{X: 1, Y: 1, Z: 1, W: 1}
 	keyUpFPNone   = imgui.Vec4{}
 	keyUpFPButton = imgui.Vec4{X: 0.24, Y: 0.42, Z: 0.70, W: 1}
@@ -448,9 +448,9 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 		}
 	}
 	if keyUpFPFont == nil {
-		// Segoe UI at about 15 px on Windows, as CRC.
-		if keyUpFPFont = gui.GetFont(gui.KeyUpUIFont, 11); keyUpFPFont == nil {
-			keyUpFPFont = gui.GetFont(gui.Fonts.RobotoRegular, 11)
+		// Segoe UI at 16 px on Windows, as CRC.
+		if keyUpFPFont = gui.GetFont(gui.KeyUpUIFont, 12); keyUpFPFont == nil {
+			keyUpFPFont = gui.GetFont(gui.Fonts.RobotoRegular, 12)
 		}
 	}
 
@@ -479,27 +479,30 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 		{imgui.ColButtonHovered, imgui.Vec4{X: 0.07, Y: 0.11, Z: 0.17, W: 1}},
 		{imgui.ColButtonActive, imgui.Vec4{X: 0.11, Y: 0.17, Z: 0.27, W: 1}},
 		{imgui.ColScrollbarBg, keyUpFPBlack},
-		{imgui.ColResizeGrip, imgui.Vec4{}},
+		{imgui.ColResizeGrip, imgui.Vec4{X: 0.25, Y: 0.25, Z: 0.25, W: 1}},
+		{imgui.ColResizeGripHovered, imgui.Vec4{X: 0.45, Y: 0.45, Z: 0.45, W: 1}},
+		{imgui.ColResizeGripActive, keyUpFPActive},
 	}
 	for _, col := range colors {
 		imgui.PushStyleColorVec4(col.c, col.v)
 	}
 
-	// Column widths, in digits, measured from CRC's window: AID CID BCN TYP
-	// EQ DEP DEST SPD ALT. The row stays as it is when the window is made
-	// wider; the Amend button and the RTE and RMK boxes take the rest.
-	d := imgui.CalcTextSize("0").X
-	cw := func(n float32) float32 { return float32(int(n * d)) }
-	gap := float32(int(1.2 * d))
-	cols := []float32{cw(8), cw(3.5), cw(5), cw(6.2), cw(2.3), cw(6.2), cw(6.2), cw(6.2), cw(8.2)}
+	// Column widths, in font sizes, measured from CRC's window (16 px
+	// text): AID CID BCN TYP EQ DEP DEST SPD ALT. The row stays as it is
+	// when the window is made wider; the Amend button and the RTE and RMK
+	// boxes take the rest.
+	em := imgui.FontSize()
+	cw := func(n float32) float32 { return float32(int(n * em)) }
+	gap := float32(int(0.5 * em))
+	cols := []float32{cw(3.9), cw(1.9), cw(2.4), cw(3.25), cw(1.25), cw(3.5), cw(3.2), cw(3.2), cw(4.1)}
 	names := []string{"AID", "CID", "BCN", "TYP", "EQ", "DEP", "DEST", "SPD", "ALT"}
 	labelW := float32(int(imgui.CalcTextSize("RMK").X + 8))
-	minButtonW := cw(8.2)
+	minButtonW := cw(4.75)
 	rowW := 6 + labelW + minButtonW + 6 + 8
 	for _, width := range cols {
 		rowW += width + gap
 	}
-	rowW += float32(int(1.8 * d)) // after BCN
+	rowW += cw(1.2) // after BCN, for the reshuffle button
 	// As small as CRC's window gets: RTE and RMK two lines each.
 	minH := imgui.FrameHeightWithSpacing() + imgui.TextLineHeight() + imgui.FrameHeight() + 6 +
 		2*(2*imgui.TextLineHeight()+2*3) + 4 + 2*6
@@ -508,8 +511,8 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 	if pos := config.KeyUpFlightPlanWindowPos; pos != [2]float32{} {
 		imgui.SetNextWindowPosV(imgui.Vec2{X: pos[0], Y: pos[1]}, imgui.CondAppearing, imgui.Vec2{})
 	}
-	// No smaller than CRC's window gets (measured from it: 620 x 155).
-	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: max(rowW, 620), Y: max(minH, 155)}, imgui.Vec2{X: 4000, Y: 2000})
+	// No smaller than CRC's window gets: the row and a small Amend.
+	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: rowW, Y: minH}, imgui.Vec2{X: 4000, Y: 2000})
 	if size := config.KeyUpFlightPlanWindowSize; size != [2]float32{} {
 		imgui.SetNextWindowSizeV(imgui.Vec2{X: size[0], Y: size[1]}, imgui.CondAppearing)
 	} else {
@@ -536,34 +539,55 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 	}
 	submit := false
 	input := func(x, width float32, id string, value *string, flags imgui.InputTextFlags, limit func(string) string) {
-		// imgui's text field can't center its text, so it is drawn with
-		// its text and caret hidden, and the text and the caret are drawn
-		// centered over it, as CRC's: also while typing.
-		active := w.editing == id
+		// The box is drawn here; in it a text field just as wide as its
+		// text, so that the text is centered as in CRC while imgui does
+		// the caret, the selection and Ctrl+C. A click anywhere in the box
+		// goes to the field.
+		frameH := imgui.FrameHeight()
 		imgui.SetCursorPos(imgui.Vec2{X: x, Y: fieldY})
-		imgui.SetNextItemWidth(width)
+		boxMin := imgui.CursorScreenPos()
+		boxMax := imgui.Vec2{X: boxMin.X + width, Y: boxMin.Y + frameH}
 		border := keyUpFPBorder
-		if active {
+		if w.editing == id {
 			border = keyUpFPActive
 		}
-		imgui.PushStyleColorVec4(imgui.ColBorder, border)
-		imgui.PushStyleColorVec4(imgui.ColText, keyUpFPNone)
-		imgui.PushStyleColorVec4(imgui.ColInputTextCursor, keyUpFPNone)
-		imgui.PushStyleColorVec4(imgui.ColTextSelectedBg, keyUpFPNone)
-		caret := int32(-1)
-		callback := func(data imgui.InputTextCallbackData) int {
-			// What may be typed is limited while it is typed, as in CRC.
-			if data.EventFlag() == imgui.InputTextFlagsCallbackEdit {
-				if text := data.Buf(); limit(strings.ToUpper(text)) != text {
-					data.DeleteChars(0, data.BufTextLen())
-					data.InsertChars(0, limit(strings.ToUpper(text)))
-				}
+		dl := imgui.WindowDrawList()
+		dl.AddRectFilled(boxMin, boxMax, imgui.ColorU32Vec4(keyUpFPBlack))
+		dl.AddRect(boxMin, boxMax, imgui.ColorU32Vec4(border))
+		imgui.SetNextItemAllowOverlap()
+		imgui.InvisibleButton("##box"+id, imgui.Vec2{X: width, Y: frameH})
+		if imgui.IsItemClicked() {
+			w.focus = id
+		}
+
+		const pad = 3
+		tw := imgui.CalcTextSize(*value).X
+		room := 2 * imgui.CalcTextSize("W").X
+		left := float32(int(x + (width-tw)/2 - pad))
+		left = max(left, x+1)
+		fw := min(tw+room+2*pad, x+width-1-left)
+		imgui.SetCursorPos(imgui.Vec2{X: left, Y: fieldY})
+		imgui.SetNextItemWidth(fw)
+		imgui.PushStyleVarVec2(imgui.StyleVarFramePadding, imgui.Vec2{X: pad, Y: framePadY})
+		imgui.PushStyleVarFloat(imgui.StyleVarFrameBorderSize, 0)
+		imgui.PushStyleColorVec4(imgui.ColFrameBg, keyUpFPNone)
+		imgui.PushStyleColorVec4(imgui.ColFrameBgHovered, keyUpFPNone)
+		imgui.PushStyleColorVec4(imgui.ColFrameBgActive, keyUpFPNone)
+		imgui.PushStyleColorVec4(imgui.ColText, keyUpFPValue)
+		if w.focus == id {
+			imgui.SetKeyboardFocusHere()
+			w.focus = ""
+		}
+		// What may be typed is limited while it is typed, as in CRC.
+		enforce := func(data imgui.InputTextCallbackData) int {
+			if text := data.Buf(); limit(strings.ToUpper(text)) != text {
+				data.DeleteChars(0, data.BufTextLen())
+				data.InsertChars(0, limit(strings.ToUpper(text)))
 			}
-			caret = data.CursorPos()
 			return 0
 		}
 		if imgui.InputTextWithHint("##"+id, "", value, flags|imgui.InputTextFlagsEnterReturnsTrue|
-			imgui.InputTextFlagsCallbackEdit|imgui.InputTextFlagsCallbackAlways, callback) {
+			imgui.InputTextFlagsCallbackEdit, enforce) {
 			submit = true // Enter amends
 		}
 		if imgui.IsItemActive() {
@@ -572,19 +596,7 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 			w.editing = ""
 		}
 		imgui.PopStyleColorV(4)
-
-		lo, hi := imgui.ItemRectMin(), imgui.ItemRectMax()
-		text := *value
-		tw := imgui.CalcTextSize(text).X
-		tx := float32(int(lo.X + (hi.X-lo.X-tw)/2))
-		ty := float32(int(lo.Y + (hi.Y-lo.Y-imgui.TextLineHeight())/2))
-		dl := imgui.WindowDrawList()
-		dl.AddTextVec2(imgui.Vec2{X: tx, Y: ty}, imgui.ColorU32Vec4(keyUpFPValue), text)
-		if imgui.IsItemActive() && caret >= 0 && int(imgui.Time()*2)%2 == 0 {
-			cx := tx + imgui.CalcTextSize(text[:min(int(caret), len(text))]).X
-			dl.AddLine(imgui.Vec2{X: cx, Y: ty}, imgui.Vec2{X: cx, Y: ty + imgui.TextLineHeight()},
-				imgui.ColorU32Vec4(keyUpFPCaret))
-		}
+		imgui.PopStyleVarV(2)
 	}
 	maxLen := func(n int) func(string) string {
 		return func(s string) string {
@@ -623,7 +635,7 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 		}
 		x += width + gap
 		if name == "BCN" {
-			x += float32(int(1.8 * d)) // room for the reshuffle button, as in CRC
+			x += cw(1.2) // room for the reshuffle button, as in CRC
 		}
 	}
 
