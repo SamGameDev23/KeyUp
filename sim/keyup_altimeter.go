@@ -57,14 +57,14 @@ func (s *Sim) keyUpCheckAltimeter(ac *Aircraft, before keyUpCoachState, executed
 
 	if setting, ok := keyUpSaidAltimeter(said); ok {
 		c.AltimeterDone = true
-		if c.AskedAltimeter && len(executed) == 0 {
+		if c.AskedAltimeter && setting != 0 {
 			c.altimeterReadback = setting
 		}
 		c.AskedAltimeter = false
 		accepted := s.keyUpAcceptedAltimeters(dest)
 		if len(accepted) > 0 && setting != 0 && !slices.ContainsFunc(accepted, func(a keyUpAltimeter) bool { return a.setting == setting }) {
 			s.keyUpCoachHint(before.tcp, fmt.Sprintf("%s: the altimeter for %s is %s, not %s (7110.65 4-7-10)",
-				ac.ADSBCallsign, name, keyUpListAltimeters(accepted), keyUpFormatAltimeter(setting)))
+				ac.ADSBCallsign, name, keyUpListAltimeters(name, accepted), keyUpFormatAltimeter(setting)))
 		}
 		return
 	}
@@ -80,7 +80,7 @@ func (s *Sim) keyUpCheckAltimeter(ac *Aircraft, before keyUpCoachState, executed
 	accepted := s.keyUpAcceptedAltimeters(dest)
 	hint := fmt.Sprintf("%s: no ATIS reported; give the altimeter for %s", ac.ADSBCallsign, name)
 	if len(accepted) > 0 {
-		hint += " (" + keyUpListAltimeters(accepted) + ")"
+		hint += " (" + keyUpListAltimeters(name, accepted) + ")"
 	}
 	s.keyUpCoachHint(before.tcp, hint+" (7110.65 4-7-10)")
 	*questions = append(*questions, coachQuestionIntent{
@@ -106,7 +106,10 @@ func (s *Sim) keyUpAcceptedAltimeters(icao av.ICAOAirportCode) []keyUpAltimeter 
 	if isUncontrolledAirport(icao) {
 		for ap, metar := range util.SortedMap(s.State.METAR) {
 			if faaID(ap) == s.State.Facility && ap != icao {
-				accepted = append(accepted, keyUpAltimeter{airport: faaID(ap), setting: keyUpSetting(metar.Altimeter_inHg())})
+				a := keyUpAltimeter{airport: faaID(ap), setting: keyUpSetting(metar.Altimeter_inHg())}
+				if !slices.Contains(accepted, a) { // the nearest may be it already
+					accepted = append(accepted, a)
+				}
 			}
 		}
 	}
@@ -143,10 +146,11 @@ func keyUpFormatAltimeter(setting int) string {
 	return fmt.Sprintf("%d.%02d", setting/100, setting%100)
 }
 
-// keyUpListAltimeters writes the settings for a hint: "30.12" or "30.12
-// (M54) or 30.14 (BNA)".
-func keyUpListAltimeters(alts []keyUpAltimeter) string {
-	if len(alts) == 1 {
+// keyUpListAltimeters writes the settings for a hint: "30.12" for the
+// destination's own, else with where they are from: "30.12 (M54) or 30.14
+// (BNA)".
+func keyUpListAltimeters(dest string, alts []keyUpAltimeter) string {
+	if len(alts) == 1 && alts[0].airport == dest {
 		return keyUpFormatAltimeter(alts[0].setting)
 	}
 	var parts []string
@@ -190,16 +194,23 @@ func keyUpSaidAltimeter(said string) (setting int, ok bool) {
 	return v, true
 }
 
-// keyUpAnswerIntent is what the pilot says to a transmission that has
-// nothing else to read back but that the coach answers: the altimeter
-// setting the pilot asked for, or "roger".
-func (s *Sim) keyUpAnswerIntent(callsign av.ADSBCallsign) speech.CommandIntent {
+// keyUpAnswerIntents adds what the pilot says to what the coach answered:
+// the altimeter setting the pilot asked for, read back (in place of a
+// "roger"), or "roger" if there is nothing else to read back.
+func (s *Sim) keyUpAnswerIntents(callsign av.ADSBCallsign, intents []speech.CommandIntent) []speech.CommandIntent {
 	if ac, ok := s.Aircraft[callsign]; ok && ac.KeyUp.Coach.altimeterReadback != 0 {
 		setting := ac.KeyUp.Coach.altimeterReadback
 		ac.KeyUp.Coach.altimeterReadback = 0
-		return altimeterReadbackIntent{Setting: setting}
+		intents = slices.DeleteFunc(intents, func(i speech.CommandIntent) bool {
+			_, roger := i.(speech.RogerIntent)
+			return roger
+		})
+		return append(intents, altimeterReadbackIntent{Setting: setting})
 	}
-	return speech.RogerIntent{}
+	if len(intents) == 0 {
+		intents = append(intents, speech.RogerIntent{})
+	}
+	return intents
 }
 
 // altimeterReadbackIntent is the pilot reading back an altimeter setting.

@@ -12,7 +12,13 @@ func (s FlightPlanSpecifier) keyUpApply(fp *FlightPlan) {
 		fp.DepartureAirport = s.DepartureAirport.Get()
 	}
 	if s.ArrivalAirport.IsSet {
-		fp.ArrivalAirport = s.ArrivalAirport.Get()
+		old, ap := fp.ArrivalAirport, s.ArrivalAirport.Get()
+		// The datablock shows an arrival's destination from its exit fix;
+		// when that is the destination, it changes with it.
+		if old != ap && (fp.ExitFix == string(old) || fp.ExitFix == faaID(old)) {
+			fp.ExitFix = faaID(ap)
+		}
+		fp.ArrivalAirport = ap
 	}
 	if s.CruiseSpeed.IsSet {
 		fp.CruiseSpeed = s.CruiseSpeed.Get()

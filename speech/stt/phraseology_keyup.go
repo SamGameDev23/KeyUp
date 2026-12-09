@@ -65,6 +65,16 @@ func (p *phraseology) defineKeyUpRules() {
 	// It does nothing if the pilot didn't ask.
 	p.command("affirm|affirmative|affirmed", affirm)
 	p.command("that's correct", affirm)
+
+	// The altimeter setting the pilot asked for: "the altimeter is three
+	// zero one two", "altimeter for Music City three zero one two". The
+	// coach reads it from the transcript.
+	p.remark(kindInformational, "[the] [{facility_word}] altimeter [for] [{airport}] [is] {altimeter}")
+	p.remark(kindInformational, "[the] altimeter [setting] [is] {altimeter_setting}")
+
+	// "Nashville Approach" heard as another word: "departing approach",
+	// "national approach".
+	p.remark(kindPositionID, "departing|national|natural|nationals approach|departure")
 	p.command("that is correct", affirm)
 
 	// The purpose of a vector, given when the pilot asks for it.

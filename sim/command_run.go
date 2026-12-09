@@ -198,9 +198,9 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 	}
 
 	// KeyUp: the pilot asks about what the controller left out.
-	if !refused && cmdErr == nil && s.keyUpCoach(callsign, coach, executed, transcript) && len(intents) == 0 {
-		// Something to ask though nothing to read back.
-		intents = append(intents, s.keyUpAnswerIntent(callsign))
+	if !refused && cmdErr == nil && s.keyUpCoach(callsign, coach, executed, transcript) {
+		// Something to ask or to read back for the coach.
+		intents = s.keyUpAnswerIntents(callsign, intents)
 	}
 
 	// Render all intents together as a single transmission, including the ones collected

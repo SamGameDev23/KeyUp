@@ -78,7 +78,10 @@ the GNU Public License, Version 3."
   only has "/. STAR" are shown a made-up route (VORs between the airports,
   the entry fix, the STAR) and a cruise altitude for their type and
   distance by the hemispheric rule instead of the altitude they come in at;
-  plans without an equipment suffix show one by aircraft type. One window,
+  plans without an equipment suffix show one by aircraft type. Fields take
+  only what CRC takes (ALT: three digits, or VFR/ and three digits), and a
+  new destination also changes the arrival's destination in its datablock.
+  One window,
   resizable, whose position and size are kept. Ctrl+click no longer
   highlights a track (the middle button still does), and the aircraft
   information box shown while paused is removed. FlightPlan has a Remarks
@@ -91,8 +94,10 @@ the GNU Public License, Version 3."
   tower. When one that didn't is not given the altimeter setting on the
   first transmission, the pilot asks for it and the coach gives a hint; a
   setting other than the destination's (or, for airports without a tower,
-  the facility airport's) gets a hint. "Affirm(ative)" alone answers the
-  pilot's question whether this is the facility.
+  the facility airport's) gets a hint. A setting the pilot asked for is read
+  back. "Affirm(ative)" alone answers the pilot's question whether this is
+  the facility; "the altimeter is ..." and "Nashville" heard as
+  "departing" or "national" are understood.
 - 2026-12-08: The Daher Kodiak 100 has its ICAO designator KODI instead of
   K100 (resources/openscope-aircraft.json, openscope-airlines.json,
   sayactype.json). The voice says Lafayette (3M7) as it is said in

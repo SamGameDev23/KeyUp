@@ -339,6 +339,10 @@ func InitFonts(dpiScale float32, lg *log.Logger) {
 		"Flight-Strip-Printer.ttf.zst":    Fonts.FlightStripPrinter} {
 		addFamily(util.LoadFontBytes(fn), name)
 	}
+	// KeyUp: Segoe UI for the CRC-like windows, if Windows has it.
+	keyUpAddUIFont(imio, func(config *imgui.FontConfig) {
+		addTTF(faTTF, iconSizeScale*referenceFontSize, config, faGlyphRange)
+	})
 	// A font of FontAwesome icons alone, for the weather icons.
 	addFamily(nil, Fonts.LargeFontAwesomeOnly)
 
