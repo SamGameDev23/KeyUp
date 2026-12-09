@@ -138,6 +138,9 @@ func NewKeyboardState(input string, heldFKeys map[imgui.Key]any) *KeyboardState 
 	if imgui.IsKeyPressedBool(imgui.KeyInsert) {
 		keyboard.Pressed[imgui.KeyInsert] = nil
 	}
+	if imgui.IsKeyPressedBool(imgui.KeyT) { // KeyUp: Ctrl+T, top-down mode
+		keyboard.Pressed[imgui.KeyT] = nil
+	}
 	// For PTT
 	if imgui.IsKeyPressedBool(imgui.KeySemicolon) {
 		keyboard.Pressed[imgui.KeySemicolon] = nil

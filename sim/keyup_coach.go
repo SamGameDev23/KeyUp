@@ -129,6 +129,9 @@ func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, execu
 	// The altimeter setting for an arrival without the ATIS (4-7-10).
 	s.keyUpCheckAltimeter(ac, before, executed, said, &questions)
 
+	// CRAFT in a clearance, the void time in a release.
+	s.keyUpClearanceQuestions(ac, executed, &questions)
+
 	// The purpose of the first vector off the route (5-6-2).
 	if !before.onHeading && !c.Vectored && slices.ContainsFunc(executed, keyUpVectorRe.MatchString) {
 		c.Vectored = true

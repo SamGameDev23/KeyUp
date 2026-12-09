@@ -65,6 +65,10 @@ const (
 // KeyUpArrival is the state of an IFR arrival to an airport without an
 // operating control tower.
 type KeyUpArrival struct {
+	// Dep is the departure from an airport without a tower
+	// (keyup_departure.go).
+	Dep KeyUpDeparture
+
 	// AdvisoryApproved is set once the controller approved the change to
 	// the advisory frequency.
 	AdvisoryApproved bool
@@ -148,7 +152,18 @@ func keyUpIFRArrivalToUncontrolled(ac *Aircraft) bool {
 // keyUpCommand runs the KeyUp commands and KeyUp's handling of the vice
 // commands that it changes. handled is false for any other command.
 func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (intent speech.CommandIntent, handled bool, err error) {
+	if intent, handled, err := s.keyUpDepartureCommand(tcw, callsign, command); handled {
+		return intent, true, err
+	}
 	switch {
+	case command == "RCT":
+		// "Radar contact": a departure from an airport without a tower
+		// frees its airport.
+		if ac, ok := s.Aircraft[callsign]; ok {
+			s.keyUpDepartureRadarContact(ac)
+		}
+		return nil, true, nil
+
 	case command == "ADV":
 		intent, err = s.ChangeToAdvisory(tcw, callsign)
 		return intent, true, err
@@ -179,6 +194,11 @@ func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (i
 	case command == "AFF":
 		intent, err = s.ConfirmFacility(tcw, callsign)
 		return intent, true, err
+
+	case command == "ALTM":
+		// An altimeter setting: the coach checks it (keyup_altimeter.go)
+		// and the pilot reads it back if it was asked for.
+		return nil, true, nil
 
 	case command == "VR":
 		intent, err = s.VectorReason(tcw, callsign)
@@ -408,6 +428,7 @@ func (s *Sim) keyUpUpdate() {
 			continue
 		}
 		k := &ac.KeyUp
+		s.keyUpDepartureUpdate(ac)
 		if !k.WeatherReportAt.IsZero() && now.After(k.WeatherReportAt) {
 			k.WeatherReportAt = Time{}
 			tcp := TCP(ac.ControllerFrequency)

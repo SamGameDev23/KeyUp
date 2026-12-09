@@ -516,6 +516,11 @@ func (s *Sim) processHeldDepartures(depState *RunwayLaunchState, now Time) {
 // asked for its release. Airports with a STARS coordination list show the
 // request there; for the others, this message is the controller's only cue.
 func (s *Sim) announceReleaseRequest(ac *Aircraft) {
+	// KeyUp: at an airport without a tower the pilot asks for the IFR
+	// clearance instead (keyup_departure.go).
+	if !ac.Released && s.keyUpRequestClearance(ac, s.STARSComputer.lookupFlightPlanByACID(ACID(ac.ADSBCallsign))) {
+		return
+	}
 	if ac.Released || s.State.FacilityAdaptation.HasCoordinationList(ac.DepartureAirport) {
 		return
 	}

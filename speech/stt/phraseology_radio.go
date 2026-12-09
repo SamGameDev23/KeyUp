@@ -11,7 +11,7 @@ import (
 )
 
 func (p *phraseology) defineRadioRules() {
-	p.remark(kindInformational, "radar contact")
+	// KeyUp: "radar contact" is a command (RCT, phraseology_keyup.go).
 	// After the controller's own position, "contact" is the end of "radar
 	// contact", whatever was made of "radar".
 	p.remark(kindInformational, "{misheard_radar} contact").production.build = func(c captured) any {
@@ -22,7 +22,8 @@ func (p *phraseology) defineRadioRules() {
 	}
 	// The altimeter setting of an airport: "Kennedy altimeter three zero
 	// one four".
-	p.remark(kindInformational, "[{facility_word}] altimeter {altimeter}")
+	// KeyUp: a command (ALTM, see phraseology_keyup.go), so that it is
+	// heard also when nothing else is said.
 	// "Contact one five miles south of Kennedy": a position report, so
 	// "radar" was lost.
 	p.remark(kindInformational, "contact {miles} miles [{compass}]")

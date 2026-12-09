@@ -414,6 +414,12 @@ func (sp *Scope) processKeyboardInput(ctx *scope.Context) {
 		case imgui.KeyF16:
 			sp.setCommandMode(ctx, CommandModeMacro)
 
+		case imgui.KeyT:
+			// KeyUp: Ctrl+T toggles top-down mode (keyup_tdm.go).
+			if ctx.Keyboard.KeyControl() {
+				keyUpTopDown = !keyUpTopDown
+			}
+
 		case imgui.KeyDelete:
 			// KeyUp: Delete, then a click on an aircraft, deletes it (the
 			// target gen command X).
@@ -628,10 +634,15 @@ func (sp *Scope) consumeMouseEvents(ctx *scope.Context, ghosts []*av.GhostTrack,
 	if ctx.Mouse.Released[platform.MouseButtonPrimary] {
 
 		if ctx.Keyboard != nil && ctx.Keyboard.KeyControl() {
-			// KeyUp: Ctrl+click opens the flight plan window, as in CRC.
-			// (The middle button still highlights a track.)
+			// KeyUp: Ctrl+click opens the flight plan window, as in CRC;
+			// Ctrl+Shift+click starts a track (keyup_tdm.go). (The middle
+			// button still highlights a track.)
 			if trk, _ := sp.tryGetClosestTrack(ctx, ctx.Mouse.Pos, transforms); trk != nil {
-				scope.KeyUpRequestFlightPlanWindow(trk.ADSBCallsign)
+				if ctx.Keyboard.KeyShift() {
+					sp.keyUpStartTrack(ctx, trk)
+				} else {
+					scope.KeyUpRequestFlightPlanWindow(trk.ADSBCallsign)
+				}
 				return
 			}
 		}

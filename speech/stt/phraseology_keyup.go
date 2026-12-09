@@ -4,6 +4,11 @@
 
 package stt
 
+import (
+	"fmt"
+	"strconv"
+)
+
 // defineKeyUpRules adds KeyUp's phraseology for IFR arrivals to airports
 // without a tower: the change to the advisory frequency (7110.65 4-8-8),
 // how to cancel IFR and its acknowledgment (4-2-10), and the traffic
@@ -66,11 +71,43 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("affirm|affirmative|affirmed", affirm)
 	p.command("that's correct", affirm)
 
-	// The altimeter setting the pilot asked for: "the altimeter is three
-	// zero one two", "altimeter for Music City three zero one two". The
-	// coach reads it from the transcript.
-	p.remark(kindInformational, "[the] [{facility_word}] altimeter [for] [{airport}] [is] {altimeter}")
-	p.remark(kindInformational, "[the] altimeter [setting] [is] {altimeter_setting}")
+	// IFR departures from airports without a tower (sim/keyup_departure.go):
+	// the clearance on the ground, and the release.
+	cmd := func(code string) func(captured) string { return func(captured) string { return code } }
+	p.command("[standby] clearance on request [standby] [number {digit}]", cmd("CORQ"))
+	p.command("cleared [to] [the] {airport} [airport]", func(c captured) string { return "CLRT" + fmt.Sprint(c.values[0]) })
+	p.command("[then] as filed", cmd("ASF"))
+	p.command("via radar vectors [to] {fix} [then] [as filed]", func(c captured) string { return "RVF" + c.str(0) })
+	p.command("departure [is] [on] this frequency", cmd("DTF"))
+	p.command("departure frequency [is] [on] this frequency", cmd("DTF"))
+	p.command("departure frequency [is] {frequency}", cmd("DTF"))
+	p.command("hold for release", cmd("HFR"))
+	p.command("advise ready [to go] [and] [number one] [for departure]", cmd("ADVRDY"))
+	p.command("advise [when] ready for departure [and] [number one]", cmd("ADVRDY"))
+	p.command("released [for] [departure]", cmd("REL"))
+	p.command("[clearance] void if not off in {minutes} minutes", func(c captured) string { return "VOID" + strconv.Itoa(c.int(0)) })
+	p.command("[clearance] void if not off by {misheard_words}", cmd("VOID0"))
+	p.remark(kindInformational, "if not off [in] [{minutes}] [minutes] advise {misheard_words} intentions [within {minutes} minutes]")
+	p.remark(kindInformational, "if not off [in] [{minutes}] [minutes] advise {misheard_words} within {minutes} minutes [of intentions]")
+	p.remark(kindInformational, "time [now] {misheard_words}")
+	p.command("upon entering controlled airspace [fly] heading {heading}", func(c captured) string { return "UECA" + strconv.Itoa(c.int(0)) })
+	p.command("upon entering controlled airspace [fly] runway heading", cmd("UECAR"))
+	p.remark(kindInformational, "call me when airborne")
+	p.remark(kindInformational, "[call|report] [me] airborne")
+	p.remark(kindInformational, "readback correct")
+
+	// "Radar contact" is a command (RCT) rather than a remark: a departure
+	// from an airport without a tower frees its airport with it.
+	p.command("radar contact", cmd("RCT"))
+
+	// An altimeter setting: "Kennedy altimeter three zero one two", "the
+	// altimeter is three zero one two", "altimeter for Music City three
+	// zero one two". ALTM does nothing for the pilot but answer a question
+	// for it; the coach reads the setting from the transcript. A command
+	// rather than a remark, so that it is heard when said alone.
+	altimeter := func(captured) string { return "ALTM" }
+	p.command("[the] [{facility_word}] altimeter [for] [{airport}] [is] {altimeter}", altimeter)
+	p.command("[the] altimeter [setting] [is] {altimeter_setting}", altimeter)
 
 	// "Nashville Approach" heard as another word: "departing approach",
 	// "national approach".

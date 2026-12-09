@@ -136,6 +136,8 @@ const (
 	PendingTransmissionEstablished                                                     // "Established" on the approach, as the controller asked
 	PendingTransmissionCancelIFR                                                       // KeyUp: cancelling IFR, in the air or after landing
 	PendingTransmissionWeatherReport                                                   // KeyUp: "we have the weather", with the approach request
+	PendingTransmissionClearanceRequest                                                // KeyUp: IFR clearance request on the ground, no tower
+	PendingTransmissionReadyForDeparture                                               // KeyUp: "ready for departure", no tower
 )
 
 // FutureFrequencyChange represents a pilot switching to a new frequency.
@@ -222,6 +224,10 @@ func (s *Sim) contactApplies(pc PendingContact) bool {
 	}
 
 	switch pc.Type {
+	case PendingTransmissionClearanceRequest:
+		return ac.KeyUp.Dep.Phase == depCalled
+	case PendingTransmissionReadyForDeparture:
+		return ac.KeyUp.Dep.Phase == depReadyCalled
 	case PendingTransmissionDeparture, PendingTransmissionArrival, PendingTransmissionPositionCheckIn:
 		// Checking in is moot once the controller has given the pilot an
 		// instruction.
@@ -859,11 +865,21 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 
 	switch pc.Type {
 	case PendingTransmissionDeparture:
+		if ac.KeyUp.Dep.Phase >= depReleased {
+			rt = s.keyUpAirborneTransmission(ac) // KeyUp: no tower
+			break
+		}
 		sid := ""
 		if ac.ReportDepartureSID {
 			sid = ac.SID
 		}
 		rt = ac.Nav.DepartureMessage(sid, pc.ReportDepartureHeading)
+
+	case PendingTransmissionClearanceRequest:
+		rt = s.keyUpClearanceTransmission(ac)
+
+	case PendingTransmissionReadyForDeparture:
+		rt = s.keyUpReadyTransmission(ac)
 
 	case PendingTransmissionArrival:
 		rt = ac.ContactMessage()

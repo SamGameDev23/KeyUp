@@ -87,6 +87,22 @@ the GNU Public License, Version 3."
   information box shown while paused is removed. FlightPlan has a Remarks
   field and FlightPlanSpecifier sets the departure and arrival airports,
   cruise speed, route and remarks.
+- 2026-12-09: IFR departures from airports without a tower, as in a ZME
+  OTS (sim/keyup_departure.go; hooks in sim/keyup_uncontrolled.go,
+  sim/spawn_departures.go, sim/radio.go, sim/state.go, sim/keyup_coach.go,
+  speech/stt/phraseology_keyup.go and phraseology_radio.go). A departure
+  held for release asks for its IFR clearance on the ground instead of
+  appearing in a list. "Clearance on request", the clearance (cleared to,
+  as filed / radar vectors / direct, maintain, departure frequency,
+  squawk, hold for release), "advise ready", the pilot's ready call with
+  the runway, the release with the void time and "upon entering
+  controlled airspace fly heading", and the airborne call are spoken and
+  read back; the pilot asks for what a clearance leaves out of CRAFT and
+  for a missing void time. "Radar contact" is a command (RCT).
+- 2026-12-09: Top-down mode (Ctrl+T, stars/keyup_tdm.go, platform/keymouse.go,
+  stars/commands.go, stars/radar.go) shows those departures on the ground;
+  Ctrl+Shift+click on a target starts a track, with a waiting flight plan
+  of the same ACID if there is one.
 - 2026-12-08: Altimeter setting for arrivals (7110.65 4-7-10), in
   sim/keyup_altimeter.go with hooks in sim/keyup_coach.go,
   sim/command_run.go and sim/radio.go. Arrivals report the ATIS of their
@@ -97,7 +113,9 @@ the GNU Public License, Version 3."
   the facility airport's) gets a hint. A setting the pilot asked for is read
   back. "Affirm(ative)" alone answers the pilot's question whether this is
   the facility; "the altimeter is ..." and "Nashville" heard as
-  "departing" or "national" are understood.
+  "departing" or "national" are understood. An altimeter setting is a
+  command (ALTM, speech/stt/phraseology_radio.go and phraseology_keyup.go)
+  so that it is understood when it is all that is said.
 - 2026-12-08: The Daher Kodiak 100 has its ICAO designator KODI instead of
   K100 (resources/openscope-aircraft.json, openscope-airlines.json,
   sayactype.json). The voice says Lafayette (3M7) as it is said in

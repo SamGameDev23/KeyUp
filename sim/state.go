@@ -197,7 +197,7 @@ func makeDerivedState(s *Sim) DerivedState {
 	for callsign, ac := range util.SortedMap(s.Aircraft) {
 		// KeyUp: an aircraft on the ground waiting to cancel IFR stays
 		// visible so that the controller can answer it.
-		if !s.isRadarVisible(ac) && !ac.KeyUp.Landed {
+		if !s.isRadarVisible(ac) && !ac.KeyUp.Landed && !ac.keyUpOnGroundForClearance() {
 			continue
 		}
 
@@ -232,7 +232,8 @@ func makeDerivedState(s *Sim) DerivedState {
 			ATPAVolume:                ac.ATPAVolume(),
 			IsTentative:               s.State.SimTime.Sub(ac.FirstSeen) < 5*time.Second,
 			RequestedFlightFollowing:  ac.RequestedFlightFollowing,
-			RadarLost:                 ac.KeyUp.Landed,
+			RadarLost:                 ac.KeyUp.Landed || ac.keyUpOnGroundForClearance(),
+			KeyUpGround:               ac.keyUpOnGroundForClearance(),
 			VirtuallyControlled: ac.FlightPlan != nil &&
 				s.isVirtualController(ac.FlightPlan.TrackingController),
 		}
@@ -563,7 +564,11 @@ type Track struct {
 	// RadarLost is set (KeyUp) for an aircraft on the ground at an airport
 	// without a tower, below radar coverage, that has not cancelled IFR.
 	// Scopes don't show it; the pilot can still be answered.
-	RadarLost           bool
+	RadarLost bool
+	// KeyUpGround is set (KeyUp) for an aircraft on the ground at a
+	// satellite that is talking to the controller about its clearance or
+	// release; the scope shows it in top-down mode (Ctrl+T).
+	KeyUpGround         bool
 	VirtuallyControlled bool // tracked by a virtual controller rather than a human one
 }
 
