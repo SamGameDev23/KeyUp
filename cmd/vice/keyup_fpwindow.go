@@ -81,7 +81,7 @@ const (
 	// keyUpFPFieldH is a field's height, borders included (CRC: 18 px
 	// inside), and keyUpFPTextY where its text starts in it.
 	keyUpFPFieldH = 20
-	keyUpFPTextY  = 1
+	keyUpFPTextY  = -1 // centered: 4 px above and below the digits (Sam)
 )
 
 // The colors of CRC's window, measured from it.
@@ -555,9 +555,9 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 		imgui.TextColored(color, text)
 	}
 	// value is centered, for the text in the fields.
-	value := func(x, width float32, text string) {
+	value := func(x, width float32, text string, nudge float32) {
 		gui.PushFont(keyUpFPValueFont)
-		centered(x, width, fieldY+keyUpFPTextY, text, keyUpFPValue)
+		centered(x+nudge, width, fieldY+keyUpFPTextY, text, keyUpFPValue)
 		gui.PopFont()
 	}
 	submit := false
@@ -591,9 +591,9 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 		left := float32(int(x + (width-tw)/2 - pad))
 		left = max(left, x+1)
 		fw := min(tw+room+2*pad, x+width-1-left)
-		imgui.SetCursorPos(imgui.Vec2{X: left, Y: fieldY})
+		imgui.SetCursorPos(imgui.Vec2{X: left, Y: fieldY + keyUpFPTextY})
 		imgui.SetNextItemWidth(fw)
-		imgui.PushStyleVarVec2(imgui.StyleVarFramePadding, imgui.Vec2{X: pad, Y: keyUpFPTextY})
+		imgui.PushStyleVarVec2(imgui.StyleVarFramePadding, imgui.Vec2{X: pad, Y: 0})
 		imgui.PushStyleVarFloat(imgui.StyleVarFrameBorderSize, 0)
 		imgui.PushStyleColorVec4(imgui.ColFrameBg, keyUpFPNone)
 		imgui.PushStyleColorVec4(imgui.ColFrameBgHovered, keyUpFPNone)
@@ -639,11 +639,13 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 		centered(x, width, labelY, name, keyUpFPLabel)
 		switch name {
 		case "AID":
-			value(x, width, keyUpOr(string(w.callsign), "---"))
+			value(x, width, keyUpOr(string(w.callsign), "---"), 0)
 		case "CID":
-			value(x, width, keyUpOr(w.cid, "---"))
+			value(x, width, keyUpOr(w.cid, "---"), 0)
 		case "BCN":
-			value(x, width, keyUpOr(w.bcn, "----"))
+			// Under the "BCN" label's letters, as AID and CID: measured
+			// 3 px left of them when centered on the column.
+			value(x, width, keyUpOr(w.bcn, "----"), 3)
 			w.drawReshuffle(c, float32(int(x+(width+imgui.CalcTextSize(name).X)/2+3)), labelY)
 		case "TYP":
 			input(x, width, "typ", &w.typ, upper, maxLen(4))

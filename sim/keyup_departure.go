@@ -111,8 +111,8 @@ type KeyUpDeparture struct {
 	// holdFrequency keeps the pilot on the frequency; freqPending is set
 	// when it stayed although the change was approved, and switchAfter
 	// has it change after batchLast, the transmission's last command.
-	holdFrequency, freqPending, switchAfter bool
-	batchLast                               string
+	holdFrequency, freqPending, switchAfter, addClearedTo bool
+	batchFirst, batchLast                                 string
 }
 
 // keyUpRequestClearance has a departure from an airport without a tower
@@ -202,7 +202,15 @@ func (s *Sim) keyUpDepartureCommand(tcw TCW, callsign av.ADSBCallsign, command s
 		// release: it is not flown.
 		return keyUpSayIntent{Text: "[say again?|say again, we're still on the ground]"}, true, nil
 	}
+	var clearedTo speech.CommandIntent
+	if d.addClearedTo && command == d.batchFirst {
+		d.addClearedTo = false
+		clearedTo, _, _ = s.keyUpRunGroundCommand(tcw, ac, "CLRT")
+	}
 	intent, handled, err = s.keyUpRunGroundCommand(tcw, ac, command)
+	if clearedTo != nil && handled && err == nil {
+		intent = keyUpIntents{clearedTo, intent}
+	}
 	if handled && err == nil && d.switchAfter && command == d.batchLast {
 		// The transmission settled what was missing from the one that
 		// approved the frequency change: the pilot changes now.
@@ -229,8 +237,11 @@ func (s *Sim) keyUpRunGroundCommand(tcw TCW, ac *Aircraft, command string) (inte
 
 	case strings.HasPrefix(command, "CLRT"):
 		d.ClearedTo = av.ICAOAirportCode(strings.TrimPrefix(command, "CLRT"))
-		if d.ClearedTo == "" && ac.FlightPlan != nil {
-			d.ClearedTo = ac.FlightPlan.ArrivalAirport
+		if fp := s.aircraftFlightPlan(ac); d.ClearedTo == "" && fp != nil {
+			d.ClearedTo = fp.ArrivalAirport
+		}
+		if d.ClearedTo == "" {
+			d.ClearedTo = ac.ArrivalAirport
 		}
 		d.HasRoute, d.HasFrequency, d.HasSquawk = false, false, false
 		if d.Phase < depCleared {
@@ -387,11 +398,17 @@ func (s *Sim) keyUpDepartureTransmission(callsign av.ADSBCallsign, commands []st
 	}
 	d := &ac.KeyUp.Dep
 	problem, release, void, frequency := false, false, d.HasVoid, false
+	clearance, clearedTo := false, false
 	for _, c := range commands {
 		c, known := keyUpGroundCommand(c)
 		switch {
 		case !known:
 			problem = true
+		case strings.HasPrefix(c, "CLRT"):
+			clearedTo = true
+		case c == "ASF" || strings.HasPrefix(c, "RVF") || c == "DTF" || c == "HFR" ||
+			strings.HasPrefix(c, "SQ") || strings.HasPrefix(c, "EXP"):
+			clearance = true
 		case c == "REL":
 			release = true
 		case strings.HasPrefix(c, "VOID"):
@@ -406,6 +423,11 @@ func (s *Sim) keyUpDepartureTransmission(callsign av.ADSBCallsign, commands []st
 	d.holdFrequency = problem
 	d.switchAfter = !problem && !frequency && d.freqPending
 	d.batchLast, _ = keyUpGroundCommand(commands[len(commands)-1])
+	// A clearance always starts with its limit: "cleared to <destination>"
+	// is read back first even when it was not understood, from the flight
+	// plan (Sam).
+	d.batchFirst, _ = keyUpGroundCommand(commands[0])
+	d.addClearedTo = clearance && !clearedTo && d.Phase <= depCleared
 }
 
 // keyUpToAdvisory sends the pilot to the advisory frequency: to taxi
@@ -413,7 +435,7 @@ func (s *Sim) keyUpDepartureTransmission(callsign av.ADSBCallsign, commands []st
 func (s *Sim) keyUpToAdvisory(ac *Aircraft) {
 	d := &ac.KeyUp.Dep
 	switch d.Phase {
-	case depCleared, depStandby:
+	case depCalled, depCleared, depStandby:
 		d.Phase = depTaxiing
 		d.ReadyAt = s.State.SimTime.Add(s.Rand.DurationRange(60*time.Second, 180*time.Second))
 	}
@@ -704,7 +726,7 @@ func (s *Sim) keyUpDepartureNavHint(ac *Aircraft) {
 // keyUpDirectRequestAfter is how long a departure flies its release
 // heading before the pilot asks for a direct, if the controller has not
 // sent it on its way.
-const keyUpDirectRequestAfter = 4 * time.Minute
+const keyUpDirectRequestAfter = 2 * time.Minute
 
 // keyUpDirectRequest has a departure from a satellite or an airport
 // without a tower that is still on a heading a while after takeoff ask

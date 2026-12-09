@@ -82,6 +82,12 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("expect {altitude} [in] [{minutes}] [minutes] after departure", expect)
 	p.command("expect {altitude} {misheard_words} after departure", expect)
 	p.command("[then] as filed", cmd("ASF"))
+	// "Say altitude passing" as it is often heard ("say out your passing",
+	// "out of passing").
+	p.command("say out [of|your] [altitude] passing", cmd("SA"))
+	p.command("[say] out of passing", cmd("SA"))
+	p.command("say altitude passing", cmd("SA"))
+
 	// "/ASF": "then as filed" was said too, and is read back.
 	rvf := func(c captured) string { return "RVF" + c.str(0) }
 	rvfASF := func(c captured) string { return "RVF" + c.str(0) + "/ASF" }
@@ -95,6 +101,8 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("hold for release", cmd("HFR"))
 	p.command("advise ready [to go] [and] [number one] [for departure]", cmd("ADVRDY"))
 	p.command("advise [when] ready for departure [and] [number one]", cmd("ADVRDY"))
+	// "Advise when" lost ("... flight number one and ready for departure").
+	p.command("[advise] [when] number one and ready [for departure]", cmd("ADVRDY"))
 	p.command("released [for] [departure]", cmd("REL"))
 	p.command("release|releases for departure", cmd("REL"))
 	void := func(c captured) string { return "VOID" + strconv.Itoa(c.int(0)) }

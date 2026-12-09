@@ -103,6 +103,15 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-09: Fourth round of fixes after testing build A. A clearance's
+  readback starts with "cleared to <destination>", from the flight plan
+  when the limit was not understood, and an uncontrolled departure sent to
+  the advisory frequency without it still calls ready
+  (sim/keyup_departure.go). "Number one and ready" without "advise when",
+  "say out your passing" / "out of passing" (speech/stt/phraseology_keyup.go).
+  The pilot asks for a direct after two minutes. Smaller scope markers
+  (stars/keyup_markers.go). The flight plan window's field text is centered
+  in its fields and the beacon code under its label.
 - 2026-12-09: Third round of fixes after testing build A. KeyUp's
   handling of commands comes before vice's, so that "maintain 3000" in a
   clearance on the ground is the altitude to maintain and is not flown

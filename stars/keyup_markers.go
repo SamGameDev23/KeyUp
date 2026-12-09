@@ -116,7 +116,8 @@ func (sp *Scope) keyUpDrawMarkers(ctx *scope.Context, transforms scope.Transform
 		return
 	}
 	style := renderer.TextStyle{
-		Font:  sp.systemFont(ctx, ps.CharSize.Datablocks),
+		// One size smaller than the data blocks, as CRC's (Sam).
+		Font:  sp.systemFont(ctx, max(ps.CharSize.Datablocks-1, 0)),
 		Color: ps.Brightness.Lists.ScaleRGB(sp.Colors.List),
 	}
 	td := renderer.GetTextDrawBuilder()
@@ -124,7 +125,7 @@ func (sp *Scope) keyUpDrawMarkers(ctx *scope.Context, transforms scope.Transform
 	ld := renderer.GetLinesDrawBuilder()
 	defer renderer.ReturnLinesDrawBuilder(ld)
 
-	const r = 4 // the symbol's half size, in pixels
+	const r = 3 // the symbol's half size, in pixels
 	for _, m := range keyUpMarkers {
 		p := transforms.WindowFromLatLongP(m.loc)
 		at := func(dx, dy float32) [2]float32 { return math.Add2f(p, [2]float32{dx, dy}) }
@@ -137,7 +138,7 @@ func (sp *Scope) keyUpDrawMarkers(ctx *scope.Context, transforms scope.Transform
 			ld.AddLineLoop([][2]float32{at(-r, 0), at(-r/2, r), at(r/2, r), at(r, 0), at(r/2, -r), at(-r/2, -r)})
 		}
 		// The identifier to the right, centered on the symbol.
-		td.AddText(m.id, at(r+3, float32(style.Font.Size)/2), style)
+		td.AddText(m.id, at(r+2, float32(style.Font.Size)/2), style)
 	}
 
 	transforms.LoadWindowViewingMatrices(cb)
