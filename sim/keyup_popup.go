@@ -47,6 +47,11 @@ import (
 // KeyUpPopup is the state of a VFR aircraft that asked for a pop-up IFR
 // clearance.
 type KeyUpPopup struct {
+	// Planned is set on an aircraft that will ask for a pop-up IFR
+	// clearance at CallAt (keyUpPopupSpawn).
+	Planned bool
+	CallAt  Time
+
 	Requested   bool
 	WaitGoAhead bool
 	// ReqAltitude is the altitude the pilot asks for.
@@ -68,16 +73,20 @@ type KeyUpPopup struct {
 	FFCancelDecided bool
 }
 
-// keyUpPopupToMain is how rarely a pop-up asks for the facility's main
-// airport: few, as Sam asked (they are a lot of work there).
-const keyUpPopupToMain = 0.15
+// keyUpPopupToMain is how often a pop-up asks for the facility's main
+// airport: seldom, as Sam asked (they are a lot of work there).
+const keyUpPopupToMain = 0.10
 
-// keyUpPopupSpawn has a VFR aircraft ask for a pop-up IFR clearance at the
-// launch configuration's rate.
+// Pop-ups are aircraft of their own (Sam, 10-12): most come into the
+// TRACON from outside, in the air, as if they just left a field there;
+// some are VFR departures from a satellite. Each calls a few minutes
+// later, once it is in the flight following airspace.
+
+// keyUpPopupSpawn makes a pop-up at the launch configuration's rate.
 func (s *Sim) keyUpPopupSpawn() {
 	rate := float32(s.State.LaunchConfig.KeyUpPopupRate)
 	now := s.State.SimTime
-	if s.prespawn {
+	if s.prespawn || rate <= 0 {
 		return
 	}
 	if s.KeyUpNextPopup.IsZero() {
@@ -87,55 +96,210 @@ func (s *Sim) keyUpPopupSpawn() {
 	if now.Before(s.KeyUpNextPopup) {
 		return
 	}
-	if ac, tcp, ok := s.keyUpPopupCandidate(); ok {
-		s.keyUpRequestPopup(ac, tcp)
-		s.KeyUpNextPopup = now.Add(randomWait(rate, false, s.Rand))
-	} else {
-		s.KeyUpNextPopup = now.Add(15 * time.Second)
+	var ac *Aircraft
+	if s.Rand.Float32() < 0.35 {
+		ac = s.keyUpRecentSatelliteDeparture()
 	}
+	if ac == nil {
+		ac = s.keyUpSpawnPopupAircraft()
+	}
+	if ac == nil {
+		s.KeyUpNextPopup = now.Add(15 * time.Second) // try again soon
+		return
+	}
+	p := &ac.KeyUp.Popup
+	p.Planned = true
+	p.CallAt = now.Add(s.Rand.DurationRange(2*time.Minute, 5*time.Minute))
+	s.KeyUpNextPopup = now.Add(randomWait(rate, false, s.Rand))
 }
 
-// keyUpPopupCandidate finds a VFR aircraft that could ask for a pop-up
-// IFR clearance, as vice finds one for flight following: in a user's
-// flight following airspace, not yet talking to anyone.
-func (s *Sim) keyUpPopupCandidate() (*Aircraft, TCP, bool) {
-	type cand struct {
-		ac  *Aircraft
-		tcp TCP
-	}
-	var cands []cand
+// keyUpRecentSatelliteDeparture finds a VFR aircraft that just took off
+// from one of the facility's airports to be a pop-up.
+func (s *Sim) keyUpRecentSatelliteDeparture() *Aircraft {
+	var cands []*Aircraft
 	for ac := range util.SortedMapValues(s.Aircraft) {
-		if ac.IsAssociated() || ac.FlightRules != av.FlightRulesVFR || ac.RequestedFlightFollowing ||
-			ac.KeyUp.Popup.Requested || !ac.IsAirborne() || ac.WillDoAirwork() || ac.TouchAndGosRemaining > 0 {
+		if ac.FlightRules != av.FlightRulesVFR || ac.IsAssociated() || ac.RequestedFlightFollowing ||
+			ac.KeyUp.Popup.Planned || ac.KeyUp.Popup.Requested || !ac.IsAirborne() ||
+			ac.WillDoAirwork() || ac.TouchAndGosRemaining > 0 || ac.ArrivalAirport == ac.DepartureAirport {
 			continue
 		}
-		if ac.Altitude() < ac.DepartureAirportElevation()+1000 {
-			continue // still climbing out
+		if _, ok := s.State.Airports[ac.DepartureAirport]; !ok {
+			continue
 		}
-		if math.NMDistance2LL(ac.Position(), ac.ArrivalAirportLocation()) < 25 {
-			continue // too close to its destination to bother
+		if ac.Altitude() > ac.DepartureAirportElevation()+2000 { // not just off
+			continue
+		}
+		if math.NMDistance2LL(ac.Position(), ac.ArrivalAirportLocation()) < 30 {
+			continue
 		}
 		if s.isMainAirport(ac.ArrivalAirport) && s.Rand.Float32() > keyUpPopupToMain {
 			continue
 		}
-		for tcpStr, cc := range util.SortedMap(s.State.FacilityAdaptation.Positions) {
-			tcp := s.State.ResolveController(TCP(tcpStr))
-			if s.isVirtualController(tcp) {
-				continue
-			}
-			for _, vol := range cc.FlightFollowingAirspace {
-				if vol.Inside(ac.Position(), int(ac.Altitude())) {
-					cands = append(cands, cand{ac, tcp})
-					break
-				}
+		cands = append(cands, ac)
+	}
+	if len(cands) == 0 {
+		return nil
+	}
+	return cands[s.Rand.Intn(len(cands))]
+}
+
+// keyUpPopupOutside are fields outside the TRACON a pop-up may go to, or
+// come from; keyUpPopupDepartures only where they come from.
+var (
+	keyUpPopupOutside    = []av.ICAOAirportCode{"KMEM", "KHSV", "KCHA", "KBWG", "KCKV", "KEVV", "KTYS", "KSDF", "KMSL"}
+	keyUpPopupDepartures = []av.ICAOAirportCode{"KCKV", "KBWG", "KTHA", "KMRC", "KCSV", "KHSV", "KDYR", "KMKL", "KSRB"}
+)
+
+// keyUpPopupDestination picks where a pop-up goes: mostly a field outside
+// Nashville, sometimes a satellite, seldom the main airport.
+func (s *Sim) keyUpPopupDestination() av.ICAOAirportCode {
+	r := s.Rand.Float32()
+	if r < keyUpPopupToMain {
+		for ap := range s.State.Airports {
+			if s.isMainAirport(ap) {
+				return ap
 			}
 		}
 	}
-	if len(cands) == 0 {
-		return nil, "", false
+	if r < 0.40 {
+		var sats []av.ICAOAirportCode
+		for _, ap := range util.SortedMapKeys(s.State.Airports) {
+			if !s.isMainAirport(ap) {
+				sats = append(sats, ap)
+			}
+		}
+		if len(sats) > 0 {
+			return sats[s.Rand.Intn(len(sats))]
+		}
 	}
-	c := cands[s.Rand.Intn(len(cands))]
-	return c.ac, c.tcp, true
+	return keyUpPopupOutside[s.Rand.Intn(len(keyUpPopupOutside))]
+}
+
+// keyUpSpawnPopupAircraft makes a VFR aircraft just outside the TRACON
+// (42 nm from the main airport), flying in toward its destination.
+func (s *Sim) keyUpSpawnPopupAircraft() *Aircraft {
+	var center math.Point2LL
+	found := false
+	for ap := range s.State.Airports {
+		if s.isMainAirport(ap) {
+			if a, ok := db.DB.Airports[ap]; ok {
+				center, found = a.Location, true
+			}
+		}
+	}
+	if !found {
+		return nil
+	}
+	dest := s.keyUpPopupDestination()
+	destAP, ok := db.DB.Airports[dest]
+	if !ok {
+		return nil
+	}
+
+	// Where it comes in: opposite its destination when that is outside,
+	// so that it crosses the TRACON; anywhere far enough from it when it
+	// is inside.
+	var entry math.Point2LL
+	for range 10 {
+		brg := float32(s.Rand.Intn(360))
+		if math.NMDistance2LL(center, destAP.Location) > 45 {
+			brg = float32(math.Heading2LL(center, destAP.Location)) + 180 + float32(s.Rand.IntRange(-70, 70))
+		}
+		for brg >= 360 {
+			brg -= 360
+		}
+		entry = math.Offset2LL(center, math.TrueHeading(brg), 42)
+		if math.NMDistance2LL(entry, destAP.Location) > 30 {
+			break
+		}
+	}
+
+	// It comes from the field outside nearest to where it comes in.
+	dep := keyUpPopupDepartures[0]
+	for _, ap := range keyUpPopupDepartures {
+		a, ok := db.DB.Airports[ap]
+		if !ok {
+			continue
+		}
+		if d, ok := db.DB.Airports[dep]; !ok || math.NMDistance2LL(a.Location, entry) < math.NMDistance2LL(d.Location, entry) {
+			dep = ap
+		}
+	}
+
+	fleet := "keyupPiston"
+	if r := s.Rand.Float32(); r > 0.9 {
+		fleet = "keyupJet"
+	} else if r > 0.6 {
+		fleet = "keyupTurboprop"
+	}
+	ac := s.sampleAircraft(av.AirlineSpecifier{ICAO: "N", Fleet: fleet}, dep, dest, s.currentCallsigns(), s.lg)
+	if ac == nil {
+		return nil
+	}
+	perf, ok := db.DB.AircraftPerformance[ac.AircraftType]
+	if !ok {
+		return nil
+	}
+	ac.FlightRules = av.FlightRulesVFR
+	ac.Squawk = 0o1200
+
+	// A VFR cruising altitude for its direction: odd thousands plus 500
+	// eastbound, even westbound.
+	course := math.TrueToMagnetic(math.Heading2LL(entry, destAP.Location), s.State.MagneticVariation)
+	alts := []int{4500, 6500}
+	if course < 180 {
+		alts = []int{3500, 5500}
+	}
+	alt := alts[s.Rand.Intn(len(alts))]
+	if float32(alt) > perf.Ceiling {
+		alt = alts[0]
+	}
+	speed := min(perf.Speed.CruiseTAS*0.9, 230)
+	if speed <= 0 {
+		speed = 110
+	}
+	of := &av.Overflight{
+		Waypoints: av.WaypointArray{
+			{Fix: "_keyup_popup_entry", Location: entry},
+			{Fix: string(dest), Location: destAP.Location},
+		},
+		InitialAltitudes: []int{alt},
+		CruiseAltitudes:  []int{alt},
+		InitialSpeed:     av.MakeIAS(speed),
+	}
+	if err := ac.InitializeOverflight(of, s.PilotDelays, s.State.NmPerLongitude, s.State.MagneticVariation,
+		s.wxModel, s.State.SimTime, s.Rand, s.lg); err != nil {
+		s.lg.Warnf("KeyUp pop-up: %v", err)
+		return nil
+	}
+	callsign := ac.ADSBCallsign
+	s.addAircraft(*ac)
+	return s.Aircraft[callsign]
+}
+
+// keyUpPopupCall has a planned pop-up call once its time has come and it
+// is in a user's flight following airspace.
+func (s *Sim) keyUpPopupCall(ac *Aircraft) {
+	p := &ac.KeyUp.Popup
+	if !p.Planned || p.Requested || s.State.SimTime.Before(p.CallAt) || !ac.IsAirborne() || ac.IsAssociated() {
+		return
+	}
+	if s.State.SimTime.Sub(p.CallAt) > 20*time.Minute {
+		p.Planned = false // it never came into the airspace
+		return
+	}
+	for tcpStr, cc := range util.SortedMap(s.State.FacilityAdaptation.Positions) {
+		tcp := s.State.ResolveController(TCP(tcpStr))
+		if s.isVirtualController(tcp) {
+			continue
+		}
+		for _, vol := range cc.FlightFollowingAirspace {
+			if vol.Inside(ac.Position(), int(ac.Altitude())) {
+				s.keyUpRequestPopup(ac, tcp)
+				return
+			}
+		}
+	}
 }
 
 // isMainAirport reports whether ap is the facility's own airport (BNA).
@@ -404,7 +568,7 @@ func (s *Sim) keyUpFlightFollowingCoach(ac *Aircraft, before keyUpCoachState, ex
 		}
 		return false
 	}
-	if (has("FC") || has("ADV")) && !has("RST") {
+	if (has("FC") || has("ADV")) && !has("RST") && !has("SQ1200") {
 		s.keyUpCoachHint(before.tcp, string(ac.ADSBCallsign)+": when flight following ends, say \"radar service terminated\" (and \"squawk VFR\") with the frequency change")
 	}
 }
@@ -413,6 +577,7 @@ func (s *Sim) keyUpFlightFollowingCoach(ac *Aircraft, before keyUpCoachState, ex
 // reaching an altitude, and a pilot cancelling flight following.
 func (s *Sim) keyUpPopupUpdate(ac *Aircraft) {
 	p := &ac.KeyUp.Popup
+	s.keyUpPopupCall(ac)
 	if p.AdviseAt > 0 && !p.Reported && ac.Altitude() >= float32(p.AdviseAt)-50 {
 		p.Reported = true
 		s.enqueuePilotTransmission(ac.ADSBCallsign, TCP(ac.ControllerFrequency), PendingTransmissionPopupReached)
@@ -455,4 +620,45 @@ func (s *Sim) keyUpPopupTransmission(ac *Aircraft, t PendingTransmissionType) *s
 			"we're going to cancel flight following]")
 	}
 	return nil
+}
+
+// keyUpVFRToAirport reports whether ac is a VFR aircraft on its way to an
+// airport: on flight following it is told where its destination is and
+// reports it in sight ("field in sight"), though vice counts it as a
+// departure, not an arrival (KeyUp; sim/sighting.go).
+func (ac *Aircraft) keyUpVFRToAirport() bool {
+	return ac.FlightRules == av.FlightRulesVFR && ac.ArrivalAirport != "" && ac.IsAirborne()
+}
+
+// keyUpVFRTermination: to a VFR aircraft on flight following, "squawk
+// VFR, frequency change approved" ends the service even when "radar
+// service terminated" was not understood; it is run as "radar service
+// terminated", which sets the code and lets the pilot go.
+func (s *Sim) keyUpVFRTermination(callsign av.ADSBCallsign, commands []string) []string {
+	ac, ok := s.Aircraft[callsign]
+	if !ok || ac.FlightRules != av.FlightRulesVFR || !ac.IsAssociated() || !ac.IsAirborne() {
+		return commands
+	}
+	has := func(c string) bool {
+		for _, cmd := range commands {
+			if cmd == c {
+				return true
+			}
+		}
+		return false
+	}
+	if !has("SQ1200") || !(has("ADV") || has("FC")) || has("RST") {
+		return commands
+	}
+	var out []string
+	for _, cmd := range commands {
+		switch cmd {
+		case "SQ1200":
+			out = append(out, "RST")
+		case "ADV", "FC":
+		default:
+			out = append(out, cmd)
+		}
+	}
+	return out
 }

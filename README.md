@@ -1,14 +1,71 @@
 KeyUp
 =====
 
-**KeyUp** is an ATC training tool for VATSIM controllers to practise between
-mentor sessions: voice-only, with a CRC-like workflow. It is a modified
-version of **vice** by Matt Pharr and the vice contributors
-(https://github.com/mmp/vice, https://pharr.org/vice), and like vice it is
-licensed under the GNU General Public License, version 3 (see LICENSE.txt).
+**KeyUp** is a voice-only ATC training tool for VATSIM controllers, to
+practise on their own between mentor sessions. You work the traffic by
+voice, with a workflow modelled on how CRC works on VATSIM and phraseology
+following FAA JO 7110.65. A coach window points out what an instructor
+would.
 
-KeyUp is not affiliated with or endorsed by vice, VATSIM or vNAS.
-See NOTICE.md for what KeyUp changes. The original vice README follows.
+KeyUp is a modified version of **vice** by Matt Pharr and the vice
+contributors (https://github.com/mmp/vice, https://pharr.org/vice). Like
+vice it is licensed under the GNU General Public License, version 3 (see
+LICENSE.txt). NOTICE.md lists everything KeyUp changes.
+
+> **Status: early development (pre-1.0).** KeyUp is made for **Nashville
+> TRACON (BNA), ZME Memphis ARTCC** only. vice's other facilities are not
+> adapted and are hidden in the scenario selection (Settings: "Show
+> unsupported scenarios"). Memphis TRACON and ZME center are planned.
+
+KeyUp is not affiliated with or endorsed by vice, VATSIM, vNAS or CRC.
+Features that work the way CRC does were built from CRC's public
+documentation (https://docs.virtualnas.net/crc) and from using it; KeyUp
+contains no CRC code, files or images.
+
+## What you can practise (BNA)
+
+- **IFR departures from airports without a tower**: clearance by voice
+  (clearance limit, route, altitude, frequency, squawk, hold for release),
+  release with a void time and a heading, radar identification and
+  sending them on their way. Pilots ask for what you left out.
+- **Releases for Smyrna and John Tune tower** over a landline with its own
+  push-to-talk key.
+- **IFR arrivals to airports without a tower**: advisory frequency, IFR
+  cancellation, one in, one out.
+- **Pop-up IFR** and **VFR flight following**, with the terrain and
+  obstruction clearance question below the MVA.
+- **Coach**: hints in a window of its own (CRAFT, void time, altitude
+  verification, facility name, vector purpose, MVA, handoffs, radar
+  service terminated, ...).
+- Traffic presets: "OTS realistic" and "Satellite training".
+
+## Keys and commands
+
+| | |
+|---|---|
+| Ctrl+T | Top-down mode (ground targets at satellites in their call) |
+| Ctrl+click on a target | Flight plan window |
+| Ctrl+Shift+click on a target | Start a track |
+| Ctrl+F8 | Show/hide the DCB |
+| Ctrl+F9 | Range ring spacing |
+| `.ff FIX`, `.marker FIX`, `.markers FIX FIX ...` | Toggle a marker at a fix, NAVAID or airport |
+| `.nomarkers` | Remove all markers |
+| `.find FIX` | Show a fix, NAVAID or airport blinking for a few seconds |
+| Landline push-to-talk | Set in Settings, next to the radio push-to-talk |
+
+## Installing
+
+KeyUp is built by GitHub Actions ("KeyUp Windows build"): download the
+`keyup-app` artifact of the latest run and unzip it. The BNA scenario
+comes as an overlay for now; set its folder as the resources overlay.
+
+## Credits
+
+- vice: Matt Pharr and the vice contributors (GPL-3.0); the credits for the
+  libraries and data vice builds on are in CREDITS.txt.
+- CRC / vNAS: the model for the flight plan window, top-down mode, scope
+  markers and key bindings.
+- KeyUp: SamGameDev23.
 
 ---
 

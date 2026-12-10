@@ -489,7 +489,7 @@ func (lc *LaunchConfig) Validate() error {
 
 	ok := valid(lc.DepartureRateScale) && valid(lc.InboundFlowRateScale) && valid(lc.VFRDepartureRateScale) &&
 		valid(lc.PublishedArrivalRateScale) && valid(lc.PublishedDepartureRateScale) &&
-		valid(lc.EmergencyAircraftRate) && lc.VFFRequestRate >= 0 &&
+		valid(lc.EmergencyAircraftRate) && lc.VFFRequestRate >= 0 && lc.KeyUpPopupRate >= 0 &&
 		util.SeqContainsAllFunc(maps.Values(lc.VFRAirportRates), valid)
 	for _, runwayRates := range lc.DepartureRates {
 		for _, categoryRates := range runwayRates {

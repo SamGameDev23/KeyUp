@@ -520,6 +520,7 @@ func (c *NewSimConfiguration) DrawConfigurationUI(p platform.Platform, config *C
 	// operations for realism isn't offering them to anybody, so a section with
 	// nothing but that in it doesn't appear at all.
 	lc := &c.ScenarioSpec.LaunchConfig
+	keyUpTrafficPanel(lc, c.Facility, "new "+c.Facility+"/"+c.GroupName+"/"+c.ScenarioName) // KeyUp: the training traffic, with presets
 	if lc.HaveWorkedDepartures() {
 		headerText := "Departures###departures"
 		if lc.TrafficSource == sim.TrafficSourceScenario {

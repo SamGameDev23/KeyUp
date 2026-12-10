@@ -304,7 +304,9 @@ func keyUpFiledAltitude(callsign av.ADSBCallsign, fp *sim.FlightPlan, trk *sim.T
 func keyUpFormatAltitude(rules av.FlightRules, alt int) string {
 	if rules == av.FlightRulesVFR {
 		if alt == 0 {
-			return "VFR"
+			// Empty, not "VFR": a plan a started track made has no
+			// altitude yet, and an empty field is VFR anyway (Sam).
+			return ""
 		}
 		return "VFR/" + keyUpLeftPad(strconv.Itoa(alt/100), 3)
 	}

@@ -138,6 +138,8 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 		}
 	}
 
+	commands = s.keyUpVFRTermination(callsign, commands) // KeyUp
+
 	// The readback and the record of the transmission keep the spoken
 	// order, whatever order the commands run in.
 	intents := make([]speech.CommandIntent, len(commands))

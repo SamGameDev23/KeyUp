@@ -108,6 +108,9 @@ type Config struct {
 	KeyUpFlightPlanWindowSize [2]float32
 	// KeyUpHideCoach is set when the KeyUp coach window is closed.
 	KeyUpHideCoach bool
+	// KeyUpShowUnsupportedScenarios shows vice's facilities that KeyUp is
+	// not made for (client/keyup_scenarios.go).
+	KeyUpShowUnsupportedScenarios bool
 
 	UserPTTKey         imgui.Key
 	KeyUpLandlineKey   imgui.Key // KeyUp: push-to-talk for the landline

@@ -144,7 +144,8 @@ func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, execu
 	s.keyUpFlightFollowingCoach(ac, before, executed)
 
 	// The purpose of the first vector off the route (5-6-2).
-	if !before.onHeading && !c.Vectored && slices.ContainsFunc(executed, keyUpVectorRe.MatchString) {
+	clearance := slices.ContainsFunc(executed, func(c string) bool { return strings.HasPrefix(c, "CLRT") })
+	if !before.onHeading && !c.Vectored && !clearance && slices.ContainsFunc(executed, keyUpVectorRe.MatchString) {
 		c.Vectored = true
 		if !slices.ContainsFunc(keyUpVectorWords, func(w string) bool { return strings.Contains(said, w) }) {
 			s.keyUpCoachHint(before.tcp, fmt.Sprintf("%s: give the purpose of the first vector, e.g. \"vector for spacing\" (7110.65 5-6-2)", callsign))

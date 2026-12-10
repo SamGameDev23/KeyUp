@@ -42,9 +42,9 @@ type keyUpMarker struct {
 var keyUpMarkers []keyUpMarker
 
 // keyUpFinds are the markers ".find" shows: they blink for
-// keyUpFindDuration and go away. CRC's docs: ".find" "Highlights the
-// specified airport, navaid, or fix on the scope"; that it blinks a few
-// seconds is Sam's description.
+// keyUpFindDuration and go away. In CRC, ".find" points out an airport,
+// NAVAID or fix on the scope (https://docs.virtualnas.net/crc/stars); that
+// it blinks a few seconds is how Sam describes it.
 var keyUpFinds []keyUpFind
 
 type keyUpFind struct {
@@ -150,8 +150,8 @@ func (sp *Scope) keyUpDrawMarkers(ctx *scope.Context, transforms scope.Transform
 		return
 	}
 	style := renderer.TextStyle{
-		// One size smaller than the data blocks, as CRC's (Sam).
-		Font:  sp.systemFont(ctx, max(ps.CharSize.Datablocks-1, 0)),
+		// Two sizes smaller than the data blocks: CRC's are small (Sam).
+		Font:  sp.systemFont(ctx, max(ps.CharSize.Datablocks-2, 0)),
 		Color: ps.Brightness.Lists.ScaleRGB(sp.Colors.List),
 	}
 	td := renderer.GetTextDrawBuilder()

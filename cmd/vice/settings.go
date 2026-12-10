@@ -177,6 +177,11 @@ func uiDrawSettingsWindow(c *client.ControlClient, config *Config, activeRadarSc
 			}
 		}
 
+		// KeyUp: vice's facilities KeyUp is not made for (only BNA is).
+		if imgui.Checkbox("Show unsupported scenarios (KeyUp is made for BNA only)", &config.KeyUpShowUnsupportedScenarios) {
+			client.KeyUpShowUnsupported = config.KeyUpShowUnsupportedScenarios
+		}
+
 		// KeyUp: push-to-talk for the landline.
 		imgui.Text("Landline Push-to-Talk Key: ")
 		imgui.SameLine()

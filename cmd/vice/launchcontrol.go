@@ -172,6 +172,9 @@ func (lc *LaunchControlWindow) Draw(p platform.Platform, config *Config) {
 		func(slot sim.DepartureLaunchSlot) bool { return slot.Rules == av.FlightRulesVFR })
 
 	changed := false
+	// KeyUp: all of the training traffic in one place, with presets.
+	changed = keyUpTrafficPanel(&lc.client.State.LaunchConfig, lc.client.State.Facility,
+		fmt.Sprintf("launch %p", lc.client)) || changed
 
 	// Departures section - check DepartureMode
 	if imgui.CollapsingHeaderBoolPtr("Departures", nil) {
@@ -273,7 +276,6 @@ func (lc *LaunchControlWindow) Draw(p platform.Platform, config *Config) {
 				imgui.EndTable()
 			}
 		} else {
-			changed = keyUpTrafficPresets(lc) || changed // KeyUp
 			changed = drawDepartureUI(&lc.client.State.LaunchConfig, p) || changed
 		}
 	}

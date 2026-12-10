@@ -103,6 +103,33 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-10: Fixes after testing build B. Pop-ups are aircraft of their
+  own (sim/keyup_popup.go): VFR aircraft that come into the TRACON from
+  outside, 42 nm from the main airport, flying toward a field outside,
+  a satellite or (seldom) the main airport at a VFR cruising altitude, or
+  VFR aircraft that just took off from a satellite; each calls two to five
+  minutes later, once it is in the flight following airspace. A VFR
+  aircraft on flight following to an airport answers "airport in sight"
+  and "report the field in sight" (sim/sighting.go) and "squawk VFR,
+  frequency change approved" ends flight following like "radar service
+  terminated" (sim/command_run.go). IFR arrivals that landed at an airport
+  without a tower stay in top-down mode until they cancel (sim/state.go).
+  A "KeyUp training traffic" panel in the new-sim dialog and the launch
+  control window (cmd/vice/keyup_traffic.go, simconfig.go, launchcontrol.go,
+  launchrates.go) sets the main airport's IFR and VFR departures, the
+  satellites' IFR and VFR departures, flight following and pop-up rates,
+  with "OTS settings" and "Satellite training" buttons. The scenario list
+  shows only facilities KeyUp supports (BNA), unless "Show unsupported
+  scenarios" is set (client/keyup_scenarios.go, client/connectmgr.go,
+  cmd/vice/config.go, main.go, settings.go). Speech: "go ahead with the
+  request", "say request", "say intentions", "frequency approved", more
+  ways of hearing "radar service terminated", and traffic "a mile" away
+  (speech/stt/phraseology_keyup.go, speech/stt/traffic.go). Smaller
+  markers; a VFR flight plan's altitude stays empty; direct-to requests
+  come two minutes after radar contact; no clearance questions or vector
+  hint for a clearance in the air (sim/keyup_departure.go,
+  sim/keyup_coach.go, stars/keyup_markers.go, cmd/vice/keyup_fpwindow.go).
+  README: a KeyUp section.
 - 2026-12-10: Build B: pop-up IFR requests and changes to VFR flight
   following (new sim/keyup_popup.go; hooks in sim/keyup_uncontrolled.go,
   sim/keyup_coach.go, sim/radio.go, sim/sim.go, sim/launch_config.go,

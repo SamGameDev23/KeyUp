@@ -436,7 +436,7 @@ func (s *Server) Close() error {
 }
 
 func (s *Server) GetScenarioCatalogs() map[string]map[string]*scenario.Catalog {
-	return s.catalogs
+	return keyUpFilterCatalogs(s.catalogs) // KeyUp: only the supported facilities
 }
 
 func (s *Server) setRunningSims(rs map[string]*server.RunningSim) {

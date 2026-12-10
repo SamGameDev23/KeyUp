@@ -130,6 +130,9 @@ func initCommon() (*log.Logger, *util.Profiler, error) {
 func loadConfig(lg *log.Logger) (*Config, error) {
 	_ = imguiInit()
 	config, err := LoadOrMakeDefaultConfig(lg)
+	if config != nil {
+		client.KeyUpShowUnsupported = config.KeyUpShowUnsupportedScenarios // KeyUp
+	}
 	if *overlayDir == "" {
 		*overlayDir = config.OverlayDir
 	}

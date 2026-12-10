@@ -7,7 +7,8 @@ package stars
 // KeyUp's top-down mode, as CRC's (docs.virtualnas.net/crc/stars, "Top-Down
 // Mode"): Ctrl+T, or the setting in the Settings window, shows the
 // aircraft on the ground at satellites that are talking to the controller
-// about their clearance or release (sim.Track.KeyUpGround). Each is a data
+// about their clearance or release, and IFR arrivals that landed there and
+// have not cancelled yet (sim.Track.KeyUpGround). Each is a data
 // block only, without a target: the aircraft ID, then the destination (or
 // beacon code) and the aircraft type, in the list color, with a leader
 // line to where the aircraft is. Holding the left button on a data block

@@ -560,7 +560,9 @@ func (s *Sim) keyUpClearanceQuestions(ac *Aircraft, executed []string, questions
 	has := func(prefix string) bool {
 		return slices.ContainsFunc(executed, func(c string) bool { return strings.HasPrefix(c, prefix) })
 	}
-	if has("CLRT") || (ac.keyUpOnGroundForClearance() && !ac.KeyUp.Dep.TowerRequested &&
+	// On the ground only: a pop-up's clearance in the air has no squawk,
+	// departure frequency or "as filed" to ask for.
+	if (has("CLRT") && !ac.IsAirborne()) || (ac.keyUpOnGroundForClearance() && !ac.KeyUp.Dep.TowerRequested &&
 		(has("ASF") || has("RVF") || has("DTF") || has("HFR"))) {
 		if !d.HasRoute {
 			*questions = append(*questions, coachQuestionIntent{Text: "[confirm as filed?|and the route, as filed?]"})
@@ -733,8 +735,10 @@ const keyUpDirectRequestAfter = 2 * time.Minute
 // for a direct to the next fix of its route, as a pilot would.
 func (s *Sim) keyUpDirectRequest(ac *Aircraft) {
 	d := &ac.KeyUp.Dep
-	if d.DirectAsked || d.OnItsWay || d.AirborneAt.IsZero() || !ac.IsAirborne() ||
-		ac.TypeOfFlight != av.FlightTypeDeparture || s.State.SimTime.Sub(d.AirborneAt) < keyUpDirectRequestAfter {
+	// Counted from radar contact, as agreed (and so that fast-forwarding
+	// before the departure call doesn't set it off).
+	if d.DirectAsked || d.OnItsWay || d.RadarContactAt.IsZero() || !ac.IsAirborne() ||
+		ac.TypeOfFlight != av.FlightTypeDeparture || s.State.SimTime.Sub(d.RadarContactAt) < keyUpDirectRequestAfter {
 		return
 	}
 	tcp := TCP(ac.ControllerFrequency)
@@ -823,8 +827,10 @@ func (s *Sim) keyUpDirectRequestTransmission(ac *Aircraft) *speech.RadioTransmis
 	if h <= 0 {
 		h += 360
 	}
+	// Each alternative names the heading first and then the fix: the
+	// arguments are taken in the order the placeholders come.
 	return speech.MakeContactTransmission("[still on heading {hdg}, request direct {fix}|"+
-		"request direct {fix} when able, we're still on heading {hdg}|any chance of direct {fix}? Still on heading {hdg}]", h, fix)
+		"on heading {hdg}, request direct {fix} when able|heading {hdg}, any chance of direct {fix}?]", h, fix)
 }
 
 // keyUpOneInOneOutHint: an arrival to an airport without a tower cleared

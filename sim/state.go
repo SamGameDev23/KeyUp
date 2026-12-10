@@ -238,7 +238,7 @@ func makeDerivedState(s *Sim) DerivedState {
 			IsTentative:               s.State.SimTime.Sub(ac.FirstSeen) < 5*time.Second,
 			RequestedFlightFollowing:  ac.RequestedFlightFollowing,
 			RadarLost:                 ac.KeyUp.Landed || ac.keyUpOnGroundForClearance(),
-			KeyUpGround:               ac.keyUpOnGroundForClearance(),
+			KeyUpGround:               ac.keyUpOnGroundForClearance() || (ac.KeyUp.Landed && !ac.KeyUp.IFRCancelled),
 			KeyUpTowerRequest:         ac.KeyUp.Dep.TowerRequested && !ac.Released && !ac.IsAirborne(),
 			VirtuallyControlled: ac.FlightPlan != nil &&
 				s.isVirtualController(ac.FlightPlan.TrackingController),

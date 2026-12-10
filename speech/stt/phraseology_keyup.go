@@ -18,6 +18,13 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("change to advisory [frequency] [approved]", advisory).in(categoryContact)
 	p.command("advisory frequency [change] approved", advisory).in(categoryContact)
 	p.command("frequency change approved", advisory).in(categoryContact)
+	// "Change" lost ("... departure frequency approved").
+	p.command("frequency approved", advisory).in(categoryContact)
+	// Radar service terminated, as it is often heard (vice knows "radar
+	// services terminated").
+	rst := func(captured) string { return "RST" }
+	p.command("radar service|services [are] terminated|terminate|terminal|terminating", rst)
+	p.command("radar [service|services] terminated", rst)
 
 	atFix := func(c captured) string { return "A" + c.str(0) + "/ADV" }
 	p.command("change to advisory [frequency] [approved] at {contact_fix}", atFix).in(categoryContact)
@@ -83,8 +90,12 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("expect {altitude} {misheard_words} after departure", expect)
 	p.command("[then] as filed", cmd("ASF"))
 	// Build B: pop-up IFR and flight following (sim/keyup_popup.go).
-	p.command("go ahead [with] [the|your] [vfr|ifr|pop up|popup|pop-up] request", func(captured) string { return "GA" })
-	p.command("go ahead with [the|your] {misheard_words} request", func(captured) string { return "GA" })
+	ga := func(captured) string { return "GA" }
+	p.command("go ahead [with] [a|the|your] [vfr|ifr|pop up|popup|pop-up] request", ga)
+	p.command("go ahead [with] [a|the|your] i f [r] request", ga)
+	p.command("go ahead with [a|the|your] {misheard_words} request", ga)
+	p.command("say [your] request", ga)
+	p.command("say [your] intentions", ga)
 	p.command("[are] [you] able to maintain [your] own terrain [and] [obstruction] [clearance] [until] [reaching] {altitude}",
 		func(c captured) string { return "TOC" + strconv.Itoa(c.int(0)) })
 	p.command("[maintain] vfr at or above {altitude}", func(c captured) string { return "VFR/A" + strconv.Itoa(c.int(0)) + "+" }).in(categoryAltitude)

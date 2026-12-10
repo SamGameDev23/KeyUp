@@ -29,7 +29,7 @@ var notLandingHere = speech.MakeUnableIntent("unable, we're not landing here")
 func (s *Sim) AirportInSightInquiry(tcw TCW, callsign av.ADSBCallsign) (speech.CommandIntent, error) {
 	return s.dispatchControlledAircraftCommand(tcw, callsign,
 		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
-			if !ac.IsArrival() {
+			if !ac.IsArrival() && !ac.keyUpVFRToAirport() {
 				return notLandingHere
 			}
 			if ac.FieldInSight || ac.RequestedVisualApproach {
@@ -127,7 +127,7 @@ func (s *Sim) handleTrafficInSightInquiry(ac *Aircraft) speech.CommandIntent {
 func (s *Sim) AirportAdvisory(tcw TCW, callsign av.ADSBCallsign, oclock, miles int) (speech.CommandIntent, error) {
 	return s.dispatchControlledAircraftCommand(tcw, callsign,
 		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
-			if !ac.IsArrival() {
+			if !ac.IsArrival() && !ac.keyUpVFRToAirport() {
 				return notLandingHere
 			}
 

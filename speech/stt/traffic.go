@@ -93,6 +93,11 @@ func (d *decoding) readTrafficDistance(pos, oclock int, evidence float32) []matc
 		if d.text(p) == "and" {
 			continue
 		}
+		// KeyUp: "about a mile": one mile, which is no number.
+		if (d.text(p) == "a" || d.text(p) == "one") && (d.text(p+1) == "mile" || d.text(p+1) == "miles") {
+			ms = append(ms, d.readTrafficAltitude(p+2, oclock, 1, evidence+1)...)
+			break
+		}
 		for _, miles := range d.readNumbers(p) {
 			if v := miles.value(); v < 1 || v > 50 {
 				continue
