@@ -82,6 +82,15 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("expect {altitude} [in] [{minutes}] [minutes] after departure", expect)
 	p.command("expect {altitude} {misheard_words} after departure", expect)
 	p.command("[then] as filed", cmd("ASF"))
+	// Build B: pop-up IFR and flight following (sim/keyup_popup.go).
+	p.command("go ahead [with] [the|your] [vfr|ifr|pop up|popup|pop-up] request", func(captured) string { return "GA" })
+	p.command("go ahead with [the|your] {misheard_words} request", func(captured) string { return "GA" })
+	p.command("[are] [you] able to maintain [your] own terrain [and] [obstruction] [clearance] [until] [reaching] {altitude}",
+		func(c captured) string { return "TOC" + strconv.Itoa(c.int(0)) })
+	p.command("[maintain] vfr at or above {altitude}", func(c captured) string { return "VFR/A" + strconv.Itoa(c.int(0)) + "+" }).in(categoryAltitude)
+	p.command("advise [upon|when] reaching {altitude}", func(c captured) string { return "ADVR" + strconv.Itoa(c.int(0)) })
+	p.command("via [fly] heading {heading}", func(c captured) string { return "H" + strconv.Itoa(c.int(0)) })
+
 	// "Say altitude passing" as it is often heard ("say out your passing",
 	// "out of passing").
 	p.command("say out [of|your] [altitude] passing", cmd("SA"))
@@ -133,6 +142,10 @@ func (p *phraseology) defineKeyUpRules() {
 		return func(c captured) string { return "UECA" + strconv.Itoa(c.int(0)) + suffix }
 	}
 	p.command(ueca+" [fly] [heading] {heading}", heading(""))
+	// Said at once, "... airspace two seven zero frequency change approved"
+	// was heard as the heading alone.
+	p.command(ueca+" [fly] [heading] {heading} [change to advisory] frequency [change] approved",
+		func(c captured) string { return "UECA" + strconv.Itoa(c.int(0)) + " ADV" })
 	p.command(ueca+" turn left [heading] {heading}", heading("L"))
 	p.command(ueca+" turn right [heading] {heading}", heading("R"))
 	p.command(ueca+" [fly] [maintain] runway heading", cmd("UECAR"))

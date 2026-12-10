@@ -68,6 +68,8 @@ type KeyUpArrival struct {
 	// Dep is the departure from an airport without a tower
 	// (keyup_departure.go).
 	Dep KeyUpDeparture
+	// Popup is a pop-up IFR request, and flight following (keyup_popup.go).
+	Popup KeyUpPopup
 
 	// AdvisoryApproved is set once the controller approved the change to
 	// the advisory frequency.
@@ -154,6 +156,11 @@ func keyUpIFRArrivalToUncontrolled(ac *Aircraft) bool {
 func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (intent speech.CommandIntent, handled bool, err error) {
 	if intent, handled, err := s.keyUpDepartureCommand(tcw, callsign, command); handled {
 		return intent, true, err
+	}
+	if ac, ok := s.Aircraft[callsign]; ok {
+		if intent, handled, err := s.keyUpPopupCommand(ac, command); handled {
+			return intent, true, err
+		}
 	}
 	switch {
 	case command == "RCT":
@@ -422,6 +429,7 @@ func (s *Sim) keyUpHoldLanded(ac *Aircraft) bool {
 // takes landed aircraft off the airport once they have.
 func (s *Sim) keyUpUpdate() {
 	now := s.State.SimTime
+	s.keyUpPopupSpawn()
 	for _, callsign := range util.SortedMapKeys(s.Aircraft) {
 		ac, ok := s.Aircraft[callsign]
 		if !ok {
@@ -429,6 +437,7 @@ func (s *Sim) keyUpUpdate() {
 		}
 		k := &ac.KeyUp
 		s.keyUpDepartureUpdate(ac)
+		s.keyUpPopupUpdate(ac)
 		if !k.WeatherReportAt.IsZero() && now.After(k.WeatherReportAt) {
 			k.WeatherReportAt = Time{}
 			tcp := TCP(ac.ControllerFrequency)

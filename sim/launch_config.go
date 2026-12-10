@@ -95,9 +95,11 @@ type LaunchConfig struct {
 	// and the safe assumption for a config that was never classified.
 	DepartureBackground map[av.ICAOAirportCode]map[av.RunwayID]map[string]bool
 
-	VFRDepartureRateScale   float32
-	VFRAirportRates         map[av.ICAOAirportCode]float32 // name -> VFRRateSum()
-	VFFRequestRate          int32
+	VFRDepartureRateScale float32
+	VFRAirportRates       map[av.ICAOAirportCode]float32 // name -> VFRRateSum()
+	VFFRequestRate        int32
+	// KeyUpPopupRate is the pop-up IFR requests per hour (keyup_popup.go).
+	KeyUpPopupRate          int32
 	HaveVFRReportingRegions bool
 
 	// inbound flow -> airport / "overflights" -> rate
@@ -133,6 +135,7 @@ func MakeLaunchConfig(dep []DepartureRunway, vfrRateScale float32, vffRequestRat
 		VFRDepartureRateScale:       vfrRateScale,
 		VFRAirportRates:             make(map[av.ICAOAirportCode]float32),
 		VFFRequestRate:              vffRequestRate,
+		KeyUpPopupRate:              2, // KeyUp: about two an hour, as in an OTS
 		HaveVFRReportingRegions:     haveVFRReportingRegions,
 		InboundFlowRateScale:        1,
 		ArrivalPushFrequencyMinutes: 20,
@@ -549,6 +552,9 @@ func (s *Sim) SetLaunchConfig(tcw TCW, lc LaunchConfig, published []traffic.Flig
 		}
 	}
 
+	if lc.KeyUpPopupRate != old.KeyUpPopupRate {
+		s.KeyUpNextPopup = s.State.SimTime.Add(randomInitialWait(float32(lc.KeyUpPopupRate), s.Rand))
+	}
 	if lc.VFFRequestRate != old.VFFRequestRate {
 		s.NextVFFRequest = s.State.SimTime.Add(randomInitialWait(float32(lc.VFFRequestRate), s.Rand))
 	}

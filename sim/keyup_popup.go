@@ -1,0 +1,458 @@
+// sim/keyup_popup.go
+// Copyright(c) KeyUp contributors, licensed under the GNU Public License, Version 3.
+// SPDX: GPL-3.0-only
+
+package sim
+
+// Build B: pop-up IFR requests and KeyUp's changes to VFR flight following
+// (project doc "KeyUp - bouw B gesprekken").
+//
+// Pop-up IFR:
+//
+//	P: "Nashville Approach, N4321P, 15 miles southeast of Nashville at
+//	    3,500, with a pop-up IFR request."
+//	C: "N4321P, Nashville Approach, squawk 4512."     (the pilot squawks;
+//	    the controller starts the track with Ctrl+Shift+click)
+//	C: "N4321P, radar contact 15 miles southeast of Nashville, go ahead with
+//	    the request."
+//	P: "We'd like to pick up IFR to Huntsville, 5,000, Cessna 172 slant G."
+//	C: (below the MVA) "Are you able to maintain your own terrain and
+//	    obstruction clearance until reaching 3,000?" — "affirmative" (3 in
+//	    4) or "negative": "maintain VFR at or above 2,500, advise upon
+//	    reaching 3,000" ... "level 3,000".
+//	C: "Cleared to the Huntsville airport via fly heading 270 / direct XYZ /
+//	    radar vectors XYZ, climb and maintain 5,000."   (readback)
+//
+// From then on the aircraft is IFR, an arrival if its destination is one of
+// the facility's airports. The controller builds its flight plan in the
+// flight plan window; the coach checks it against the request.
+//
+// Flight following: the first call gives the position ("10 miles west of
+// Nashville at 4,500, VFR request"); after "go ahead" the pilot gives
+// destination, altitude and type. Now and then a pilot cancels flight
+// following himself later.
+
+import (
+	"strings"
+	"sync"
+	"time"
+
+	av "github.com/mmp/vice/aviation"
+	"github.com/mmp/vice/aviation/db"
+	"github.com/mmp/vice/math"
+	"github.com/mmp/vice/speech"
+	"github.com/mmp/vice/util"
+)
+
+// KeyUpPopup is the state of a VFR aircraft that asked for a pop-up IFR
+// clearance.
+type KeyUpPopup struct {
+	Requested   bool
+	WaitGoAhead bool
+	// ReqAltitude is the altitude the pilot asks for.
+	ReqAltitude int
+	// TerrainAsked is set once the controller asked whether the pilot can
+	// keep his own terrain and obstruction clearance; Able is the answer.
+	TerrainAsked, Able bool
+	// AdviseAt is the altitude to report reaching; Reported is set once
+	// the pilot did.
+	AdviseAt int
+	Reported bool
+	Cleared  bool
+	// Hinted records the coach hints given, so that each is given once.
+	MVAHinted, FPHinted bool
+
+	// FFCancelAt is when a VFR aircraft on flight following cancels it
+	// itself, if it will; FFCancelDecided once that was decided.
+	FFCancelAt      Time
+	FFCancelDecided bool
+}
+
+// keyUpPopupToMain is how rarely a pop-up asks for the facility's main
+// airport: few, as Sam asked (they are a lot of work there).
+const keyUpPopupToMain = 0.15
+
+// keyUpPopupSpawn has a VFR aircraft ask for a pop-up IFR clearance at the
+// launch configuration's rate.
+func (s *Sim) keyUpPopupSpawn() {
+	rate := float32(s.State.LaunchConfig.KeyUpPopupRate)
+	now := s.State.SimTime
+	if s.prespawn {
+		return
+	}
+	if s.KeyUpNextPopup.IsZero() {
+		s.KeyUpNextPopup = now.Add(randomInitialWait(rate, s.Rand))
+		return
+	}
+	if now.Before(s.KeyUpNextPopup) {
+		return
+	}
+	if ac, tcp, ok := s.keyUpPopupCandidate(); ok {
+		s.keyUpRequestPopup(ac, tcp)
+		s.KeyUpNextPopup = now.Add(randomWait(rate, false, s.Rand))
+	} else {
+		s.KeyUpNextPopup = now.Add(15 * time.Second)
+	}
+}
+
+// keyUpPopupCandidate finds a VFR aircraft that could ask for a pop-up
+// IFR clearance, as vice finds one for flight following: in a user's
+// flight following airspace, not yet talking to anyone.
+func (s *Sim) keyUpPopupCandidate() (*Aircraft, TCP, bool) {
+	type cand struct {
+		ac  *Aircraft
+		tcp TCP
+	}
+	var cands []cand
+	for ac := range util.SortedMapValues(s.Aircraft) {
+		if ac.IsAssociated() || ac.FlightRules != av.FlightRulesVFR || ac.RequestedFlightFollowing ||
+			ac.KeyUp.Popup.Requested || !ac.IsAirborne() || ac.WillDoAirwork() || ac.TouchAndGosRemaining > 0 {
+			continue
+		}
+		if ac.Altitude() < ac.DepartureAirportElevation()+1000 {
+			continue // still climbing out
+		}
+		if math.NMDistance2LL(ac.Position(), ac.ArrivalAirportLocation()) < 25 {
+			continue // too close to its destination to bother
+		}
+		if s.isMainAirport(ac.ArrivalAirport) && s.Rand.Float32() > keyUpPopupToMain {
+			continue
+		}
+		for tcpStr, cc := range util.SortedMap(s.State.FacilityAdaptation.Positions) {
+			tcp := s.State.ResolveController(TCP(tcpStr))
+			if s.isVirtualController(tcp) {
+				continue
+			}
+			for _, vol := range cc.FlightFollowingAirspace {
+				if vol.Inside(ac.Position(), int(ac.Altitude())) {
+					cands = append(cands, cand{ac, tcp})
+					break
+				}
+			}
+		}
+	}
+	if len(cands) == 0 {
+		return nil, "", false
+	}
+	c := cands[s.Rand.Intn(len(cands))]
+	return c.ac, c.tcp, true
+}
+
+// isMainAirport reports whether ap is the facility's own airport (BNA).
+func (s *Sim) isMainAirport(ap av.ICAOAirportCode) bool {
+	return faaID(ap) == s.State.Facility
+}
+
+// keyUpRequestPopup has the aircraft call with its pop-up IFR request.
+func (s *Sim) keyUpRequestPopup(ac *Aircraft, tcp TCP) {
+	p := &ac.KeyUp.Popup
+	p.Requested, p.WaitGoAhead = true, true
+	p.ReqAltitude = s.keyUpPopupAltitude(ac)
+	s.setControllerFrequency(ac, ControlPosition(tcp))
+	s.enqueuePilotTransmission(ac.ADSBCallsign, tcp, PendingTransmissionPopupRequest)
+}
+
+// keyUpPopupAltitude is the IFR altitude the pilot asks for: by the
+// direction of flight (odd thousands eastbound), above the MVA and the
+// altitude it is at, higher for a longer flight.
+func (s *Sim) keyUpPopupAltitude(ac *Aircraft) int {
+	dist := math.NMDistance2LL(ac.Position(), ac.ArrivalAirportLocation())
+	lo, hi := 3000, 5000
+	switch {
+	case dist > 150:
+		lo, hi = 6000, 9000
+	case dist > 60:
+		lo, hi = 4000, 7000
+	}
+	lo = max(lo, s.keyUpMVA(ac.Position())+1000, int(ac.Altitude()+999)/1000*1000)
+	course := math.TrueToMagnetic(math.Heading2LL(ac.Position(), ac.ArrivalAirportLocation()), ac.Nav.FlightState.MagneticVariation)
+	east := course < 180
+	var alts []int
+	for alt := lo / 1000 * 1000; alt <= max(hi, lo+2000); alt += 1000 {
+		if ((alt/1000)%2 == 1) == east && alt >= lo {
+			alts = append(alts, alt)
+		}
+	}
+	if len(alts) == 0 {
+		return lo
+	}
+	return alts[s.Rand.Intn(len(alts))]
+}
+
+var (
+	keyUpMVAGrids   = map[string]*db.MVAGrid{}
+	keyUpMVAGridsMu sync.Mutex
+)
+
+// keyUpMVA is the minimum vectoring altitude at p (0 where there is none),
+// from the same MVA map the scope uses.
+func (s *Sim) keyUpMVA(p math.Point2LL) int {
+	if db.DB == nil {
+		return 0
+	}
+	keyUpMVAGridsMu.Lock()
+	defer keyUpMVAGridsMu.Unlock()
+	g, ok := keyUpMVAGrids[s.State.Facility]
+	if !ok {
+		g = db.MakeMVAGrid(db.DB.MVAs[s.State.Facility])
+		keyUpMVAGrids[s.State.Facility] = g
+	}
+	return g.GetMVA(p)
+}
+
+// keyUpPositionReport is how a VFR pilot says where he is on his first
+// call: "15 miles southeast of Nashville at 3,500".
+func (s *Sim) keyUpPositionReport(ac *Aircraft) *speech.RadioTransmission {
+	ref := s.vfrPositionReference(ac)
+	loc := relativePosition(ac.Position(), ref.Location)
+	var rt *speech.RadioTransmission
+	switch {
+	case ref.Airport != "":
+		rt = speech.MakeContactTransmission(loc+" {airport}", ref.Airport)
+	case ref.VOR != "":
+		rt = speech.MakeContactTransmission(loc+" {fix} VOR", ref.VOR)
+	default:
+		rt = speech.MakeContactTransmission(loc + " " + ref.Description)
+	}
+	rt.Add("at {alt}", int(ac.Altitude()+50)/100*100)
+	return rt
+}
+
+// keyUpEquipmentSuffix is what a pilot gives as his equipment suffix: G
+// for most GA (GPS), L for jets.
+func keyUpEquipmentSuffix(ac *Aircraft) string {
+	if ac.AircraftPerformance().Engine.AircraftType == "J" {
+		return "slant lima"
+	}
+	return "slant golf"
+}
+
+// keyUpPopupDetails is the pilot's request after "go ahead".
+func (s *Sim) keyUpPopupDetails(ac *Aircraft) *speech.RadioTransmission {
+	rt := speech.MakeContactTransmission("[we'd like to pick up IFR to {airport}|looking for an IFR clearance to {airport}|"+
+		"request IFR to {airport}|we'd like an IFR clearance to {airport}]", ac.ArrivalAirport)
+	rt.Add("[at {alt}|{alt}|requesting {alt}]", ac.KeyUp.Popup.ReqAltitude)
+	rt.Add("[{actype}|we're {anactype}]", ac.AircraftType)
+	rt.Add(keyUpEquipmentSuffix(ac))
+	rt.Type = speech.RadioTransmissionContact
+	return rt
+}
+
+// keyUpFlightFollowingDetails is the VFR pilot's request after "go ahead
+// with your VFR request": where to, at what altitude, and the type.
+func (s *Sim) keyUpFlightFollowingDetails(ac *Aircraft) *speech.RadioTransmission {
+	alt := int(ac.Altitude()+50) / 100 * 100
+	if target, _, _ := ac.Nav.TargetAltitude(); int(target) > alt+200 {
+		alt = int(target+50) / 100 * 100
+	}
+	rt := speech.MakeContactTransmission("[VFR to {airport} at {alt}|we're VFR to {airport}, {alt}|"+
+		"heading to {airport} at {alt}]", ac.ArrivalAirport, alt)
+	rt.Add("[request flight following|looking for flight following|request advisories]")
+	rt.Add("[{actype}|we're {anactype}]", ac.AircraftType)
+	rt.Type = speech.RadioTransmissionContact
+	return rt
+}
+
+// keyUpPopupCommand handles what the controller says to a pop-up IFR
+// aircraft (and "maintain VFR at or above" / "advise reaching" to any
+// VFR aircraft). handled is false for anything else.
+func (s *Sim) keyUpPopupCommand(ac *Aircraft, command string) (intent speech.CommandIntent, handled bool, err error) {
+	p := &ac.KeyUp.Popup
+	say := func(text string, args ...any) speech.CommandIntent { return keyUpSayIntent{Text: text, Args: args} }
+
+	switch {
+	case command == "GA" && p.Requested && p.WaitGoAhead:
+		p.WaitGoAhead = false
+		s.enqueuePilotTransmission(ac.ADSBCallsign, TCP(ac.ControllerFrequency), PendingTransmissionPopupDetails)
+		return nil, true, nil
+
+	case strings.HasPrefix(command, "TOC") && p.Requested && !p.Cleared:
+		// "Are you able to maintain your own terrain and obstruction
+		// clearance until reaching 3,000?" — three in four can.
+		p.TerrainAsked = true
+		p.Able = s.Rand.Float32() < 0.75
+		if p.Able {
+			return say("[affirmative|yes, we can do that|able|affirmative, we can maintain our own terrain clearance]"), true, nil
+		}
+		return say("[negative|unable|negative, unable]"), true, nil
+
+	case strings.HasPrefix(command, "VFR/A") && strings.HasSuffix(command, "+"):
+		// "Maintain VFR at or above 2,500."
+		alt := keyUpCommandNumber(strings.TrimSuffix(strings.TrimPrefix(command, "VFR/A"), "+")) * 100
+		if alt <= 0 || ac.FlightRules != av.FlightRulesVFR {
+			return nil, false, nil
+		}
+		if ac.Altitude() < float32(alt) {
+			ac.Nav.MaintainVFR(float32(alt), false, s.State.SimTime.NavTime(), 0)
+		}
+		return say("maintain VFR at or above {alt}", alt), true, nil
+
+	case strings.HasPrefix(command, "ADVR"):
+		// "Advise upon reaching 3,000."
+		alt := keyUpCommandNumber(strings.TrimPrefix(command, "ADVR")) * 100
+		if alt <= 0 || ac.FlightRules != av.FlightRulesVFR {
+			return nil, false, nil
+		}
+		p.AdviseAt, p.Reported = alt, false
+		if ac.Altitude() < float32(alt)-50 {
+			ac.Nav.MaintainVFR(float32(alt), false, s.State.SimTime.NavTime(), 0)
+		}
+		return say("[wilco|will advise reaching {alt}|we'll advise reaching {alt}]", alt), true, nil
+
+	case strings.HasPrefix(command, "CLRT") && p.Requested && ac.IsAirborne():
+		// The clearance: the aircraft is IFR from here on.
+		limit := av.ICAOAirportCode(strings.TrimPrefix(command, "CLRT"))
+		if limit == "" {
+			limit = ac.ArrivalAirport
+		}
+		p.Cleared, p.WaitGoAhead = true, false
+		ac.FlightRules = av.FlightRulesIFR
+		if _, ok := s.State.Airports[ac.ArrivalAirport]; ok {
+			ac.TypeOfFlight = av.FlightTypeArrival
+		}
+		if limit != ac.ArrivalAirport && !p.FPHinted {
+			p.FPHinted = true
+			s.keyUpCoachHint(TCP(ac.ControllerFrequency), string(ac.ADSBCallsign)+" asked for IFR to "+
+				faaID(ac.ArrivalAirport)+", not "+faaID(limit))
+		}
+		s.keyUpPopupFlightPlanCheck(ac)
+		return say("[cleared to {airport}|cleared to the {airport} airport]", limit), true, nil
+
+	case strings.HasPrefix(command, "RVF") && p.Requested && ac.IsAirborne():
+		fix, _ := strings.CutSuffix(strings.TrimPrefix(command, "RVF"), "/ASF")
+		return say("radar vectors {fix}", fix), true, nil
+	}
+	return nil, false, nil
+}
+
+// keyUpPopupFlightPlanCheck checks the flight plan the controller built
+// against what the pilot asked for, once.
+func (s *Sim) keyUpPopupFlightPlanCheck(ac *Aircraft) {
+	p := &ac.KeyUp.Popup
+	if p.FPHinted {
+		return
+	}
+	tcp := TCP(ac.ControllerFrequency)
+	fp := ac.FlightPlan
+	if fp == nil {
+		p.FPHinted = true
+		s.keyUpCoachHint(tcp, string(ac.ADSBCallsign)+": no flight plan on the track yet (start the track and fill in the flight plan)")
+		return
+	}
+	var wrong []string
+	if fp.AircraftType != "" && !strings.HasPrefix(fp.AircraftType, ac.AircraftType) {
+		wrong = append(wrong, "type "+ac.AircraftType)
+	}
+	if fp.ArrivalAirport != "" && fp.ArrivalAirport != ac.ArrivalAirport {
+		wrong = append(wrong, "destination "+faaID(ac.ArrivalAirport))
+	}
+	if fp.RequestedAltitude != 0 && fp.RequestedAltitude != p.ReqAltitude {
+		wrong = append(wrong, "altitude "+keyUpAltitudeText(p.ReqAltitude))
+	}
+	if fp.Rules == av.FlightRulesVFR {
+		wrong = append(wrong, "IFR")
+	}
+	if len(wrong) > 0 {
+		p.FPHinted = true
+		s.keyUpCoachHint(tcp, string(ac.ADSBCallsign)+": the flight plan doesn't match the request ("+strings.Join(wrong, ", ")+")")
+	}
+}
+
+func keyUpAltitudeText(alt int) string {
+	return av.FormatAltitude(float32(alt))
+}
+
+// keyUpPopupCoach checks the transmissions to a pop-up: a climb below the
+// MVA before the pilot said he can keep his own terrain clearance or
+// reported reaching the MVA.
+func (s *Sim) keyUpPopupCoach(ac *Aircraft, tcp TCP, executed []string, altBefore float32) {
+	p := &ac.KeyUp.Popup
+	if !p.Requested || p.MVAHinted {
+		return
+	}
+	climb := false
+	for _, cmd := range executed {
+		if isAltitudeAssignment(cmd) {
+			climb = true
+		}
+	}
+	if !climb {
+		return
+	}
+	mva := s.keyUpMVA(ac.Position())
+	if mva == 0 || int(altBefore) >= mva-50 || (p.TerrainAsked && p.Able) || p.Reported {
+		return
+	}
+	p.MVAHinted = true
+	s.keyUpCoachHint(tcp, string(ac.ADSBCallsign)+": below the MVA ("+keyUpAltitudeText(mva)+
+		"): ask \"are you able to maintain your own terrain and obstruction clearance until reaching "+
+		keyUpAltitudeText(mva)+"?\" before the climb")
+}
+
+// keyUpFlightFollowingCoach checks how flight following ends: sending a
+// VFR aircraft with a track to the advisory frequency, or ending its
+// service, takes "radar service terminated" (and "squawk VFR").
+func (s *Sim) keyUpFlightFollowingCoach(ac *Aircraft, before keyUpCoachState, executed []string) {
+	if !before.associated || ac.FlightRules != av.FlightRulesVFR {
+		return
+	}
+	has := func(c string) bool {
+		for _, e := range executed {
+			if e == c {
+				return true
+			}
+		}
+		return false
+	}
+	if (has("FC") || has("ADV")) && !has("RST") {
+		s.keyUpCoachHint(before.tcp, string(ac.ADSBCallsign)+": when flight following ends, say \"radar service terminated\" (and \"squawk VFR\") with the frequency change")
+	}
+}
+
+// keyUpPopupUpdate runs once a second for each aircraft: the report of
+// reaching an altitude, and a pilot cancelling flight following.
+func (s *Sim) keyUpPopupUpdate(ac *Aircraft) {
+	p := &ac.KeyUp.Popup
+	if p.AdviseAt > 0 && !p.Reported && ac.Altitude() >= float32(p.AdviseAt)-50 {
+		p.Reported = true
+		s.enqueuePilotTransmission(ac.ADSBCallsign, TCP(ac.ControllerFrequency), PendingTransmissionPopupReached)
+	}
+
+	// Flight following: one in six cancels it himself, a while after
+	// radar contact.
+	if !ac.RequestedFlightFollowing || ac.FlightRules != av.FlightRulesVFR {
+		return
+	}
+	if !p.FFCancelDecided && ac.IsAssociated() {
+		p.FFCancelDecided = true
+		if s.Rand.Float32() < 1.0/6 {
+			p.FFCancelAt = s.State.SimTime.Add(s.Rand.DurationRange(6*time.Minute, 15*time.Minute))
+		}
+	}
+	if !p.FFCancelAt.IsZero() && s.State.SimTime.After(p.FFCancelAt) {
+		p.FFCancelAt = Time{}
+		if ac.IsAssociated() && ac.FlightPlan != nil && TCP(ac.ControllerFrequency) == TCP(ac.FlightPlan.TrackingController) {
+			s.enqueuePilotTransmission(ac.ADSBCallsign, TCP(ac.ControllerFrequency), PendingTransmissionFFCancel)
+		}
+	}
+}
+
+// keyUpPopupTransmission renders KeyUp's pop-up and flight following
+// pilot transmissions.
+func (s *Sim) keyUpPopupTransmission(ac *Aircraft, t PendingTransmissionType) *speech.RadioTransmission {
+	switch t {
+	case PendingTransmissionPopupRequest:
+		rt := s.keyUpPositionReport(ac)
+		rt.Add("[with a pop-up IFR request|pop-up IFR request|request pop-up IFR|with an IFR request]")
+		rt.Type = speech.RadioTransmissionContact
+		return rt
+	case PendingTransmissionPopupDetails:
+		return s.keyUpPopupDetails(ac)
+	case PendingTransmissionPopupReached:
+		return speech.MakeContactTransmission("[level {alt}|reaching {alt}|at {alt} now]", ac.KeyUp.Popup.AdviseAt)
+	case PendingTransmissionFFCancel:
+		return speech.MakeContactTransmission("[we'll cancel flight following, thanks|we can cancel advisories, thanks|" +
+			"we're going to cancel flight following]")
+	}
+	return nil
+}

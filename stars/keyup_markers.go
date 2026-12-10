@@ -7,13 +7,15 @@ package stars
 // Scope markers, as CRC's dot commands (docs.virtualnas.net/crc/stars,
 // "Scope Markers"): ".ff <fix>", ".marker <fix>" and ".markers <fix>
 // <fix> ..." toggle a marker at a fix, NAVAID or airport; ".nomarkers"
-// removes them all. Markers are drawn at the Lists brightness, as in CRC:
+// removes them all; ".find <fix>" shows one blinking for a few seconds.
+// Markers are drawn at the Lists brightness, as in CRC:
 // a small triangle for a fix, a small square for an airport, a small
 // hexagon for a NAVAID, with the identifier beside it.
 
 import (
 	"slices"
 	"strings"
+	"time"
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/aviation/db"
@@ -38,6 +40,19 @@ type keyUpMarker struct {
 
 // keyUpMarkers are the markers shown, in the order they were asked for.
 var keyUpMarkers []keyUpMarker
+
+// keyUpFinds are the markers ".find" shows: they blink for
+// keyUpFindDuration and go away. CRC's docs: ".find" "Highlights the
+// specified airport, navaid, or fix on the scope"; that it blinks a few
+// seconds is Sam's description.
+var keyUpFinds []keyUpFind
+
+type keyUpFind struct {
+	keyUpMarker
+	until time.Time
+}
+
+const keyUpFindDuration = 5 * time.Second
 
 // keyUpLookupMarker finds what a marker identifier names: a NAVAID, a
 // fix, or an airport by its ICAO or FAA identifier.
@@ -70,6 +85,16 @@ func keyUpMarkerCommand(input string) (bool, error) {
 	switch fields[0] {
 	case ".NOMARKERS":
 		keyUpMarkers = nil
+		return true, nil
+	case ".FIND":
+		if len(fields) != 2 {
+			return true, ErrCommandFormat
+		}
+		m, ok := keyUpLookupMarker(fields[1])
+		if !ok {
+			return true, ErrIllegalFix
+		}
+		keyUpFinds = append(keyUpFinds, keyUpFind{keyUpMarker: m, until: time.Now().Add(keyUpFindDuration)})
 		return true, nil
 	case ".FF", ".MARKER", ".MARKERS":
 	default:
@@ -108,7 +133,16 @@ func (sp *Scope) keyUpTryMarkerCommand() (bool, error) {
 
 // keyUpDrawMarkers draws the scope markers.
 func (sp *Scope) keyUpDrawMarkers(ctx *scope.Context, transforms scope.Transformations, cb *renderer.CommandBuffer) {
-	if len(keyUpMarkers) == 0 {
+	now := time.Now()
+	keyUpFinds = slices.DeleteFunc(keyUpFinds, func(f keyUpFind) bool { return now.After(f.until) })
+	markers := slices.Clone(keyUpMarkers)
+	for _, f := range keyUpFinds {
+		// On for half a second, off for half a second.
+		if f.until.Sub(now)%time.Second >= time.Second/2 {
+			markers = append(markers, f.keyUpMarker)
+		}
+	}
+	if len(markers) == 0 {
 		return
 	}
 	ps := sp.currentPrefs()
@@ -126,7 +160,7 @@ func (sp *Scope) keyUpDrawMarkers(ctx *scope.Context, transforms scope.Transform
 	defer renderer.ReturnLinesDrawBuilder(ld)
 
 	const r = 3 // the symbol's half size, in pixels
-	for _, m := range keyUpMarkers {
+	for _, m := range markers {
 		p := transforms.WindowFromLatLongP(m.loc)
 		at := func(dx, dy float32) [2]float32 { return math.Add2f(p, [2]float32{dx, dy}) }
 		switch m.kind {

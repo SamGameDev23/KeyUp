@@ -142,6 +142,10 @@ const (
 	PendingTransmissionTowerReply                                                      // KeyUp: the tower's "rolling" or "holding"
 	PendingTransmissionDirectRequest                                                   // KeyUp: a departure long on a heading asks for a direct
 	PendingTransmissionCenterRequest                                                   // KeyUp: a departure not handed off at 15,000 asks about center
+	PendingTransmissionPopupRequest                                                    // KeyUp: "... with a pop-up IFR request"
+	PendingTransmissionPopupDetails                                                    // KeyUp: the pop-up's request after "go ahead"
+	PendingTransmissionPopupReached                                                    // KeyUp: "level 3,000" when asked to advise reaching it
+	PendingTransmissionFFCancel                                                        // KeyUp: a VFR pilot cancels flight following
 )
 
 // FutureFrequencyChange represents a pilot switching to a new frequency.
@@ -238,6 +242,12 @@ func (s *Sim) contactApplies(pc PendingContact) bool {
 		return true
 	case PendingTransmissionDirectRequest:
 		return ac.IsAirborne() && !ac.KeyUp.Dep.OnItsWay
+	case PendingTransmissionPopupRequest, PendingTransmissionPopupDetails:
+		return ac.IsAirborne() && !ac.KeyUp.Popup.Cleared
+	case PendingTransmissionPopupReached:
+		return ac.IsAirborne()
+	case PendingTransmissionFFCancel:
+		return ac.IsAirborne() && ac.IsAssociated()
 	case PendingTransmissionCenterRequest:
 		return ac.IsAssociated() && ac.FlightPlan != nil && ac.FlightPlan.HandoffController == "" &&
 			TCP(ac.ControllerFrequency) == TCP(ac.FlightPlan.TrackingController)
@@ -430,7 +440,7 @@ func (s *Sim) setControllerFrequency(ac *Aircraft, pos ControlPosition) {
 func (t PendingTransmissionType) isInitialCheckIn() bool {
 	return t == PendingTransmissionDeparture || t == PendingTransmissionArrival ||
 		t == PendingTransmissionPositionCheckIn || t == PendingTransmissionFlightFollowingReq ||
-		t == PendingTransmissionFlightFollowingFull
+		t == PendingTransmissionFlightFollowingFull || t == PendingTransmissionPopupRequest
 }
 
 // nextContact returns the pending contact the controller working the given
@@ -915,6 +925,10 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 	case PendingTransmissionCenterRequest:
 		rt = s.keyUpCenterRequestTransmission(ac)
 
+	case PendingTransmissionPopupRequest, PendingTransmissionPopupDetails, PendingTransmissionPopupReached,
+		PendingTransmissionFFCancel:
+		rt = s.keyUpPopupTransmission(ac, pc.Type)
+
 	case PendingTransmissionArrival:
 		rt = ac.ContactMessage()
 		rt.Type = speech.RadioTransmissionContact
@@ -947,10 +961,19 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 		}
 
 	case PendingTransmissionFlightFollowingReq:
-		rt = speech.MakeContactTransmission("[VFR request|with a VFR request]")
+		// KeyUp: with the position, so that the controller can find it
+		// (Sam): "10 miles west of Nashville at 4,500, VFR request".
+		rt = s.keyUpPositionReport(ac)
+		rt.Add("[VFR request|with a VFR request]")
+		rt.Type = speech.RadioTransmissionContact
 
-	case PendingTransmissionFlightFollowingFull, PendingTransmissionFlightFollowingAfterGoAhead:
+	case PendingTransmissionFlightFollowingFull:
 		rt = s.generateFlightFollowingMessage(ac, r)
+
+	case PendingTransmissionFlightFollowingAfterGoAhead:
+		// KeyUp: destination, altitude and type; the position was in the
+		// first call.
+		rt = s.keyUpFlightFollowingDetails(ac)
 
 	case PendingTransmissionGoAround:
 		rt = speech.MakeContactTransmission("[going around|on the go]")

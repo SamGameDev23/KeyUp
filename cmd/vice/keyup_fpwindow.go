@@ -706,6 +706,10 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 		imgui.PushStyleColorVec4(imgui.ColText, keyUpFPValue)
 		gui.PushFont(keyUpFPValueFont)
 		defer gui.PopFont()
+		// The route 5 px under the box's top, as in CRC, level with the
+		// label (measured: it was 3 px lower).
+		imgui.PushStyleVarVec2(imgui.StyleVarFramePadding, imgui.Vec2{X: 4, Y: 0})
+		defer imgui.PopStyleVar()
 		if imgui.InputTextMultiline("##"+id, value, imgui.Vec2{X: boxW, Y: boxH}, flags|imgui.InputTextFlagsEnterReturnsTrue, nil) {
 			submit = true // Enter amends; Ctrl+Enter is a new line
 		}

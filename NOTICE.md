@@ -103,6 +103,27 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-10: Build B: pop-up IFR requests and changes to VFR flight
+  following (new sim/keyup_popup.go; hooks in sim/keyup_uncontrolled.go,
+  sim/keyup_coach.go, sim/radio.go, sim/sim.go, sim/launch_config.go,
+  cmd/vice/launchrates.go, cmd/vice/keyup_traffic.go). A VFR aircraft in
+  the flight following airspace calls with its position "with a pop-up IFR
+  request"; after "go ahead with the request" it gives destination,
+  altitude, type and equipment suffix; "are you able to maintain your own
+  terrain and obstruction clearance until reaching ..." is answered (three
+  in four can), "maintain VFR at or above ..." and "advise upon reaching
+  ..." are flown and reported; "cleared to ... via ... climb and maintain
+  ..." makes it IFR. The coach checks a climb below the MVA without the
+  terrain question and the flight plan against the request. Flight
+  following requests give the position first and destination, altitude and
+  type after "go ahead"; one in six pilots cancels flight following
+  himself; the coach asks for "radar service terminated" when flight
+  following ends. A "Pop-up IFR request rate" in the launch window (two an
+  hour by default; the presets set it with the flight following rate).
+  ".find <fix>" shows a blinking marker for five seconds
+  (stars/keyup_markers.go). "... airspace 270 frequency change approved"
+  is heard whole (speech/stt/phraseology_keyup.go). The RTE and RMK text
+  sits 5 px under the top of its box, as in CRC.
 - 2026-12-09: Fourth round of fixes after testing build A. A clearance's
   readback starts with "cleared to <destination>", from the flight plan
   when the limit was not understood, and an uncontrolled departure sent to

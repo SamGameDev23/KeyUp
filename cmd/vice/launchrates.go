@@ -282,6 +282,11 @@ func drawVFRDepartureUI(lc *sim.LaunchConfig, p platform.Platform) (changed bool
 		lc.VFFRequestRate = max(0, lc.VFFRequestRate)
 		changed = true
 	}
+	// KeyUp: pop-up IFR requests (sim/keyup_popup.go), per hour.
+	if imgui.InputIntV("Pop-up IFR request rate", &lc.KeyUpPopupRate, 0, 60, 0) {
+		lc.KeyUpPopupRate = max(0, lc.KeyUpPopupRate)
+		changed = true
+	}
 	if !lc.HaveVFRReportingRegions {
 		imgui.EndDisabled()
 	}

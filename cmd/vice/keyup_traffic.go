@@ -85,5 +85,12 @@ func keyUpTrafficPresets(lc *LaunchControlWindow) bool {
 			cfg.VFRAirportRates[ap] = rate * satelliteFactor
 		}
 	}
+	// Per hour: in an OTS about two pop-ups and one flight following
+	// request (Sam); more to practice them.
+	if satelliteFactor == 1 {
+		cfg.KeyUpPopupRate, cfg.VFFRequestRate = 2, 1
+	} else {
+		cfg.KeyUpPopupRate, cfg.VFFRequestRate = 4, 3
+	}
 	return true
 }

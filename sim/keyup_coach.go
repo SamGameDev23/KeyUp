@@ -64,6 +64,10 @@ type keyUpCoachState struct {
 	onHeading    bool
 	firstContact bool
 	tcp          TCP
+	altitude     float32
+	// associated is set when the aircraft had a track (flight
+	// following).
+	associated bool
 }
 
 var keyUpVectorRe = regexp.MustCompile(`^(H[0-9]{0,3}|[LR][0-9]{1,3}D?)$`)
@@ -87,6 +91,8 @@ func (s *Sim) keyUpCoachBefore(tcw TCW, callsign av.ADSBCallsign, transcript str
 		onHeading:    onHeading,
 		firstContact: ac.KeyUp.Coach.IdentifiedTo != tcp,
 		tcp:          tcp,
+		altitude:     ac.Altitude(),
+		associated:   ac.IsAssociated(),
 	}
 }
 
@@ -134,6 +140,8 @@ func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, execu
 	// once airborne.
 	s.keyUpClearanceQuestions(ac, executed, &questions)
 	s.keyUpDepartureCoach(ac, before.tcp, executed)
+	s.keyUpPopupCoach(ac, before.tcp, executed, before.altitude)
+	s.keyUpFlightFollowingCoach(ac, before, executed)
 
 	// The purpose of the first vector off the route (5-6-2).
 	if !before.onHeading && !c.Vectored && slices.ContainsFunc(executed, keyUpVectorRe.MatchString) {

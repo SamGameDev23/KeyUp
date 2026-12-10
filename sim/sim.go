@@ -88,6 +88,9 @@ type Sim struct {
 	// Airport -> pattern state
 	PatternState   map[av.ICAOAirportCode]*PatternState
 	NextVFFRequest Time
+	// KeyUpNextPopup is when the next pop-up IFR request may come
+	// (keyup_popup.go).
+	KeyUpNextPopup Time
 
 	Handoffs map[ACID]Handoff
 
