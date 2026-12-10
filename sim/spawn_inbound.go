@@ -319,7 +319,11 @@ func (s *Sim) createScheduledOverflight(e ScheduledOverflight) (*Aircraft, error
 		return nil, err
 	}
 
-	return ac, s.finalizeOverflight(ac, of, e.Group)
+	err = s.finalizeOverflight(ac, of, e.Group)
+	if err == nil {
+		s.keyUpCenterVFR(ac, e.Group) // KeyUp: VFR on flight following from center
+	}
+	return ac, err
 }
 
 // finalizeOverflight builds the overflight's NAS flight plan with

@@ -115,6 +115,14 @@ func uiDrawSettingsWindow(c *client.ControlClient, config *Config, activeRadarSc
 		}
 	}
 
+	// KeyUp's own settings, always shown (not under Speech to Text).
+	if imgui.CollapsingHeaderBoolPtr("KeyUp", nil) {
+		// vice's facilities KeyUp is not made for (only BNA is).
+		if imgui.Checkbox("Show unsupported scenarios (KeyUp is made for BNA only)", &config.KeyUpShowUnsupportedScenarios) {
+			client.KeyUpShowUnsupported = config.KeyUpShowUnsupportedScenarios
+		}
+	}
+
 	// Show settings only for the windows that are actually displayed.
 	for _, sc := range []any{config.MessagesWindow, config.FlightStripWindow, activeRadarScope} {
 		if draw, ok := sc.(scope.UIDrawer); ok {
@@ -175,11 +183,6 @@ func uiDrawSettingsWindow(c *client.ControlClient, config *Config, activeRadarSc
 			if imgui.Button("Clear") {
 				config.UserPTTKey = imgui.KeyNone
 			}
-		}
-
-		// KeyUp: vice's facilities KeyUp is not made for (only BNA is).
-		if imgui.Checkbox("Show unsupported scenarios (KeyUp is made for BNA only)", &config.KeyUpShowUnsupportedScenarios) {
-			client.KeyUpShowUnsupported = config.KeyUpShowUnsupportedScenarios
 		}
 
 		// KeyUp: push-to-talk for the landline.

@@ -67,6 +67,16 @@ type KeyUpPopup struct {
 	// Hinted records the coach hints given, so that each is given once.
 	MVAHinted, FPHinted bool
 
+	// Layer is set on a pop-up that only wants IFR to get through the
+	// clouds and cancels on top: LayerCancelAt is when it calls,
+	// LayerCalled once it did, LayerCalledAt when, and LayerAcked once the
+	// controller said "IFR cancellation received".
+	Layer         bool
+	LayerCancelAt Time
+	LayerCalled   bool
+	LayerCalledAt Time
+	LayerAcked    bool
+
 	// FFCancelAt is when a VFR aircraft on flight following cancels it
 	// itself, if it will; FFCancelDecided once that was decided.
 	FFCancelAt      Time
@@ -76,6 +86,14 @@ type KeyUpPopup struct {
 // keyUpPopupToMain is how often a pop-up asks for the facility's main
 // airport: seldom, as Sam asked (they are a lot of work there).
 const keyUpPopupToMain = 0.10
+
+// keyUpPopupOutsideShare is how often a pop-up goes to a field outside the
+// TRACON.
+const keyUpPopupOutsideShare = 0.10
+
+// keyUpPopupLayerShare is how many pop-ups want IFR only to get through
+// the clouds, and cancel on top.
+const keyUpPopupLayerShare = 0.25
 
 // Pop-ups are aircraft of their own (Sam, 10-12): most come into the
 // TRACON from outside, in the air, as if they just left a field there;
@@ -119,6 +137,7 @@ func (s *Sim) keyUpRecentSatelliteDeparture() *Aircraft {
 	var cands []*Aircraft
 	for ac := range util.SortedMapValues(s.Aircraft) {
 		if ac.FlightRules != av.FlightRulesVFR || ac.IsAssociated() || ac.RequestedFlightFollowing ||
+			ac.Mode != av.TransponderModeAltitude ||
 			ac.KeyUp.Popup.Planned || ac.KeyUp.Popup.Requested || !ac.IsAirborne() ||
 			ac.WillDoAirwork() || ac.TouchAndGosRemaining > 0 || ac.ArrivalAirport == ac.DepartureAirport {
 			continue
@@ -133,6 +152,9 @@ func (s *Sim) keyUpRecentSatelliteDeparture() *Aircraft {
 			continue
 		}
 		if s.isMainAirport(ac.ArrivalAirport) && s.Rand.Float32() > keyUpPopupToMain {
+			continue
+		}
+		if _, ok := s.State.Airports[ac.ArrivalAirport]; !ok && s.Rand.Float32() > keyUpPopupOutsideShare {
 			continue
 		}
 		cands = append(cands, ac)
@@ -150,29 +172,30 @@ var (
 	keyUpPopupDepartures = []av.ICAOAirportCode{"KCKV", "KBWG", "KTHA", "KMRC", "KCSV", "KHSV", "KDYR", "KMKL", "KSRB"}
 )
 
-// keyUpPopupDestination picks where a pop-up goes: mostly a field outside
-// Nashville, sometimes a satellite, seldom the main airport.
+// keyUpPopupDestination picks where a pop-up goes: mostly a satellite,
+// sometimes the main airport, seldom a field outside the TRACON (Sam,
+// 10-12).
 func (s *Sim) keyUpPopupDestination() av.ICAOAirportCode {
 	r := s.Rand.Float32()
-	if r < keyUpPopupToMain {
-		for ap := range s.State.Airports {
-			if s.isMainAirport(ap) {
-				return ap
-			}
+	if r < keyUpPopupOutsideShare {
+		return keyUpPopupOutside[s.Rand.Intn(len(keyUpPopupOutside))]
+	}
+	var main av.ICAOAirportCode
+	var sats []av.ICAOAirportCode
+	for _, ap := range util.SortedMapKeys(s.State.Airports) {
+		if s.isMainAirport(ap) {
+			main = ap
+		} else {
+			sats = append(sats, ap)
 		}
 	}
-	if r < 0.40 {
-		var sats []av.ICAOAirportCode
-		for _, ap := range util.SortedMapKeys(s.State.Airports) {
-			if !s.isMainAirport(ap) {
-				sats = append(sats, ap)
-			}
-		}
-		if len(sats) > 0 {
-			return sats[s.Rand.Intn(len(sats))]
-		}
+	if main != "" && (r < keyUpPopupOutsideShare+keyUpPopupToMain || len(sats) == 0) {
+		return main
 	}
-	return keyUpPopupOutside[s.Rand.Intn(len(keyUpPopupOutside))]
+	if len(sats) == 0 {
+		return keyUpPopupOutside[s.Rand.Intn(len(keyUpPopupOutside))]
+	}
+	return sats[s.Rand.Intn(len(sats))]
 }
 
 // keyUpSpawnPopupAircraft makes a VFR aircraft just outside the TRACON
@@ -281,6 +304,10 @@ func (s *Sim) keyUpSpawnPopupAircraft() *Aircraft {
 // is in a user's flight following airspace.
 func (s *Sim) keyUpPopupCall(ac *Aircraft) {
 	p := &ac.KeyUp.Popup
+	if p.Planned && ac.RequestedFlightFollowing {
+		// It asked for flight following first: one story per aircraft.
+		p.Planned = false
+	}
 	if !p.Planned || p.Requested || s.State.SimTime.Before(p.CallAt) || !ac.IsAirborne() || ac.IsAssociated() {
 		return
 	}
@@ -312,6 +339,8 @@ func (s *Sim) keyUpRequestPopup(ac *Aircraft, tcp TCP) {
 	p := &ac.KeyUp.Popup
 	p.Requested, p.WaitGoAhead = true, true
 	p.ReqAltitude = s.keyUpPopupAltitude(ac)
+	// One in four only wants to get through the layer (build B).
+	p.Layer = s.Rand.Float32() < keyUpPopupLayerShare
 	s.setControllerFrequency(ac, ControlPosition(tcp))
 	s.enqueuePilotTransmission(ac.ADSBCallsign, tcp, PendingTransmissionPopupRequest)
 }
@@ -367,16 +396,22 @@ func (s *Sim) keyUpMVA(p math.Point2LL) int {
 // keyUpPositionReport is how a VFR pilot says where he is on his first
 // call: "15 miles southeast of Nashville at 3,500".
 func (s *Sim) keyUpPositionReport(ac *Aircraft) *speech.RadioTransmission {
-	ref := s.vfrPositionReference(ac)
-	loc := relativePosition(ac.Position(), ref.Location)
+	// Only the facility's own airports, however far away (Sam, 10-12):
+	// "25 miles north of Nashville", never a private strip or a VOR.
+	var ref av.ICAOAirportCode
+	var refLoc math.Point2LL
+	best := float32(0)
+	for icao, ap := range util.SortedMap(s.State.Airports) {
+		if d := math.NMDistance2LL(ac.Position(), ap.Location); ref == "" || d < best {
+			ref, refLoc, best = icao, ap.Location, d
+		}
+	}
 	var rt *speech.RadioTransmission
-	switch {
-	case ref.Airport != "":
-		rt = speech.MakeContactTransmission(loc+" {airport}", ref.Airport)
-	case ref.VOR != "":
-		rt = speech.MakeContactTransmission(loc+" {fix} VOR", ref.VOR)
-	default:
-		rt = speech.MakeContactTransmission(loc + " " + ref.Description)
+	if ref == "" {
+		vr := s.vfrPositionReference(ac)
+		rt = speech.MakeContactTransmission(relativePosition(ac.Position(), vr.Location) + " " + vr.Description)
+	} else {
+		rt = speech.MakeContactTransmission(relativePosition(ac.Position(), refLoc)+" {airport}", ref)
 	}
 	rt.Add("at {alt}", int(ac.Altitude()+50)/100*100)
 	return rt
@@ -398,6 +433,10 @@ func (s *Sim) keyUpPopupDetails(ac *Aircraft) *speech.RadioTransmission {
 	rt.Add("[at {alt}|{alt}|requesting {alt}]", ac.KeyUp.Popup.ReqAltitude)
 	rt.Add("[{actype}|we're {anactype}]", ac.AircraftType)
 	rt.Add(keyUpEquipmentSuffix(ac))
+	if ac.KeyUp.Popup.Layer {
+		rt.Add("[just to get through this layer, we'll cancel on top|just to climb through the clouds, " +
+			"we'll cancel once we're on top|only through the layer, we'll cancel IFR on top]")
+	}
 	rt.Type = speech.RadioTransmissionContact
 	return rt
 }
@@ -481,6 +520,20 @@ func (s *Sim) keyUpPopupCommand(ac *Aircraft, command string) (intent speech.Com
 		}
 		s.keyUpPopupFlightPlanCheck(ac)
 		return say("[cleared to {airport}|cleared to the {airport} airport]", limit), true, nil
+
+	case command == "CXLR" && p.LayerCalled && !p.LayerAcked:
+		// "IFR cancellation received": VFR again, still on flight
+		// following unless the controller ends it.
+		p.LayerAcked = true
+		ac.FlightRules = av.FlightRulesVFR
+		if ac.FlightPlan != nil {
+			ac.FlightPlan.Rules = av.FlightRulesVFR
+		}
+		ac.RequestedFlightFollowing = true
+		return say("[roger|roger, thanks]"), true, nil
+
+	case strings.HasPrefix(command, "RVF?") && p.Requested && ac.IsAirborne():
+		return say("[say again the routing|say again the route after radar vectors|I missed the fix after radar vectors, say again]"), true, nil
 
 	case strings.HasPrefix(command, "RVF") && p.Requested && ac.IsAirborne():
 		fix, _ := strings.CutSuffix(strings.TrimPrefix(command, "RVF"), "/ASF")
@@ -578,6 +631,7 @@ func (s *Sim) keyUpFlightFollowingCoach(ac *Aircraft, before keyUpCoachState, ex
 func (s *Sim) keyUpPopupUpdate(ac *Aircraft) {
 	p := &ac.KeyUp.Popup
 	s.keyUpPopupCall(ac)
+	s.keyUpPopupLayer(ac)
 	if p.AdviseAt > 0 && !p.Reported && ac.Altitude() >= float32(p.AdviseAt)-50 {
 		p.Reported = true
 		s.enqueuePilotTransmission(ac.ADSBCallsign, TCP(ac.ControllerFrequency), PendingTransmissionPopupReached)
@@ -602,6 +656,38 @@ func (s *Sim) keyUpPopupUpdate(ac *Aircraft) {
 	}
 }
 
+// keyUpPopupLayer has a pop-up that only wanted to get through the clouds
+// cancel IFR a few minutes after it is level on top, and the coach say so
+// if the controller doesn't answer.
+func (s *Sim) keyUpPopupLayer(ac *Aircraft) {
+	p := &ac.KeyUp.Popup
+	if !p.Layer || !p.Cleared || p.LayerAcked || !ac.IsAirborne() {
+		return
+	}
+	now := s.State.SimTime
+	if !p.LayerCalled {
+		if p.LayerCancelAt.IsZero() {
+			if alt, ok := ac.Nav.AssignedAltitude(); ok && ac.Altitude() > alt-100 && ac.Altitude() < alt+100 {
+				p.LayerCancelAt = now.Add(s.Rand.DurationRange(2*time.Minute, 5*time.Minute))
+			}
+			return
+		}
+		if now.After(p.LayerCancelAt) {
+			if tcp, ok := s.keyUpWithHuman(ac); ok && ac.IsAssociated() {
+				p.LayerCalled, p.LayerCalledAt = true, now
+				s.enqueuePilotTransmission(ac.ADSBCallsign, tcp, PendingTransmissionPopupCancel)
+			}
+		}
+		return
+	}
+	if now.Sub(p.LayerCalledAt) > 90*time.Second {
+		if tcp, ok := s.keyUpWithHuman(ac); ok {
+			s.keyUpHint(ac, tcp, hintPopupCancel, string(ac.ADSBCallsign)+
+				" cancelled IFR on top: answer \"IFR cancellation received\", then terminate or keep flight following")
+		}
+	}
+}
+
 // keyUpPopupTransmission renders KeyUp's pop-up and flight following
 // pilot transmissions.
 func (s *Sim) keyUpPopupTransmission(ac *Aircraft, t PendingTransmissionType) *speech.RadioTransmission {
@@ -615,6 +701,9 @@ func (s *Sim) keyUpPopupTransmission(ac *Aircraft, t PendingTransmissionType) *s
 		return s.keyUpPopupDetails(ac)
 	case PendingTransmissionPopupReached:
 		return speech.MakeContactTransmission("[level {alt}|reaching {alt}|at {alt} now]", ac.KeyUp.Popup.AdviseAt)
+	case PendingTransmissionPopupCancel:
+		return speech.MakeContactTransmission("[we're on top now, we'd like to cancel IFR|VFR on top, cancel IFR please|" +
+			"we're in the clear now, cancel our IFR]")
 	case PendingTransmissionFFCancel:
 		return speech.MakeContactTransmission("[we'll cancel flight following, thanks|we can cancel advisories, thanks|" +
 			"we're going to cancel flight following]")

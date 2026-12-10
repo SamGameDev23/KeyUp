@@ -83,6 +83,10 @@ func (s *Sim) requestRandomFlightFollowing() error {
 		if ac.IsAssociated() || ac.FlightRules != av.FlightRulesVFR || ac.RequestedFlightFollowing || !ac.IsAirborne() {
 			continue
 		}
+		if ac.KeyUp.Popup.Planned || ac.KeyUp.Popup.Requested {
+			// KeyUp: a pop-up IFR aircraft doesn't ask for flight following too.
+			continue
+		}
 		if ac.Altitude() < ac.DepartureAirportElevation()+500 &&
 			math.NMDistance2LL(ac.Position(), ac.DepartureAirportLocation()) < 1 {
 			// Barely off the ground at the departure airport.

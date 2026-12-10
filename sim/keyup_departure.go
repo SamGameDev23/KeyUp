@@ -253,6 +253,10 @@ func (s *Sim) keyUpRunGroundCommand(tcw TCW, ac *Aircraft, command string) (inte
 		d.HasRoute = true
 		return say("as filed"), true, nil
 
+	case strings.HasPrefix(command, "RVF?"):
+		// The fix was not understood (speech/stt/phraseology_keyup.go).
+		return say("[say again the routing|say again the route after radar vectors|I missed the fix after radar vectors, say again]"), true, nil
+
 	case strings.HasPrefix(command, "RVF"):
 		d.HasRoute = true
 		fix, asFiled := strings.CutSuffix(strings.TrimPrefix(command, "RVF"), "/ASF")
@@ -861,6 +865,8 @@ func keyUpTowerName(ap av.ICAOAirportCode) string {
 		return "Smyrna"
 	case "JWN":
 		return "John Tune"
+	case "BNA":
+		return "Nashville"
 	}
 	if a, ok := db.DB.Airports[ap]; ok && a.Name != "" {
 		return a.Name

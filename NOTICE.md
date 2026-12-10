@@ -103,6 +103,28 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-10: The rest of build B, and a second round of fixes after
+  testing it. VFR aircraft on flight following with ZME are handed off to
+  the TRACON on the way to a satellite and check in "..., 5,500, VFR to
+  ..." (new sim/keyup_centervfr.go; the overlay's "VFRFF" flow; a hook in
+  sim/spawn_inbound.go). VFR aircraft on flight following to Smyrna, John
+  Tune or Nashville ask to go to the tower a few miles out, and the coach
+  says so if they are still on the approach frequency close in; they read
+  back a pattern entry ("enter left downwind runway three two", "make
+  straight in runway two"), and the coach gives a tip when one goes to
+  the tower without one. VFR
+  overflights come down to their field once they are off the frequency
+  and leave the sim there. One pop-up in four only wants IFR to get
+  through the clouds and cancels on top; "IFR cancellation received" makes
+  it VFR again (sim/keyup_popup.go, sim/radio.go). Pop-ups go mostly to
+  the TRACON's own airports, give their position from those airports
+  only, always have Mode C, and are never asked to fly flight following
+  as well (sim/vfr.go). "Via radar vectors" with a fix that was not
+  understood makes the pilot ask for the routing again
+  (speech/stt/phraseology_keyup.go, sim/keyup_departure.go). A "Center VFR
+  on flight following" rate in the training traffic panel. The "Show
+  unsupported scenarios" setting has its own "KeyUp" section in the
+  settings window (cmd/vice/settings.go).
 - 2026-12-10: Fixes after testing build B. Pop-ups are aircraft of their
   own (sim/keyup_popup.go): VFR aircraft that come into the TRACON from
   outside, 42 nm from the main airport, flying toward a field outside,

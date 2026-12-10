@@ -146,6 +146,8 @@ const (
 	PendingTransmissionPopupDetails                                                    // KeyUp: the pop-up's request after "go ahead"
 	PendingTransmissionPopupReached                                                    // KeyUp: "level 3,000" when asked to advise reaching it
 	PendingTransmissionFFCancel                                                        // KeyUp: a VFR pilot cancels flight following
+	PendingTransmissionTowerSwitch                                                     // KeyUp: a VFR pilot asks to go to the tower
+	PendingTransmissionPopupCancel                                                     // KeyUp: a pop-up on top cancels IFR
 )
 
 // FutureFrequencyChange represents a pilot switching to a new frequency.
@@ -248,6 +250,10 @@ func (s *Sim) contactApplies(pc PendingContact) bool {
 		return ac.IsAirborne()
 	case PendingTransmissionFFCancel:
 		return ac.IsAirborne() && ac.IsAssociated()
+	case PendingTransmissionTowerSwitch:
+		return ac.IsAirborne() && ac.IsAssociated() && !ac.GotContactTower
+	case PendingTransmissionPopupCancel:
+		return ac.IsAirborne() && ac.IsAssociated() && ac.FlightRules == av.FlightRulesIFR
 	case PendingTransmissionCenterRequest:
 		return ac.IsAssociated() && ac.FlightPlan != nil && ac.FlightPlan.HandoffController == "" &&
 			TCP(ac.ControllerFrequency) == TCP(ac.FlightPlan.TrackingController)
@@ -926,8 +932,11 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 		rt = s.keyUpCenterRequestTransmission(ac)
 
 	case PendingTransmissionPopupRequest, PendingTransmissionPopupDetails, PendingTransmissionPopupReached,
-		PendingTransmissionFFCancel:
+		PendingTransmissionFFCancel, PendingTransmissionPopupCancel:
 		rt = s.keyUpPopupTransmission(ac, pc.Type)
+
+	case PendingTransmissionTowerSwitch:
+		rt = s.keyUpTowerSwitchTransmission(ac)
 
 	case PendingTransmissionArrival:
 		rt = ac.ContactMessage()

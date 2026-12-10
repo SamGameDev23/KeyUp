@@ -71,6 +71,15 @@ type KeyUpArrival struct {
 	// Popup is a pop-up IFR request, and flight following (keyup_popup.go).
 	Popup KeyUpPopup
 
+	// CenterVFR is set on a VFR aircraft on flight following that center
+	// hands off; TowerSwitchAsked once a VFR pilot asked to go to the tower
+	// of his destination; VFRDescending once a VFR overflight started down
+	// to its field (keyup_centervfr.go).
+	CenterVFR, TowerSwitchAsked, VFRDescending bool
+	// PatternEntry is set once the controller gave a VFR aircraft a
+	// pattern entry (keyup_centervfr.go).
+	PatternEntry bool
+
 	// AdvisoryApproved is set once the controller approved the change to
 	// the advisory frequency.
 	AdvisoryApproved bool
@@ -139,6 +148,9 @@ func faaID(icao av.ICAOAirportCode) string {
 // lands at the facility's own airport: "at six thousand, inbound
 // Murfreesboro".
 func (s *Sim) keyUpInboundAirport(ac *Aircraft, rt *speech.RadioTransmission) {
+	if s.keyUpCenterVFRCheckIn(ac, rt) {
+		return
+	}
 	if ac.TypeOfFlight != av.FlightTypeArrival || ac.ArrivalAirport == "" || faaID(ac.ArrivalAirport) == s.State.Facility {
 		return
 	}
@@ -160,6 +172,9 @@ func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (i
 	if ac, ok := s.Aircraft[callsign]; ok {
 		if intent, handled, err := s.keyUpPopupCommand(ac, command); handled {
 			return intent, true, err
+		}
+		if intent, handled := s.keyUpPatternEntry(tcw, ac, command); handled {
+			return intent, true, nil
 		}
 	}
 	switch {
@@ -438,6 +453,9 @@ func (s *Sim) keyUpUpdate() {
 		k := &ac.KeyUp
 		s.keyUpDepartureUpdate(ac)
 		s.keyUpPopupUpdate(ac)
+		if s.keyUpVFRArrivalUpdate(ac); s.Aircraft[callsign] == nil {
+			continue // it left the sim at its field
+		}
 		if !k.WeatherReportAt.IsZero() && now.After(k.WeatherReportAt) {
 			k.WeatherReportAt = Time{}
 			tcp := TCP(ac.ControllerFrequency)

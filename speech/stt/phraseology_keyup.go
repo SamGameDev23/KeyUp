@@ -92,7 +92,6 @@ func (p *phraseology) defineKeyUpRules() {
 	// Build B: pop-up IFR and flight following (sim/keyup_popup.go).
 	ga := func(captured) string { return "GA" }
 	p.command("go ahead [with] [a|the|your] [vfr|ifr|pop up|popup|pop-up] request", ga)
-	p.command("go ahead [with] [a|the|your] i f [r] request", ga)
 	p.command("go ahead with [a|the|your] {misheard_words} request", ga)
 	p.command("say [your] request", ga)
 	p.command("say [your] intentions", ga)
@@ -115,6 +114,35 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("[via] radar vectors [to] {fix} [vor] [via] [vor] [then|than] as filed", rvfASF)
 	p.command("[via] radar vectors [to] {fix} v o r", rvf)
 	p.command("[via] radar vectors [to] {fix} v o r [then|than] as filed", rvfASF)
+	// Pattern entries for a VFR aircraft to an airport with a tower (Sam,
+	// 10-12): "enter left downwind runway three two", "make straight in
+	// runway two" → PE/<side><leg>/<runway>, side L, R or none, leg D
+	// (downwind), B (base), T (traffic) or S (straight in).
+	pe := func(leg string) func(captured) string {
+		return func(c captured) string {
+			side := ""
+			if c.said("left") {
+				side = "L"
+			} else if c.said("right") {
+				side = "R"
+			}
+			rwy := ""
+			if c.has(0) {
+				rwy = fmt.Sprint(c.int(0))
+			}
+			return "PE/" + side + leg + "/" + rwy
+		}
+	}
+	p.command("enter [the] [left|right] downwind [for|to] [runway {runway_number}]", pe("D"))
+	p.command("enter [the] [left|right] base [for|to] [runway {runway_number}]", pe("B"))
+	p.command("make [a] left|right traffic [for|to] [runway {runway_number}]", pe("T"))
+	p.command("make [a] straight in [for|to] [runway {runway_number}]", pe("S"))
+
+	// The fix after "radar vectors" not understood: the pilot asks for the
+	// routing again instead of leaving it out of the readback.
+	p.command("[via] radar vectors [to] {misheard_words}", cmd("RVF?"))
+	p.command("[via] radar vectors [to] {misheard_words} [then|than] as filed", cmd("RVF?/ASF"))
+	p.command("[via] radar vectors [then|than] as filed", cmd("RVF?/ASF"))
 	p.command("departure [is] [on] this frequency", cmd("DTF"))
 	p.command("departure frequency [is] [on] this frequency", cmd("DTF"))
 	p.command("departure frequency [is] {frequency}", cmd("DTF"))

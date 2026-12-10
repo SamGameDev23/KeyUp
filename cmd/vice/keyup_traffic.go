@@ -20,9 +20,14 @@ import (
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/sim"
+	"github.com/mmp/vice/util"
 
 	"github.com/AllenDang/cimgui-go/imgui"
 )
+
+// keyUpCenterVFRFlow is the inbound flow of VFR aircraft on flight
+// following that center hands off (sim/keyup_centervfr.go).
+const keyUpCenterVFRFlow = "VFRFF"
 
 // keyUpBaseRates are a scenario's own rates, kept the first time the
 // panel sees it (by facility and scenario name), for the presets.
@@ -151,6 +156,9 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string) bool {
 		} else {
 			cfg.KeyUpPopupRate, cfg.VFFRequestRate = 4, 3
 		}
+		if r, ok := cfg.InboundFlowRates[keyUpCenterVFRFlow]; ok {
+			r["overflights"] = util.Select(satelliteFactor == 1, float32(0.5), float32(2))
+		}
 		changed = true
 	}
 
@@ -219,6 +227,13 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string) bool {
 	if imgui.SliderIntV("Flight following requests / hour", &ff, 0, 30, "%d", imgui.SliderFlagsNone) {
 		cfg.VFFRequestRate = ff
 		changed = true
+	}
+	if r, ok := cfg.InboundFlowRates[keyUpCenterVFRFlow]; ok {
+		rate := r["overflights"]
+		if imgui.SliderFloatV("Center VFR on flight following / hour", &rate, 0, 10, "%.1f", imgui.SliderFlagsNone) {
+			r["overflights"] = rate
+			changed = true
+		}
 	}
 	popup := cfg.KeyUpPopupRate
 	if imgui.SliderIntV("Pop-up IFR requests / hour", &popup, 0, 30, "%d", imgui.SliderFlagsNone) {
