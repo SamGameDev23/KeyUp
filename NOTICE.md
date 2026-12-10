@@ -103,6 +103,29 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-10 (evening): Fixes after testing all of build B. Speech
+  recognition: the airports in and around the TRACON by the names
+  controllers use (new speech/stt/keyup_airports.go, speech/stt/names.go),
+  "cleared to X via ..." is a clearance limit and never a direct to X
+  (speech/stt/phraseology_keyup.go), "stand by" gets no answer, "the field
+  is at your seven o'clock, about a mile" is understood, and all approaches
+  of an airport without an active runway can be expected
+  (speech/stt/context.go). A pilot asks when the clearance limit is another
+  airport than his destination (sim/keyup_popup.go,
+  sim/keyup_departure.go). Route fixes also come from an unassociated
+  plan with the callsign, and a fix that is not understood is written to
+  the log with the fixes speech recognition knew (sim/keyup_sttfixes.go,
+  sim/keyup_uncontrolled.go). "Nine approach" counts as Nashville for the
+  coach (sim/keyup_coach.go). The flight plan window makes up no route for
+  a pop-up or from approach fixes, and keeps a VFR plan VFR when ALT is
+  left empty (cmd/vice/keyup_fpwindow.go, sim/state.go). A digit and a
+  click on any track sets its leader line (stars/commands.go). One
+  "Traffic" panel with a line per kind of traffic in aircraft an hour,
+  each with a checkbox; vice's own tables under "Advanced"
+  (cmd/vice/keyup_traffic.go, launchcontrol.go, simconfig.go). A KeyUp VFR
+  aircraft off the frequency flies to its field itself; a pop-up that
+  cancelled IFR on top is no longer an IFR arrival (sim/keyup_centervfr.go,
+  sim/keyup_popup.go).
 - 2026-12-10: The rest of build B, and a second round of fixes after
   testing it. VFR aircraft on flight following with ZME are handed off to
   the TRACON on the way to a satellite and check in "..., 5,500, VFR to

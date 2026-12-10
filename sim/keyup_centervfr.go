@@ -19,6 +19,7 @@ package sim
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	av "github.com/mmp/vice/aviation"
@@ -130,6 +131,19 @@ func (s *Sim) keyUpVFRArrivalUpdate(ac *Aircraft) {
 	}
 	if withHuman {
 		return
+	}
+	// Off the frequency, a KeyUp VFR aircraft flies to its field itself,
+	// even if it was left on a heading or sent somewhere else (a vector
+	// for traffic, a direct for a pop-up that went back to VFR).
+	if k.CenterVFR || k.Popup.Planned || k.Popup.Requested {
+		_, onHeading := ac.Nav.AssignedHeading()
+		toDest := slices.ContainsFunc(ac.Nav.Waypoints, func(wp av.Waypoint) bool { return wp.Fix == string(ac.ArrivalAirport) })
+		if onHeading || !toDest {
+			hdg := math.TrueToMagnetic(math.Heading2LL(ac.Position(), dest.Location), ac.Nav.FlightState.MagneticVariation)
+			if cur, ok := ac.Nav.AssignedHeading(); !ok || math.HeadingDifference(float32(cur), float32(hdg)) > 3 {
+				ac.Nav.AssignHeading(hdg, av.TurnClosest, s.State.SimTime.NavTime(), 0)
+			}
+		}
 	}
 	if dist < 10 && !k.VFRDescending {
 		k.VFRDescending = true

@@ -156,9 +156,12 @@ func keyUpEquipmentSuffix(aircraftType string) string {
 // flights only "/. STAR" (from present position, then the STAR); those get
 // a made-up route that looks filed: a VOR or two between the departure
 // and destination airports, the fix the aircraft comes in over, the STAR.
+// Never for a pop-up, whose plan is the controller's own, and never from
+// the fixes of an approach the aircraft was given (Sam, 10-12: N4744L
+// showed UROGE JOGUB WEPKA, the RNAV 1 approach at M54).
 func keyUpDisplayRoute(callsign av.ADSBCallsign, fp *sim.FlightPlan, trk *sim.Track) string {
 	route := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(fp.Route), "/."))
-	if fp.Rules != av.FlightRulesIFR || trk == nil || len(strings.Fields(route)) > 1 {
+	if fp.Rules != av.FlightRulesIFR || trk == nil || trk.KeyUpPopup || len(strings.Fields(route)) > 1 {
 		return route
 	}
 	if r, ok := keyUpGeneratedRoutes[callsign]; ok {
@@ -167,6 +170,9 @@ func keyUpDisplayRoute(callsign av.ADSBCallsign, fp *sim.FlightPlan, trk *sim.Tr
 
 	var fixes []string
 	for _, fix := range trk.RouteFixes {
+		if trk.Approach != "" {
+			break // the route fixes are the approach's now
+		}
 		if fix == "" || strings.HasPrefix(fix, "_") || fix == string(fp.ArrivalAirport) ||
 			fix == string(fp.DepartureAirport) || fix == route {
 			continue
@@ -408,8 +414,9 @@ func (w *keyUpFlightPlanWindow) spec() (sim.FlightPlanSpecifier, string) {
 	if !ok {
 		return spec, "ALT: hundreds of feet (110) or VFR/025"
 	}
-	if creating && strings.TrimSpace(w.alt) == "" {
-		// Without an altitude a new plan is VFR, and gets a VFR code.
+	if strings.TrimSpace(w.alt) == "" {
+		// Without an altitude a new plan is VFR, and gets a VFR code; an
+		// existing plan keeps its rules (a VFR plan shows an empty ALT).
 	} else if creating || rules != w.loadedRules {
 		spec.Rules.Set(rules)
 	}
@@ -422,7 +429,9 @@ func (w *keyUpFlightPlanWindow) spec() (sim.FlightPlanSpecifier, string) {
 // saved notes that the fields are now the flight plan. (The sim state
 // that the window loads from may not have the change yet.)
 func (w *keyUpFlightPlanWindow) saved() {
-	w.loadedRules, _, _ = keyUpParseAltitude(w.alt)
+	if strings.TrimSpace(w.alt) != "" {
+		w.loadedRules, _, _ = keyUpParseAltitude(w.alt)
+	}
 	if w.acid == "" {
 		if strings.TrimSpace(w.alt) == "" {
 			w.loadedRules = av.FlightRulesVFR // as spec() left it

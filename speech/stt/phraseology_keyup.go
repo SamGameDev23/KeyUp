@@ -82,9 +82,18 @@ func (p *phraseology) defineKeyUpRules() {
 	// the clearance on the ground, and the release.
 	cmd := func(code string) func(captured) string { return func(captured) string { return code } }
 	p.command("[standby] clearance on request [standby] [number {digit}]", cmd("CORQ"))
-	p.command("cleared [to] [the] {airport} [airport]", func(c captured) string { return "CLRT" + fmt.Sprint(c.values[0]) })
+	clrt := func(c captured) string { return "CLRT" + fmt.Sprint(c.values[0]) }
+	p.command("cleared [to] [the] {airport} [airport|field]", clrt)
+	// "Cleared to X via ..." is a clearance limit, never a direct to X,
+	// even when X is also a VOR (Nashville); "cleared direct X" and
+	// "direct X" stay directs (Sam, 10-12).
+	p.command("cleared [to] [the] {airport} [airport|field] via", clrt)
 	// The destination not understood: the flight plan's is meant.
-	p.command("cleared [to] [the] {misheard_words} airport", cmd("CLRT"))
+	p.command("cleared [to] [the] {misheard_words} airport|field", cmd("CLRT"))
+	p.command("cleared [to] [the] {misheard_words} [airport|field] via", cmd("CLRT"))
+	// ...also when the name came out as a word the decoder knows
+	// ("cleared to london airport via": Lebanon, Sam 10-12).
+	p.command("cleared [to] [the] {any_word} airport|field [via]", cmd("CLRT"))
 	expect := func(c captured) string { return "EXP" + strconv.Itoa(c.int(0)) }
 	p.command("expect {altitude} [in] [{minutes}] [minutes] after departure", expect)
 	p.command("expect {altitude} {misheard_words} after departure", expect)
@@ -114,6 +123,23 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("[via] radar vectors [to] {fix} [vor] [via] [vor] [then|than] as filed", rvfASF)
 	p.command("[via] radar vectors [to] {fix} v o r", rvf)
 	p.command("[via] radar vectors [to] {fix} v o r [then|than] as filed", rvfASF)
+	// "Stand by": the pilot waits and says nothing (Sam, 10-12).
+	p.remark(kindInformational, "[please] stand by|standby [one|for now]")
+
+	// Where the field is, as controllers say it to a VFR aircraft: "the
+	// field is now at your nine o'clock, about a mile, report it in sight"
+	// (vice's rules in phraseology_radio.go miss "now", "about" and "a
+	// mile").
+	fieldAt := func(c captured) string { return fmt.Sprintf("AP/%d/%d", c.int(0), c.int(1)) }
+	fieldAtMile := func(c captured) string { return fmt.Sprintf("AP/%d/1", c.int(0)) }
+	// (Only with "about": the rest is vice's rule, which keeps a landmark
+	// from being taken for the field; "now" or "a mile" alone matched one.)
+	fieldReport := " [report] [it|the] [field|airport] [in sight]"
+	p.command("[the] field|airport [is] [now] [at] [your] {clock} o'clock [and] about|approximately|around {miles} [miles|mile]"+fieldReport,
+		fieldAt).in(categoryLandmark)
+	p.command("[the] field|airport [is] [now] [at] [your] {clock} o'clock [and] about|approximately|around a|one mile"+fieldReport,
+		fieldAtMile).in(categoryLandmark)
+
 	// Pattern entries for a VFR aircraft to an airport with a tower (Sam,
 	// 10-12): "enter left downwind runway three two", "make straight in
 	// runway two" → PE/<side><leg>/<runway>, side L, R or none, leg D

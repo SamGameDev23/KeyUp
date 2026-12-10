@@ -200,6 +200,9 @@ func keyUpSaysFacility(said, radioName string) bool {
 		}
 		if (w == "approach" || w == "departure" || w == "center") && i > 0 {
 			prev := words[i-1]
+			if slices.Contains(keyUpFacilityMisheard[city], prev) {
+				return true // "nine approach": Nashville as speech recognition often writes it
+			}
 			if !notFacility[prev] && !strings.ContainsAny(prev, "0123456789") && !keyUpNumberWords[prev] {
 				return true
 			}
@@ -207,6 +210,10 @@ func keyUpSaysFacility(said, radioName string) bool {
 	}
 	return false
 }
+
+// keyUpFacilityMisheard are words speech recognition writes for a
+// facility's name (Sam, 10-12).
+var keyUpFacilityMisheard = map[string][]string{"nashville": {"nine", "niner", "nash", "national", "nashfield"}}
 
 var keyUpNumberWords = map[string]bool{"zero": true, "one": true, "two": true, "three": true, "four": true,
 	"five": true, "six": true, "seven": true, "eight": true, "nine": true, "niner": true, "left": true,

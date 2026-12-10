@@ -520,55 +520,63 @@ func (c *NewSimConfiguration) DrawConfigurationUI(p platform.Platform, config *C
 	// operations for realism isn't offering them to anybody, so a section with
 	// nothing but that in it doesn't appear at all.
 	lc := &c.ScenarioSpec.LaunchConfig
-	keyUpTrafficPanel(lc, c.Facility, "new "+c.Facility+"/"+c.GroupName+"/"+c.ScenarioName) // KeyUp: the training traffic, with presets
-	if lc.HaveWorkedDepartures() {
-		headerText := "Departures###departures"
-		if lc.TrafficSource == sim.TrafficSourceScenario {
-			headerText = fmt.Sprintf("Departures (Total: %d/hr)###departures",
-				int(lc.WorkedDepartureRate()+0.5))
-		}
-		if imgui.CollapsingHeaderBoolPtr(headerText, nil) {
-			drawDepartureUI(lc, p)
-			imgui.Spacing()
-		}
-	}
+	// KeyUp: all of the traffic in one place, a line for each kind; vice's
+	// own tables below it, under "Advanced".
+	_, keyUpAdvanced := keyUpTrafficPanel(lc, c.Facility, "new "+c.Facility+"/"+c.GroupName+"/"+c.ScenarioName)
+	if keyUpAdvanced {
+		imgui.Indent()
 
-	if lc.HaveWorkedArrivals() {
-		headerText := "Arrivals###arrivals"
-		if lc.TrafficSource == sim.TrafficSourceScenario {
-			headerText = fmt.Sprintf("Arrivals (Total: %d/hr)###arrivals",
-				int(lc.WorkedArrivalRate()+0.5))
+		if lc.HaveWorkedDepartures() {
+			headerText := "Departures###departures"
+			if lc.TrafficSource == sim.TrafficSourceScenario {
+				headerText = fmt.Sprintf("Departures (Total: %d/hr)###departures",
+					int(lc.WorkedDepartureRate()+0.5))
+			}
+			if imgui.CollapsingHeaderBoolPtr(headerText, nil) {
+				drawDepartureUI(lc, p)
+				imgui.Spacing()
+			}
 		}
-		if imgui.CollapsingHeaderBoolPtr(headerText, nil) {
-			drawArrivalUI(lc, p)
-			imgui.Spacing()
-		}
-	}
 
-	// VFR Departures remain independent of the IFR traffic source.
-	if len(lc.VFRAirportRates) > 0 {
-		vfrRate := util.ReduceSeq(util.SortedMapValues(lc.VFRAirportRates), 0, func(rate, sum float32) float32 {
-			return sum + max(rate*lc.VFRDepartureRateScale, 0)
-		})
-		headerText := fmt.Sprintf(
-			"VFR Departures (%d/hr)###vfrdepartures",
-			int(vfrRate+0.5),
-		)
-		if imgui.CollapsingHeaderBoolPtr(headerText, nil) {
-			drawVFRDepartureUI(lc, p)
-			imgui.Spacing()
+		if lc.HaveWorkedArrivals() {
+			headerText := "Arrivals###arrivals"
+			if lc.TrafficSource == sim.TrafficSourceScenario {
+				headerText = fmt.Sprintf("Arrivals (Total: %d/hr)###arrivals",
+					int(lc.WorkedArrivalRate()+0.5))
+			}
+			if imgui.CollapsingHeaderBoolPtr(headerText, nil) {
+				drawArrivalUI(lc, p)
+				imgui.Spacing()
+			}
 		}
-	}
 
-	// Overflights (collapsible)
-	if lc.HaveWorkedOverflights() {
-		ofRate := lc.WorkedOverflightRate()
-		headerText := fmt.Sprintf("Overflights (%d/hr)###overflights", int(ofRate+0.5))
-		if imgui.CollapsingHeaderBoolPtr(headerText, nil) {
-			drawOverflightUI(lc, p)
-			imgui.Spacing()
+		// VFR Departures remain independent of the IFR traffic source.
+		if len(lc.VFRAirportRates) > 0 {
+			vfrRate := util.ReduceSeq(util.SortedMapValues(lc.VFRAirportRates), 0, func(rate, sum float32) float32 {
+				return sum + max(rate*lc.VFRDepartureRateScale, 0)
+			})
+			headerText := fmt.Sprintf(
+				"VFR Departures (%d/hr)###vfrdepartures",
+				int(vfrRate+0.5),
+			)
+			if imgui.CollapsingHeaderBoolPtr(headerText, nil) {
+				drawVFRDepartureUI(lc, p)
+				imgui.Spacing()
+			}
 		}
-	}
+
+		// Overflights (collapsible)
+		if lc.HaveWorkedOverflights() {
+			ofRate := lc.WorkedOverflightRate()
+			headerText := fmt.Sprintf("Overflights (%d/hr)###overflights", int(ofRate+0.5))
+			if imgui.CollapsingHeaderBoolPtr(headerText, nil) {
+				drawOverflightUI(lc, p)
+				imgui.Spacing()
+			}
+		}
+
+		imgui.Unindent()
+	} // KeyUp: end of "Advanced"
 
 	// Emergency rate (always visible)
 	imgui.Spacing()

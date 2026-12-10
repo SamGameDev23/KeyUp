@@ -239,6 +239,7 @@ func makeDerivedState(s *Sim) DerivedState {
 			RequestedFlightFollowing:  ac.RequestedFlightFollowing,
 			RadarLost:                 ac.KeyUp.Landed || ac.keyUpOnGroundForClearance(),
 			KeyUpGround:               ac.keyUpOnGroundForClearance() || (ac.KeyUp.Landed && !ac.KeyUp.IFRCancelled),
+			KeyUpPopup:                ac.KeyUp.Popup.Planned || ac.KeyUp.Popup.Requested,
 			KeyUpTowerRequest:         ac.KeyUp.Dep.TowerRequested && !ac.Released && !ac.IsAirborne(),
 			VirtuallyControlled: ac.FlightPlan != nil &&
 				s.isVirtualController(ac.FlightPlan.TrackingController),
@@ -575,6 +576,9 @@ type Track struct {
 	// satellite that is talking to the controller about its clearance or
 	// release; the scope shows it in top-down mode (Ctrl+T).
 	KeyUpGround bool
+	// KeyUpPopup is set on a pop-up IFR aircraft (keyup_popup.go): its
+	// flight plan is the controller's, never one made up for display.
+	KeyUpPopup bool
 	// KeyUpTowerRequest is set while the tower of a satellite waits for an
 	// answer to its release request on the landline.
 	KeyUpTowerRequest   bool

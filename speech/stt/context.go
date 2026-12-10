@@ -175,7 +175,10 @@ func (t *Transcriber) BuildAircraftContext(
 		// Build candidate approaches for arrivals and local departures
 		// (departures arriving at a TRACON airport need approach commands too)
 		_, arrivingLocally := state.ArrivalAirports[trk.ArrivalAirport]
-		if trk.ArrivalAirport != "" && (trk.IsArrival() || arrivingLocally) {
+		// KeyUp: or to any airport of the facility, such as a pop-up or a
+		// flight following aircraft going to Nashville in SATS.
+		_, facilityAirport := state.Airports[trk.ArrivalAirport]
+		if trk.ArrivalAirport != "" && (trk.IsArrival() || arrivingLocally || facilityAirport) {
 			sttAc.CandidateApproaches = make(map[string]string)
 			sttAc.CandidateVisualApproaches = make(map[string]string)
 			sttAc.ApproachFixes = make(map[string]map[string]string)
@@ -229,6 +232,14 @@ func (t *Transcriber) BuildAircraftContext(
 					}
 				}
 			}
+		}
+
+		// KeyUp: an airport with no active arrival runway in the scenario
+		// (Nashville in SATS, a satellite without a flow): all of its
+		// approaches, and visuals to all of its runways, so that a pop-up
+		// can expect any of them (Sam, 10-12).
+		if sttAc.CandidateApproaches != nil && len(sttAc.CandidateApproaches) == 0 {
+			keyUpAllApproaches(&sttAc, state, trk.ArrivalAirport)
 		}
 
 		// Key by telephony (spoken callsign). Use the true CWT category

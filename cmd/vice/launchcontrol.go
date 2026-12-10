@@ -172,261 +172,346 @@ func (lc *LaunchControlWindow) Draw(p platform.Platform, config *Config) {
 		func(slot sim.DepartureLaunchSlot) bool { return slot.Rules == av.FlightRulesVFR })
 
 	changed := false
-	// KeyUp: all of the training traffic in one place, with presets.
-	changed = keyUpTrafficPanel(&lc.client.State.LaunchConfig, lc.client.State.Facility,
-		fmt.Sprintf("launch %p", lc.client)) || changed
+	// KeyUp: all of the traffic in one place, a line for each kind; vice's
+	// own tables below it, under "Advanced".
+	keyUpChanged, keyUpAdvanced := keyUpTrafficPanel(&lc.client.State.LaunchConfig, lc.client.State.Facility,
+		fmt.Sprintf("launch %p", lc.client))
+	changed = keyUpChanged || changed
+	if keyUpAdvanced {
+		imgui.Indent()
 
-	// Departures section - check DepartureMode
-	if imgui.CollapsingHeaderBoolPtr("Departures", nil) {
-		imgui.Text("Aircraft spawn:")
-		imgui.SameLine()
-		if imgui.RadioButtonIntPtr("Manual##dep", &lc.client.State.LaunchConfig.DepartureMode, sim.LaunchManual) {
-			lc.client.SetLaunchConfig(lc.client.State.LaunchConfig)
-		}
-		imgui.SameLine()
-		if imgui.RadioButtonIntPtr("Automatic##dep", &lc.client.State.LaunchConfig.DepartureMode, sim.LaunchAutomatic) {
-			lc.client.SetLaunchConfig(lc.client.State.LaunchConfig)
-		}
-
-		if lc.client.State.LaunchConfig.DepartureMode == sim.LaunchManual {
-			ndep := util.ReduceSlice(ifrSlots, 0, func(slot sim.DepartureLaunchSlot, n int) int {
-				return n + lc.launchCounts[departureSlotKey(slot)]
-			})
-			imgui.Text(fmt.Sprintf("Departures: %d total", ndep))
-
-			// The slots arrive sorted by airport, runway, and category.
-			// Find the maximum number of slots for any airport.
-			maxCategories, curCategories := 0, 1
-			lastAp := av.ICAOAirportCode("")
-			for _, slot := range ifrSlots {
-				if slot.Airport != lastAp {
-					maxCategories = max(maxCategories, curCategories)
-					curCategories = 1
-					lastAp = slot.Airport
-				} else {
-					curCategories++
-				}
+		// Departures section - check DepartureMode
+		if imgui.CollapsingHeaderBoolPtr("Departures", nil) {
+			imgui.Text("Aircraft spawn:")
+			imgui.SameLine()
+			if imgui.RadioButtonIntPtr("Manual##dep", &lc.client.State.LaunchConfig.DepartureMode, sim.LaunchManual) {
+				lc.client.SetLaunchConfig(lc.client.State.LaunchConfig)
+			}
+			imgui.SameLine()
+			if imgui.RadioButtonIntPtr("Automatic##dep", &lc.client.State.LaunchConfig.DepartureMode, sim.LaunchAutomatic) {
+				lc.client.SetLaunchConfig(lc.client.State.LaunchConfig)
 			}
 
-			nColumns := min(3, max(1, maxCategories))
-			if len(ifrSlots) > 0 &&
-				imgui.BeginTableV("dep", int32(1+9*nColumns), flags, imgui.Vec2{tableScale * float32(100+450*nColumns), 0}, 0.0) {
-				imgui.TableSetupColumn("Airport")
-				for range nColumns {
-					imgui.TableSetupColumn("Rwy")
-					imgui.TableSetupColumn("Category")
-					imgui.TableSetupColumn("#")
-					imgui.TableSetupColumn("Type")
-					imgui.TableSetupColumn("Exit")
-					imgui.TableSetupColumn("MIT")
-					imgui.TableSetupColumn("Time")
-					imgui.TableSetupColumn("")
-					imgui.TableSetupColumn("")
-				}
-				imgui.TableHeadersRow()
+			if lc.client.State.LaunchConfig.DepartureMode == sim.LaunchManual {
+				ndep := util.ReduceSlice(ifrSlots, 0, func(slot sim.DepartureLaunchSlot, n int) int {
+					return n + lc.launchCounts[departureSlotKey(slot)]
+				})
+				imgui.Text(fmt.Sprintf("Departures: %d total", ndep))
 
+				// The slots arrive sorted by airport, runway, and category.
+				// Find the maximum number of slots for any airport.
+				maxCategories, curCategories := 0, 1
 				lastAp := av.ICAOAirportCode("")
-				curColumn := 0
 				for _, slot := range ifrSlots {
 					if slot.Airport != lastAp {
-						imgui.TableNextRow()
+						maxCategories = max(maxCategories, curCategories)
+						curCategories = 1
 						lastAp = slot.Airport
-						curColumn = 0
+					} else {
+						curCategories++
+					}
+				}
 
+				nColumns := min(3, max(1, maxCategories))
+				if len(ifrSlots) > 0 &&
+					imgui.BeginTableV("dep", int32(1+9*nColumns), flags, imgui.Vec2{tableScale * float32(100+450*nColumns), 0}, 0.0) {
+					imgui.TableSetupColumn("Airport")
+					for range nColumns {
+						imgui.TableSetupColumn("Rwy")
+						imgui.TableSetupColumn("Category")
+						imgui.TableSetupColumn("#")
+						imgui.TableSetupColumn("Type")
+						imgui.TableSetupColumn("Exit")
+						imgui.TableSetupColumn("MIT")
+						imgui.TableSetupColumn("Time")
+						imgui.TableSetupColumn("")
+						imgui.TableSetupColumn("")
+					}
+					imgui.TableHeadersRow()
+
+					lastAp := av.ICAOAirportCode("")
+					curColumn := 0
+					for _, slot := range ifrSlots {
+						if slot.Airport != lastAp {
+							imgui.TableNextRow()
+							lastAp = slot.Airport
+							curColumn = 0
+
+							imgui.TableNextColumn()
+							imgui.Text(string(slot.Airport))
+						} else if curColumn+1 == nColumns {
+							curColumn = 0
+							imgui.TableNextRow()
+							imgui.TableNextColumn()
+						} else {
+							curColumn++
+						}
+
+						imgui.TableNextColumn()
+						imgui.Text(slot.Runway.Base())
+						imgui.TableNextColumn()
+						imgui.Text(slot.Category)
+
+						slotKey := departureSlotKey(slot)
+						imgui.PushIDStr(slotKey)
+
+						imgui.TableNextColumn()
+						imgui.Text(strconv.Itoa(lc.launchCounts[slotKey]))
+
+						if slot.Callsign != "" {
+							imgui.TableNextColumn()
+							imgui.Text(slot.AircraftType)
+
+							imgui.TableNextColumn()
+							imgui.Text(slot.Exit)
+
+							mitAndTime(slot.Position, lc.lastRunwayDeparture[string(slot.Airport)+"/"+string(slot.Runway)])
+
+							launchButton(slot, slotKey)
+						} else {
+							for range 6 {
+								imgui.TableNextColumn()
+							}
+						}
+
+						imgui.PopID()
+					}
+
+					imgui.EndTable()
+				}
+			} else {
+				changed = drawDepartureUI(&lc.client.State.LaunchConfig, p) || changed
+			}
+		}
+
+		// VFR Departures section - check DepartureMode
+		if len(lc.client.State.LaunchConfig.VFRAirportRates) > 0 && imgui.CollapsingHeaderBoolPtr("VFR Departures", nil) {
+			imgui.Text("Aircraft spawn:")
+			imgui.SameLine()
+			if imgui.RadioButtonIntPtr("Manual##vfrdep", &lc.client.State.LaunchConfig.DepartureMode, sim.LaunchManual) {
+				lc.client.SetLaunchConfig(lc.client.State.LaunchConfig)
+			}
+			imgui.SameLine()
+			if imgui.RadioButtonIntPtr("Automatic##vfrdep", &lc.client.State.LaunchConfig.DepartureMode, sim.LaunchAutomatic) {
+				lc.client.SetLaunchConfig(lc.client.State.LaunchConfig)
+			}
+
+			if lc.client.State.LaunchConfig.DepartureMode == sim.LaunchManual {
+				ndep := util.ReduceSlice(vfrSlots, 0, func(slot sim.DepartureLaunchSlot, n int) int {
+					return n + lc.launchCounts[departureSlotKey(slot)]
+				})
+				imgui.Text(fmt.Sprintf("VFR Departures: %d total", ndep))
+
+				if !lc.client.State.LaunchConfig.HaveVFRReportingRegions {
+					imgui.BeginDisabled()
+				}
+				if imgui.Button("Request Flight Following") {
+					lc.client.RequestFlightFollowing()
+				}
+				if imgui.IsItemHovered() {
+					if lc.client.State.LaunchConfig.HaveVFRReportingRegions {
+						imgui.SetTooltip("Request VFR flight following from a random VFR aircraft")
+					} else {
+						imgui.SetTooltip("No flight following airspace configured for this scenario")
+					}
+				}
+				if !lc.client.State.LaunchConfig.HaveVFRReportingRegions {
+					imgui.EndDisabled()
+				}
+
+				nColumns := min(2, max(1, len(vfrSlots)))
+				if len(vfrSlots) > 0 &&
+					imgui.BeginTableV("vfrdep", int32(9*nColumns), flags, imgui.Vec2{tableScale * float32(100+450*nColumns), 0}, 0.0) {
+					for range nColumns {
+						imgui.TableSetupColumn("Airport")
+						imgui.TableSetupColumn("Rwy")
+						imgui.TableSetupColumn("#")
+						imgui.TableSetupColumn("Dest.")
+						imgui.TableSetupColumn("Type")
+						imgui.TableSetupColumn("MIT")
+						imgui.TableSetupColumn("Time")
+						imgui.TableSetupColumn("")
+						imgui.TableSetupColumn("")
+					}
+					imgui.TableHeadersRow()
+					imgui.TableNextRow()
+
+					for i, slot := range vfrSlots {
+						if i%nColumns == 0 {
+							imgui.TableNextRow()
+						}
+
+						slotKey := departureSlotKey(slot)
+						imgui.PushIDStr(slotKey)
 						imgui.TableNextColumn()
 						imgui.Text(string(slot.Airport))
-					} else if curColumn+1 == nColumns {
-						curColumn = 0
-						imgui.TableNextRow()
 						imgui.TableNextColumn()
-					} else {
-						curColumn++
-					}
-
-					imgui.TableNextColumn()
-					imgui.Text(slot.Runway.Base())
-					imgui.TableNextColumn()
-					imgui.Text(slot.Category)
-
-					slotKey := departureSlotKey(slot)
-					imgui.PushIDStr(slotKey)
-
-					imgui.TableNextColumn()
-					imgui.Text(strconv.Itoa(lc.launchCounts[slotKey]))
-
-					if slot.Callsign != "" {
+						imgui.Text(string(slot.Runway))
 						imgui.TableNextColumn()
-						imgui.Text(slot.AircraftType)
+						imgui.Text(strconv.Itoa(lc.launchCounts[slotKey]))
 
-						imgui.TableNextColumn()
-						imgui.Text(slot.Exit)
-
-						mitAndTime(slot.Position, lc.lastRunwayDeparture[string(slot.Airport)+"/"+string(slot.Runway)])
-
-						launchButton(slot, slotKey)
-					} else {
-						for range 6 {
+						if slot.Callsign != "" {
 							imgui.TableNextColumn()
+							imgui.Text(string(slot.Destination))
+
+							imgui.TableNextColumn()
+							imgui.Text(slot.AircraftType)
+
+							mitAndTime(slot.Position, lc.lastRunwayDeparture[string(slot.Airport)+"/"+string(slot.Runway)])
+
+							launchButton(slot, slotKey)
+						} else {
+							for range 6 {
+								imgui.TableNextColumn()
+							}
 						}
+
+						imgui.PopID()
 					}
 
-					imgui.PopID()
+					imgui.EndTable()
 				}
-
-				imgui.EndTable()
+			} else {
+				changed = drawVFRDepartureUI(&lc.client.State.LaunchConfig, p) || changed
 			}
-		} else {
-			changed = drawDepartureUI(&lc.client.State.LaunchConfig, p) || changed
-		}
-	}
-
-	// VFR Departures section - check DepartureMode
-	if len(lc.client.State.LaunchConfig.VFRAirportRates) > 0 && imgui.CollapsingHeaderBoolPtr("VFR Departures", nil) {
-		imgui.Text("Aircraft spawn:")
-		imgui.SameLine()
-		if imgui.RadioButtonIntPtr("Manual##vfrdep", &lc.client.State.LaunchConfig.DepartureMode, sim.LaunchManual) {
-			lc.client.SetLaunchConfig(lc.client.State.LaunchConfig)
-		}
-		imgui.SameLine()
-		if imgui.RadioButtonIntPtr("Automatic##vfrdep", &lc.client.State.LaunchConfig.DepartureMode, sim.LaunchAutomatic) {
-			lc.client.SetLaunchConfig(lc.client.State.LaunchConfig)
 		}
 
-		if lc.client.State.LaunchConfig.DepartureMode == sim.LaunchManual {
-			ndep := util.ReduceSlice(vfrSlots, 0, func(slot sim.DepartureLaunchSlot, n int) int {
-				return n + lc.launchCounts[departureSlotKey(slot)]
-			})
-			imgui.Text(fmt.Sprintf("VFR Departures: %d total", ndep))
+		inboundLaunch := func(slot sim.InboundLaunchSlot) {
+			imgui.TableNextColumn()
+			if imgui.Button(gui.Icons.PlaneDeparture) {
+				lc.client.LaunchAircraft(slot.LaunchFlight, lc.logLaunchError(slot.Callsign))
+				lc.launchCounts[inboundSlotKey(slot)]++
+				lc.lastInbound[inboundSlotKey(slot)] =
+					launchRecord{Callsign: slot.Callsign, Time: lc.client.InterpolatedSimTime()}
+			}
+			imgui.TableNextColumn()
+			if imgui.Button(gui.Icons.Redo) {
+				lc.client.RecycleLaunchAircraft(slot.LaunchFlight, lc.logLaunchError(slot.Callsign))
+			}
+		}
 
-			if !lc.client.State.LaunchConfig.HaveVFRReportingRegions {
-				imgui.BeginDisabled()
+		// Arrivals section - check ArrivalMode
+		if imgui.CollapsingHeaderBoolPtr("Arrivals", nil) {
+			imgui.Text("Aircraft spawn:")
+			imgui.SameLine()
+			if imgui.RadioButtonIntPtr("Manual##arr", &lc.client.State.LaunchConfig.ArrivalMode, sim.LaunchManual) {
+				lc.client.SetLaunchConfig(lc.client.State.LaunchConfig)
 			}
-			if imgui.Button("Request Flight Following") {
-				lc.client.RequestFlightFollowing()
+			imgui.SameLine()
+			if imgui.RadioButtonIntPtr("Automatic##arr", &lc.client.State.LaunchConfig.ArrivalMode, sim.LaunchAutomatic) {
+				lc.client.SetLaunchConfig(lc.client.State.LaunchConfig)
 			}
-			if imgui.IsItemHovered() {
-				if lc.client.State.LaunchConfig.HaveVFRReportingRegions {
-					imgui.SetTooltip("Request VFR flight following from a random VFR aircraft")
-				} else {
-					imgui.SetTooltip("No flight following airspace configured for this scenario")
+
+			if lc.client.State.LaunchConfig.ArrivalMode == sim.LaunchManual {
+				arrivals := util.FilterSlice(lc.client.State.InboundLaunchSlots,
+					func(slot sim.InboundLaunchSlot) bool { return slot.Airport != "overflights" })
+
+				narr := util.ReduceSlice(arrivals, 0, func(slot sim.InboundLaunchSlot, n int) int {
+					return n + lc.launchCounts[inboundSlotKey(slot)]
+				})
+				imgui.Text(fmt.Sprintf("Arrivals: %d total", narr))
+
+				slices.SortFunc(arrivals, func(a, b sim.InboundLaunchSlot) int {
+					return strings.Compare(a.Airport+"/"+a.Group, b.Airport+"/"+b.Group)
+				})
+
+				maxGroups, numGroups := 0, 1
+				lastAirport := ""
+				for _, slot := range arrivals {
+					if slot.Airport != lastAirport {
+						maxGroups = max(maxGroups, numGroups)
+						lastAirport = slot.Airport
+						numGroups = 1
+					} else {
+						numGroups++
+					}
 				}
-			}
-			if !lc.client.State.LaunchConfig.HaveVFRReportingRegions {
-				imgui.EndDisabled()
-			}
+				numColumns := min(max(1, maxGroups), 3)
 
-			nColumns := min(2, max(1, len(vfrSlots)))
-			if len(vfrSlots) > 0 &&
-				imgui.BeginTableV("vfrdep", int32(9*nColumns), flags, imgui.Vec2{tableScale * float32(100+450*nColumns), 0}, 0.0) {
-				for range nColumns {
+				if len(arrivals) > 0 && imgui.BeginTableV("arrivals", int32(1+7*numColumns), flags, imgui.Vec2{tableScale * float32(100+350*numColumns), 0}, 0.0) {
 					imgui.TableSetupColumn("Airport")
-					imgui.TableSetupColumn("Rwy")
-					imgui.TableSetupColumn("#")
-					imgui.TableSetupColumn("Dest.")
-					imgui.TableSetupColumn("Type")
-					imgui.TableSetupColumn("MIT")
-					imgui.TableSetupColumn("Time")
-					imgui.TableSetupColumn("")
-					imgui.TableSetupColumn("")
-				}
-				imgui.TableHeadersRow()
-				imgui.TableNextRow()
-
-				for i, slot := range vfrSlots {
-					if i%nColumns == 0 {
-						imgui.TableNextRow()
+					for range numColumns {
+						imgui.TableSetupColumn("Group")
+						imgui.TableSetupColumn("#")
+						imgui.TableSetupColumn("A/C Type")
+						imgui.TableSetupColumn("MIT")
+						imgui.TableSetupColumn("Time")
+						imgui.TableSetupColumn("")
+						imgui.TableSetupColumn("")
 					}
+					imgui.TableHeadersRow()
 
-					slotKey := departureSlotKey(slot)
-					imgui.PushIDStr(slotKey)
-					imgui.TableNextColumn()
-					imgui.Text(string(slot.Airport))
-					imgui.TableNextColumn()
-					imgui.Text(string(slot.Runway))
-					imgui.TableNextColumn()
-					imgui.Text(strconv.Itoa(lc.launchCounts[slotKey]))
-
-					if slot.Callsign != "" {
-						imgui.TableNextColumn()
-						imgui.Text(string(slot.Destination))
-
-						imgui.TableNextColumn()
-						imgui.Text(slot.AircraftType)
-
-						mitAndTime(slot.Position, lc.lastRunwayDeparture[string(slot.Airport)+"/"+string(slot.Runway)])
-
-						launchButton(slot, slotKey)
-					} else {
-						for range 6 {
+					curColumn := 0
+					lastAirport := ""
+					for _, slot := range arrivals {
+						if slot.Airport != lastAirport {
+							imgui.TableNextRow()
+							lastAirport = slot.Airport
+							curColumn = 0
 							imgui.TableNextColumn()
+							imgui.Text(string(slot.Airport))
+						} else if curColumn+1 == numColumns {
+							curColumn = 0
+							imgui.TableNextRow()
+							imgui.TableNextColumn()
+							imgui.Text("")
+						} else {
+							curColumn++
 						}
+
+						imgui.PushIDStr(slot.Group + slot.Airport)
+
+						imgui.TableNextColumn()
+						imgui.Text(slot.Group)
+
+						imgui.TableNextColumn()
+						imgui.Text(strconv.Itoa(lc.launchCounts[inboundSlotKey(slot)]))
+
+						if slot.Callsign != "" {
+							imgui.TableNextColumn()
+							imgui.Text(slot.AircraftType)
+
+							mitAndTime(slot.Position, lc.lastInbound[inboundSlotKey(slot)])
+
+							inboundLaunch(slot)
+						} else {
+							for range 5 {
+								imgui.TableNextColumn()
+							}
+						}
+
+						imgui.PopID()
 					}
 
-					imgui.PopID()
+					imgui.EndTable()
 				}
-
-				imgui.EndTable()
+			} else {
+				changed = drawArrivalUI(&lc.client.State.LaunchConfig, p) || changed
 			}
-		} else {
-			changed = drawVFRDepartureUI(&lc.client.State.LaunchConfig, p) || changed
-		}
-	}
-
-	inboundLaunch := func(slot sim.InboundLaunchSlot) {
-		imgui.TableNextColumn()
-		if imgui.Button(gui.Icons.PlaneDeparture) {
-			lc.client.LaunchAircraft(slot.LaunchFlight, lc.logLaunchError(slot.Callsign))
-			lc.launchCounts[inboundSlotKey(slot)]++
-			lc.lastInbound[inboundSlotKey(slot)] =
-				launchRecord{Callsign: slot.Callsign, Time: lc.client.InterpolatedSimTime()}
-		}
-		imgui.TableNextColumn()
-		if imgui.Button(gui.Icons.Redo) {
-			lc.client.RecycleLaunchAircraft(slot.LaunchFlight, lc.logLaunchError(slot.Callsign))
-		}
-	}
-
-	// Arrivals section - check ArrivalMode
-	if imgui.CollapsingHeaderBoolPtr("Arrivals", nil) {
-		imgui.Text("Aircraft spawn:")
-		imgui.SameLine()
-		if imgui.RadioButtonIntPtr("Manual##arr", &lc.client.State.LaunchConfig.ArrivalMode, sim.LaunchManual) {
-			lc.client.SetLaunchConfig(lc.client.State.LaunchConfig)
-		}
-		imgui.SameLine()
-		if imgui.RadioButtonIntPtr("Automatic##arr", &lc.client.State.LaunchConfig.ArrivalMode, sim.LaunchAutomatic) {
-			lc.client.SetLaunchConfig(lc.client.State.LaunchConfig)
 		}
 
-		if lc.client.State.LaunchConfig.ArrivalMode == sim.LaunchManual {
-			arrivals := util.FilterSlice(lc.client.State.InboundLaunchSlots,
-				func(slot sim.InboundLaunchSlot) bool { return slot.Airport != "overflights" })
-
-			narr := util.ReduceSlice(arrivals, 0, func(slot sim.InboundLaunchSlot, n int) int {
-				return n + lc.launchCounts[inboundSlotKey(slot)]
-			})
-			imgui.Text(fmt.Sprintf("Arrivals: %d total", narr))
-
-			slices.SortFunc(arrivals, func(a, b sim.InboundLaunchSlot) int {
-				return strings.Compare(a.Airport+"/"+a.Group, b.Airport+"/"+b.Group)
-			})
-
-			maxGroups, numGroups := 0, 1
-			lastAirport := ""
-			for _, slot := range arrivals {
-				if slot.Airport != lastAirport {
-					maxGroups = max(maxGroups, numGroups)
-					lastAirport = slot.Airport
-					numGroups = 1
-				} else {
-					numGroups++
-				}
+		// Overflights section - check OverflightMode
+		if imgui.CollapsingHeaderBoolPtr("Overflights", nil) {
+			imgui.Text("Aircraft spawn:")
+			imgui.SameLine()
+			if imgui.RadioButtonIntPtr("Manual##of", &lc.client.State.LaunchConfig.OverflightMode, sim.LaunchManual) {
+				lc.client.SetLaunchConfig(lc.client.State.LaunchConfig)
 			}
-			numColumns := min(max(1, maxGroups), 3)
+			imgui.SameLine()
+			if imgui.RadioButtonIntPtr("Automatic##of", &lc.client.State.LaunchConfig.OverflightMode, sim.LaunchAutomatic) {
+				lc.client.SetLaunchConfig(lc.client.State.LaunchConfig)
+			}
 
-			if len(arrivals) > 0 && imgui.BeginTableV("arrivals", int32(1+7*numColumns), flags, imgui.Vec2{tableScale * float32(100+350*numColumns), 0}, 0.0) {
-				imgui.TableSetupColumn("Airport")
-				for range numColumns {
+			if lc.client.State.LaunchConfig.OverflightMode == sim.LaunchManual {
+				overflights := util.FilterSlice(lc.client.State.InboundLaunchSlots,
+					func(slot sim.InboundLaunchSlot) bool { return slot.Airport == "overflights" })
+
+				nof := util.ReduceSlice(overflights, 0, func(slot sim.InboundLaunchSlot, n int) int {
+					return n + lc.launchCounts[inboundSlotKey(slot)]
+				})
+				imgui.Text(fmt.Sprintf("Overflights: %d total", nof))
+
+				if len(overflights) > 0 && imgui.BeginTableV("overflights", 7, flags, imgui.Vec2{tableScale * 400, 0}, 0.0) {
 					imgui.TableSetupColumn("Group")
 					imgui.TableSetupColumn("#")
 					imgui.TableSetupColumn("A/C Type")
@@ -434,121 +519,43 @@ func (lc *LaunchControlWindow) Draw(p platform.Platform, config *Config) {
 					imgui.TableSetupColumn("Time")
 					imgui.TableSetupColumn("")
 					imgui.TableSetupColumn("")
-				}
-				imgui.TableHeadersRow()
+					imgui.TableHeadersRow()
 
-				curColumn := 0
-				lastAirport := ""
-				for _, slot := range arrivals {
-					if slot.Airport != lastAirport {
+					for _, slot := range overflights {
 						imgui.TableNextRow()
-						lastAirport = slot.Airport
-						curColumn = 0
+						imgui.PushIDStr(slot.Group + "overflight")
+
 						imgui.TableNextColumn()
-						imgui.Text(string(slot.Airport))
-					} else if curColumn+1 == numColumns {
-						curColumn = 0
-						imgui.TableNextRow()
+						imgui.Text(slot.Group)
+
 						imgui.TableNextColumn()
-						imgui.Text("")
-					} else {
-						curColumn++
-					}
+						imgui.Text(strconv.Itoa(lc.launchCounts[inboundSlotKey(slot)]))
 
-					imgui.PushIDStr(slot.Group + slot.Airport)
-
-					imgui.TableNextColumn()
-					imgui.Text(slot.Group)
-
-					imgui.TableNextColumn()
-					imgui.Text(strconv.Itoa(lc.launchCounts[inboundSlotKey(slot)]))
-
-					if slot.Callsign != "" {
-						imgui.TableNextColumn()
-						imgui.Text(slot.AircraftType)
-
-						mitAndTime(slot.Position, lc.lastInbound[inboundSlotKey(slot)])
-
-						inboundLaunch(slot)
-					} else {
-						for range 5 {
+						if slot.Callsign != "" {
 							imgui.TableNextColumn()
+							imgui.Text(slot.AircraftType)
+
+							mitAndTime(slot.Position, lc.lastInbound[inboundSlotKey(slot)])
+
+							inboundLaunch(slot)
+						} else {
+							for range 5 {
+								imgui.TableNextColumn()
+							}
 						}
+
+						imgui.PopID()
 					}
 
-					imgui.PopID()
+					imgui.EndTable()
 				}
-
-				imgui.EndTable()
+			} else {
+				changed = drawOverflightUI(&lc.client.State.LaunchConfig, p) || changed
 			}
-		} else {
-			changed = drawArrivalUI(&lc.client.State.LaunchConfig, p) || changed
-		}
-	}
-
-	// Overflights section - check OverflightMode
-	if imgui.CollapsingHeaderBoolPtr("Overflights", nil) {
-		imgui.Text("Aircraft spawn:")
-		imgui.SameLine()
-		if imgui.RadioButtonIntPtr("Manual##of", &lc.client.State.LaunchConfig.OverflightMode, sim.LaunchManual) {
-			lc.client.SetLaunchConfig(lc.client.State.LaunchConfig)
-		}
-		imgui.SameLine()
-		if imgui.RadioButtonIntPtr("Automatic##of", &lc.client.State.LaunchConfig.OverflightMode, sim.LaunchAutomatic) {
-			lc.client.SetLaunchConfig(lc.client.State.LaunchConfig)
 		}
 
-		if lc.client.State.LaunchConfig.OverflightMode == sim.LaunchManual {
-			overflights := util.FilterSlice(lc.client.State.InboundLaunchSlots,
-				func(slot sim.InboundLaunchSlot) bool { return slot.Airport == "overflights" })
-
-			nof := util.ReduceSlice(overflights, 0, func(slot sim.InboundLaunchSlot, n int) int {
-				return n + lc.launchCounts[inboundSlotKey(slot)]
-			})
-			imgui.Text(fmt.Sprintf("Overflights: %d total", nof))
-
-			if len(overflights) > 0 && imgui.BeginTableV("overflights", 7, flags, imgui.Vec2{tableScale * 400, 0}, 0.0) {
-				imgui.TableSetupColumn("Group")
-				imgui.TableSetupColumn("#")
-				imgui.TableSetupColumn("A/C Type")
-				imgui.TableSetupColumn("MIT")
-				imgui.TableSetupColumn("Time")
-				imgui.TableSetupColumn("")
-				imgui.TableSetupColumn("")
-				imgui.TableHeadersRow()
-
-				for _, slot := range overflights {
-					imgui.TableNextRow()
-					imgui.PushIDStr(slot.Group + "overflight")
-
-					imgui.TableNextColumn()
-					imgui.Text(slot.Group)
-
-					imgui.TableNextColumn()
-					imgui.Text(strconv.Itoa(lc.launchCounts[inboundSlotKey(slot)]))
-
-					if slot.Callsign != "" {
-						imgui.TableNextColumn()
-						imgui.Text(slot.AircraftType)
-
-						mitAndTime(slot.Position, lc.lastInbound[inboundSlotKey(slot)])
-
-						inboundLaunch(slot)
-					} else {
-						for range 5 {
-							imgui.TableNextColumn()
-						}
-					}
-
-					imgui.PopID()
-				}
-
-				imgui.EndTable()
-			}
-		} else {
-			changed = drawOverflightUI(&lc.client.State.LaunchConfig, p) || changed
-		}
-	}
+		imgui.Unindent()
+	} // KeyUp: end of "Advanced"
 
 	if changed {
 		lc.client.State.LaunchConfig.ClampRates()

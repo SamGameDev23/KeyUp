@@ -656,6 +656,25 @@ func (sp *Scope) consumeMouseEvents(ctx *scope.Context, ghosts []*av.GhostTrack,
 			}
 		}
 
+		// KeyUp: a digit 1-9 and a click on any track, ours, another's,
+		// unassociated or VFR, puts its data block that way, as in CRC.
+		// (vice can read a lone digit as other commands for tracks that
+		// are not ours; Sam, 10-12.)
+		if in := sp.previewAreaInput; len(in) == 1 && in[0] >= '1' && in[0] <= '9' && sp.commandMode == CommandModeNone {
+			if trk, _ := sp.tryGetClosestTrack(ctx, ctx.Mouse.Pos, transforms); trk != nil {
+				if dir, ok := sp.numpadToDirection(int(in[0] - '0')); ok {
+					if state := sp.TrackState[trk.ADSBCallsign]; state != nil {
+						state.LeaderLineDirection = dir
+						if dir != nil {
+							state.UseGlobalLeaderLine = false
+						}
+					}
+				}
+				sp.resetInputState(ctx.Platform)
+				return
+			}
+		}
+
 		// 2.8 Selecting tracks (p. 2-35): with Dwell off, a click among
 		// closely spaced tracks engages multi-track selection rather than
 		// selecting one of them. The click after that selects the

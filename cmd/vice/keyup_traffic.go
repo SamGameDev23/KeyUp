@@ -4,16 +4,23 @@
 
 package main
 
-// KeyUp's training traffic panel, at the top of the new-sim dialog's
-// traffic rates and of the launch control window: one place to set each
-// kind of traffic Sam practices, and two presets. "OTS settings" has the
-// scenario's own departure rates, most of them from the main airport (BNA)
-// and a few from the satellites, two pop-up IFR requests and one flight
-// following request an hour, as in a ZME consolidated OTS; "Satellite
-// training" keeps the main airport as it is and has three times the
-// satellites' departures and VFR traffic, with more pop-ups and flight
-// following. vice's own rate tables below still set each airport and
-// runway.
+// KeyUp's traffic panel, in the new-sim dialog and the launch control
+// window: every kind of traffic Sam practices on a line of its own, in
+// aircraft per hour, with a checkbox to switch it off and on (Sam, 10-12).
+// Each line sets exactly one thing; vice's own tables, per airport, runway
+// and flow, are below it under "Advanced".
+//
+//	BNA          IFR departures, arrivals
+//	Satellites   IFR departures, IFR arrivals, VFR departures
+//	VFR services flight following, center VFR on flight following, pop-up IFR
+//	(and center overflights, if the scenario has them)
+//
+// A line's total is spread over its airports, runways and flows the way
+// the scenario spreads it (evenly if the scenario has none of it). The
+// buttons: "Reset" puts back the rates the dialog or the sim started with,
+// "OTS settings" those with two pop-ups, one flight following request and
+// a center VFR every two hours, as in a ZME consolidated OTS, "Satellite
+// training" three times the satellites' departures with more VFR work.
 
 import (
 	"fmt"
@@ -29,37 +36,149 @@ import (
 // following that center hands off (sim/keyup_centervfr.go).
 const keyUpCenterVFRFlow = "VFRFF"
 
-// keyUpBaseRates are a scenario's own rates, kept the first time the
-// panel sees it (by facility and scenario name), for the presets.
-type keyUpBaseRates struct {
-	departures map[av.ICAOAirportCode]map[av.RunwayID]map[string]float32
-	vfr        map[av.ICAOAirportCode]float32
+// keyUpRate is one rate of a launch configuration.
+type keyUpRate struct {
+	get func() float32
+	set func(float32)
 }
 
-var keyUpBases = map[string]*keyUpBaseRates{}
+// keyUpTrafficLine is a line of the panel: the rates it sets, and the
+// scale vice multiplies them by.
+type keyUpTrafficLine struct {
+	id, label string
+	max       float32
+	rates     []keyUpRate
+	base      []float32 // the rates when the panel first saw them
+	scale     *float32
+}
 
-func keyUpSnapshot(cfg *sim.LaunchConfig, key string) *keyUpBaseRates {
-	if b, ok := keyUpBases[key]; ok {
-		return b
+func (l *keyUpTrafficLine) scaleValue() float32 {
+	if l.scale == nil {
+		return 1
 	}
-	b := &keyUpBaseRates{
-		departures: make(map[av.ICAOAirportCode]map[av.RunwayID]map[string]float32),
-		vfr:        make(map[av.ICAOAirportCode]float32),
+	return *l.scale
+}
+
+func (l *keyUpTrafficLine) total() float32 {
+	var sum float32
+	for _, r := range l.rates {
+		sum += r.get()
 	}
-	for ap, rwys := range cfg.DepartureRates {
-		b.departures[ap] = make(map[av.RunwayID]map[string]float32)
-		for rwy, cats := range rwys {
-			b.departures[ap][rwy] = make(map[string]float32)
-			for cat, rate := range cats {
-				b.departures[ap][rwy][cat] = rate
+	return sum * l.scaleValue()
+}
+
+func (l *keyUpTrafficLine) baseTotal() float32 {
+	var sum float32
+	for _, b := range l.base {
+		sum += b
+	}
+	return sum * l.scaleValue()
+}
+
+// setTotal sets the line's rates so that they come to total an hour,
+// spread the way they are now, else the way they started, else evenly.
+func (l *keyUpTrafficLine) setTotal(total float32) {
+	if len(l.rates) == 0 {
+		return
+	}
+	total = max(total, 0)
+	if l.scale != nil && *l.scale <= 0 {
+		*l.scale = 1
+	}
+	raw := total / l.scaleValue()
+	var cur, base float32
+	for i, r := range l.rates {
+		cur += r.get()
+		base += l.base[i]
+	}
+	for i, r := range l.rates {
+		switch {
+		case cur > 0:
+			r.set(r.get() * raw / cur)
+		case base > 0:
+			r.set(l.base[i] * raw / base)
+		default:
+			r.set(raw / float32(len(l.rates)))
+		}
+	}
+}
+
+// keyUpTrafficState is what the panel keeps of a scenario (or a running
+// sim), by key: the rates it started with, and what a line was at when its
+// checkbox was cleared.
+type keyUpTrafficState struct {
+	base      map[string][]float32
+	ff, popup int32
+	offAt     map[string]float32
+	offInt    map[string]int32
+}
+
+var keyUpTrafficStates = map[string]*keyUpTrafficState{}
+
+// keyUpTrafficLines makes the panel's lines for a launch configuration.
+func keyUpTrafficLines(cfg *sim.LaunchConfig, facility string, st *keyUpTrafficState) []*keyUpTrafficLine {
+	main := func(ap string) bool { return keyUpIsMain(av.ICAOAirportCode(ap), facility) }
+	var bnaDep, satDep, bnaArr, satArr, satVFR, centerVFR, overflights []keyUpRate
+
+	for _, ap := range util.SortedMapKeys(cfg.DepartureRates) {
+		for _, rwy := range util.SortedMapKeys(cfg.DepartureRates[ap]) {
+			cats := cfg.DepartureRates[ap][rwy]
+			for _, cat := range util.SortedMapKeys(cats) {
+				r := keyUpRate{get: func() float32 { return cats[cat] }, set: func(v float32) { cats[cat] = v }}
+				if main(string(ap)) {
+					bnaDep = append(bnaDep, r)
+				} else {
+					satDep = append(satDep, r)
+				}
 			}
 		}
 	}
-	for ap, rate := range cfg.VFRAirportRates {
-		b.vfr[ap] = rate
+	for _, flow := range util.SortedMapKeys(cfg.InboundFlowRates) {
+		rates := cfg.InboundFlowRates[flow]
+		for _, key := range util.SortedMapKeys(rates) {
+			r := keyUpRate{get: func() float32 { return rates[key] }, set: func(v float32) { rates[key] = v }}
+			switch {
+			case key == "overflights" && flow == keyUpCenterVFRFlow:
+				centerVFR = append(centerVFR, r)
+			case key == "overflights":
+				overflights = append(overflights, r)
+			case main(key):
+				bnaArr = append(bnaArr, r)
+			default:
+				satArr = append(satArr, r)
+			}
+		}
 	}
-	keyUpBases[key] = b
-	return b
+	for _, ap := range util.SortedMapKeys(cfg.VFRAirportRates) {
+		if !main(string(ap)) {
+			satVFR = append(satVFR, keyUpRate{get: func() float32 { return cfg.VFRAirportRates[ap] },
+				set: func(v float32) { cfg.VFRAirportRates[ap] = v }})
+		}
+	}
+
+	name := "K" + facility
+	lines := []*keyUpTrafficLine{
+		{id: "bnadep", label: name + " IFR departures", max: 60, rates: bnaDep, scale: &cfg.DepartureRateScale},
+		{id: "bnaarr", label: name + " arrivals", max: 60, rates: bnaArr, scale: &cfg.InboundFlowRateScale},
+		{id: "satdep", label: "Satellite IFR departures (all fields)", max: 40, rates: satDep, scale: &cfg.DepartureRateScale},
+		{id: "satarr", label: "Satellite IFR arrivals (all fields)", max: 40, rates: satArr, scale: &cfg.InboundFlowRateScale},
+		{id: "satvfr", label: "Satellite VFR departures (all fields)", max: 40, rates: satVFR, scale: &cfg.VFRDepartureRateScale},
+		{id: "centervfr", label: "Center VFR on flight following", max: 10, rates: centerVFR, scale: &cfg.InboundFlowRateScale},
+		{id: "overflights", label: "Center overflights", max: 30, rates: overflights, scale: &cfg.InboundFlowRateScale},
+	}
+	lines = util.FilterSlice(lines, func(l *keyUpTrafficLine) bool { return len(l.rates) > 0 })
+
+	// The rates the panel first saw are a line's base; a line whose number
+	// of rates changed since starts over.
+	for _, l := range lines {
+		if b, ok := st.base[l.id]; ok && len(b) == len(l.rates) {
+			l.base = b
+		} else {
+			l.base = util.MapSlice(l.rates, func(r keyUpRate) float32 { return r.get() })
+			st.base[l.id] = l.base
+		}
+	}
+	return lines
 }
 
 // keyUpIsMain reports whether ap is the facility's main airport.
@@ -71,179 +190,167 @@ func keyUpIsMain(ap av.ICAOAirportCode, facility string) bool {
 	return id == facility
 }
 
-// keyUpDepartureTotal is an airport's IFR departures per hour.
-func keyUpDepartureTotal(cfg *sim.LaunchConfig, ap av.ICAOAirportCode) float32 {
-	var sum float32
-	for _, cats := range cfg.DepartureRates[ap] {
-		for _, rate := range cats {
-			sum += rate
-		}
+// keyUpTrafficPanel draws the panel for the scenario or sim named key. It
+// reports whether the launch configuration changed, and whether the
+// caller should draw vice's own tables below it (they are open under
+// "Advanced").
+func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string) (changed, advanced bool) {
+	st, ok := keyUpTrafficStates[key]
+	if !ok {
+		st = &keyUpTrafficState{base: map[string][]float32{}, ff: cfg.VFFRequestRate, popup: cfg.KeyUpPopupRate,
+			offAt: map[string]float32{}, offInt: map[string]int32{}}
+		keyUpTrafficStates[key] = st
 	}
-	return sum
-}
-
-// keyUpSetDepartureTotal sets an airport's IFR departures per hour,
-// keeping how they are spread over its runways and categories (evenly if
-// there are none yet).
-func keyUpSetDepartureTotal(cfg *sim.LaunchConfig, ap av.ICAOAirportCode, total float32) {
-	sum := keyUpDepartureTotal(cfg, ap)
-	n := 0
-	for _, cats := range cfg.DepartureRates[ap] {
-		n += len(cats)
-	}
-	if n == 0 {
-		return
-	}
-	for _, cats := range cfg.DepartureRates[ap] {
-		for cat, rate := range cats {
-			if sum > 0 {
-				cats[cat] = total * rate / sum
-			} else {
-				cats[cat] = total / float32(n)
+	lines := keyUpTrafficLines(cfg, facility, st)
+	byID := func(id string) *keyUpTrafficLine {
+		for _, l := range lines {
+			if l.id == id {
+				return l
 			}
 		}
+		return nil
 	}
-}
 
-// keyUpTrafficPanel draws the panel for the scenario named key; it reports
-// whether the launch configuration changed.
-func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string) bool {
-	base := keyUpSnapshot(cfg, key)
-	changed := false
-
-	if !imgui.CollapsingHeaderBoolPtr("KeyUp training traffic###keyup_traffic", nil) {
-		return false
+	var ifr, vfr float32
+	for _, l := range lines {
+		if l.id == "satvfr" || l.id == "centervfr" {
+			vfr += l.total()
+		} else {
+			ifr += l.total()
+		}
+	}
+	vfr += float32(cfg.VFFRequestRate)
+	ifr += float32(cfg.KeyUpPopupRate)
+	if !imgui.CollapsingHeaderTreeNodeFlagsV(fmt.Sprintf("Traffic (about %.0f IFR and %.0f VFR an hour)###keyup_traffic", ifr, vfr),
+		imgui.TreeNodeFlagsDefaultOpen) {
+		return false, false
 	}
 
 	// Presets.
-	satelliteFactor := float32(0)
-	if imgui.Button("OTS settings") {
-		satelliteFactor = 1
+	reset := func() {
+		for _, l := range lines {
+			for i, r := range l.rates {
+				r.set(l.base[i])
+			}
+		}
+		cfg.VFFRequestRate, cfg.KeyUpPopupRate = st.ff, st.popup
+		clear(st.offAt)
+		clear(st.offInt)
+		changed = true
+	}
+	if imgui.Button("Reset") {
+		reset()
 	}
 	if imgui.IsItemHovered() {
-		imgui.SetTooltip("As in a ZME consolidated OTS: BNA as in the scenario, a few satellite departures,\n2 pop-up IFR and 1 flight following request an hour")
+		imgui.SetTooltip("The rates this scenario (or this sim) started with")
+	}
+	imgui.SameLine()
+	if imgui.Button("OTS settings") {
+		reset()
+		cfg.VFFRequestRate, cfg.KeyUpPopupRate = 1, 2
+		if l := byID("centervfr"); l != nil {
+			l.setTotal(0.5)
+		}
+	}
+	if imgui.IsItemHovered() {
+		imgui.SetTooltip("As in a ZME consolidated OTS: the scenario's traffic, 2 pop-up IFR and\n" +
+			"1 flight following request an hour, a center VFR every two hours")
 	}
 	imgui.SameLine()
 	if imgui.Button("Satellite training") {
-		satelliteFactor = 3
+		reset()
+		for _, id := range []string{"satdep", "satvfr"} {
+			if l := byID(id); l != nil {
+				l.setTotal(3 * l.baseTotal())
+			}
+		}
+		cfg.VFFRequestRate, cfg.KeyUpPopupRate = 3, 4
+		if l := byID("centervfr"); l != nil {
+			l.setTotal(2)
+		}
 	}
 	if imgui.IsItemHovered() {
-		imgui.SetTooltip("BNA as in the scenario, three times the satellite departures and VFR traffic,\n4 pop-ups and 3 flight following requests an hour")
-	}
-	if satelliteFactor != 0 {
-		for ap, rwys := range base.departures {
-			factor := satelliteFactor
-			if keyUpIsMain(ap, facility) {
-				factor = 1
-			}
-			for rwy, cats := range rwys {
-				for cat, rate := range cats {
-					if cfg.DepartureRates[ap] != nil && cfg.DepartureRates[ap][rwy] != nil {
-						cfg.DepartureRates[ap][rwy][cat] = rate * factor
-					}
-				}
-			}
-		}
-		for ap, rate := range base.vfr {
-			if !keyUpIsMain(ap, facility) {
-				cfg.VFRAirportRates[ap] = rate * satelliteFactor
-			} else {
-				cfg.VFRAirportRates[ap] = rate
-			}
-		}
-		if satelliteFactor == 1 {
-			cfg.KeyUpPopupRate, cfg.VFFRequestRate = 2, 1
-		} else {
-			cfg.KeyUpPopupRate, cfg.VFFRequestRate = 4, 3
-		}
-		if r, ok := cfg.InboundFlowRates[keyUpCenterVFRFlow]; ok {
-			r["overflights"] = util.Select(satelliteFactor == 1, float32(0.5), float32(2))
-		}
-		changed = true
+		imgui.SetTooltip("The scenario's traffic with three times the satellites' departures and VFR traffic,\n" +
+			"4 pop-ups, 3 flight following requests and 2 center VFRs an hour")
 	}
 
-	// Each kind of traffic on its own, per hour.
-	imgui.PushItemWidth(200)
-	var mainAP []av.ICAOAirportCode
-	var sats []av.ICAOAirportCode
-	for ap := range cfg.DepartureRates {
-		if keyUpIsMain(ap, facility) {
-			mainAP = append(mainAP, ap)
-		} else {
-			sats = append(sats, ap)
-		}
-	}
-	for _, ap := range mainAP {
-		total := keyUpDepartureTotal(cfg, ap)
-		if imgui.SliderFloatV(fmt.Sprintf("%s IFR departures / hour", ap), &total, 0, 60, "%.0f", imgui.SliderFlagsNone) {
-			keyUpSetDepartureTotal(cfg, ap, total)
-			changed = true
-		}
-	}
-	if len(sats) > 0 {
-		var avg float32
-		for _, ap := range sats {
-			avg += keyUpDepartureTotal(cfg, ap)
-		}
-		avg /= float32(len(sats))
-		if imgui.SliderFloatV("Satellite IFR departures / hour, each field", &avg, 0, 20, "%.1f", imgui.SliderFlagsNone) {
-			for _, ap := range sats {
-				keyUpSetDepartureTotal(cfg, ap, avg)
-			}
-			changed = true
-		}
-	}
-
-	var satVFR []av.ICAOAirportCode
-	for ap := range cfg.VFRAirportRates {
-		if keyUpIsMain(ap, facility) {
-			rate := cfg.VFRAirportRates[ap]
-			if imgui.SliderFloatV(fmt.Sprintf("%s VFR departures / hour", ap), &rate, 0, 20, "%.0f", imgui.SliderFlagsNone) {
-				cfg.VFRAirportRates[ap] = rate
+	// The lines: a checkbox, the total an hour, what it is.
+	if imgui.BeginTableV("keyup_traffic_lines", 3, imgui.TableFlagsSizingFixedFit, imgui.Vec2{}, 0) {
+		row := func(id, label string, on bool, slider func() bool, toggle func(bool)) {
+			imgui.TableNextRow()
+			imgui.TableNextColumn()
+			imgui.PushIDStr(id)
+			if imgui.Checkbox("##on", &on) {
+				toggle(on)
 				changed = true
 			}
-		} else {
-			satVFR = append(satVFR, ap)
-		}
-	}
-	if len(satVFR) > 0 {
-		var avg float32
-		for _, ap := range satVFR {
-			avg += cfg.VFRAirportRates[ap]
-		}
-		avg /= float32(len(satVFR))
-		if imgui.SliderFloatV("Satellite VFR departures / hour, each field", &avg, 0, 20, "%.1f", imgui.SliderFlagsNone) {
-			for _, ap := range satVFR {
-				cfg.VFRAirportRates[ap] = avg
+			imgui.TableNextColumn()
+			imgui.SetNextItemWidth(180)
+			if !on {
+				imgui.BeginDisabled()
 			}
-			changed = true
+			if slider() {
+				changed = true
+			}
+			if !on {
+				imgui.EndDisabled()
+			}
+			imgui.TableNextColumn()
+			imgui.Text(label)
+			imgui.PopID()
 		}
+		for _, l := range lines {
+			total := l.total()
+			row(l.id, l.label+" / hour", total > 0,
+				func() bool {
+					v := total
+					if imgui.SliderFloatV("##rate", &v, 0, max(l.max, total), "%.1f", imgui.SliderFlagsNone) {
+						l.setTotal(v)
+						return true
+					}
+					return false
+				},
+				func(on bool) {
+					if !on {
+						st.offAt[l.id] = total
+						l.setTotal(0)
+						return
+					}
+					v := st.offAt[l.id]
+					if v <= 0 {
+						v = l.baseTotal()
+					}
+					if v <= 0 {
+						v = 1
+					}
+					l.setTotal(v)
+					delete(st.offAt, l.id)
+				})
+		}
+		intRow := func(id, label string, v *int32) {
+			row(id, label+" / hour", *v > 0,
+				func() bool { return imgui.SliderIntV("##rate", v, 0, max(20, *v), "%d", imgui.SliderFlagsNone) },
+				func(on bool) {
+					if !on {
+						st.offInt[id] = *v
+						*v = 0
+						return
+					}
+					*v = max(st.offInt[id], 1)
+					delete(st.offInt, id)
+				})
+		}
+		if cfg.HaveVFRReportingRegions {
+			intRow("ff", "Flight following requests", &cfg.VFFRequestRate)
+			intRow("popup", "Pop-up IFR requests", &cfg.KeyUpPopupRate)
+		}
+		imgui.EndTable()
 	}
 
-	if !cfg.HaveVFRReportingRegions {
-		imgui.BeginDisabled()
-	}
-	ff := cfg.VFFRequestRate
-	if imgui.SliderIntV("Flight following requests / hour", &ff, 0, 30, "%d", imgui.SliderFlagsNone) {
-		cfg.VFFRequestRate = ff
-		changed = true
-	}
-	if r, ok := cfg.InboundFlowRates[keyUpCenterVFRFlow]; ok {
-		rate := r["overflights"]
-		if imgui.SliderFloatV("Center VFR on flight following / hour", &rate, 0, 10, "%.1f", imgui.SliderFlagsNone) {
-			r["overflights"] = rate
-			changed = true
-		}
-	}
-	popup := cfg.KeyUpPopupRate
-	if imgui.SliderIntV("Pop-up IFR requests / hour", &popup, 0, 30, "%d", imgui.SliderFlagsNone) {
-		cfg.KeyUpPopupRate = popup
-		changed = true
-	}
-	if !cfg.HaveVFRReportingRegions {
-		imgui.EndDisabled()
-	}
-	imgui.PopItemWidth()
-	imgui.Separator()
-	return changed
+	// vice's own tables, for one airport, runway or flow at a time and for
+	// manual launches.
+	imgui.Indent()
+	advanced = imgui.CollapsingHeaderBoolPtr("Advanced: vice's own tables (per airport, runway and flow)###keyup_advanced", nil)
+	imgui.Unindent()
+	return changed, advanced
 }

@@ -508,15 +508,16 @@ func (s *Sim) keyUpPopupCommand(ac *Aircraft, command string) (intent speech.Com
 		if limit == "" {
 			limit = ac.ArrivalAirport
 		}
+		if limit != ac.ArrivalAirport {
+			// Not where it asked to go: most likely a name the speech
+			// recognition got wrong, so the pilot asks (Sam, 10-12).
+			return say("[confirm cleared to the {airport} airport? we asked for {airport}|"+
+				"say again the clearance limit, did you say {airport}? we'd like {airport}]", limit, ac.ArrivalAirport), true, nil
+		}
 		p.Cleared, p.WaitGoAhead = true, false
 		ac.FlightRules = av.FlightRulesIFR
 		if _, ok := s.State.Airports[ac.ArrivalAirport]; ok {
 			ac.TypeOfFlight = av.FlightTypeArrival
-		}
-		if limit != ac.ArrivalAirport && !p.FPHinted {
-			p.FPHinted = true
-			s.keyUpCoachHint(TCP(ac.ControllerFrequency), string(ac.ADSBCallsign)+" asked for IFR to "+
-				faaID(ac.ArrivalAirport)+", not "+faaID(limit))
 		}
 		s.keyUpPopupFlightPlanCheck(ac)
 		return say("[cleared to {airport}|cleared to the {airport} airport]", limit), true, nil
@@ -529,6 +530,9 @@ func (s *Sim) keyUpPopupCommand(ac *Aircraft, command string) (intent speech.Com
 		if ac.FlightPlan != nil {
 			ac.FlightPlan.Rules = av.FlightRulesVFR
 		}
+		// No IFR arrival any more: it flies to its field VFR, and KeyUp
+		// brings it down there once it is off the frequency.
+		ac.TypeOfFlight = av.FlightTypeOverflight
 		ac.RequestedFlightFollowing = true
 		return say("[roger|roger, thanks]"), true, nil
 

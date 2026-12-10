@@ -540,13 +540,16 @@ func (d *decoding) namedBefore(pos int, n name) bool {
 
 // airportNames returns the airports among the aircraft's fixes.
 func (d *decoding) airportNames() []name {
-	return slices.DeleteFunc(slices.Clone(d.fixNames()), func(n name) bool {
+	names := slices.DeleteFunc(slices.Clone(d.fixNames()), func(n name) bool {
 		if db.DB == nil {
 			return true
 		}
 		_, ok := db.DB.Airports[av.ICAOAirportCode(n.id)]
 		return !ok || n.prior != 1
 	})
+	// KeyUp: the airports around Nashville by the names controllers use
+	// (keyup_airports.go).
+	return append(names, keyUpAirportNameList(d.aircraft)...)
 }
 
 func (d *decoding) readAirport(pos int) []match { return d.readName(pos, d.airportNames()) }

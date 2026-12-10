@@ -236,13 +236,18 @@ func (s *Sim) keyUpRunGroundCommand(tcw TCW, ac *Aircraft, command string) (inte
 		return say("[standing by|roger, standing by|standing by for the clearance]"), true, nil
 
 	case strings.HasPrefix(command, "CLRT"):
-		d.ClearedTo = av.ICAOAirportCode(strings.TrimPrefix(command, "CLRT"))
-		if fp := s.aircraftFlightPlan(ac); d.ClearedTo == "" && fp != nil {
-			d.ClearedTo = fp.ArrivalAirport
+		limit := av.ICAOAirportCode(strings.TrimPrefix(command, "CLRT"))
+		filed := ac.ArrivalAirport
+		if fp := s.aircraftFlightPlan(ac); fp != nil && fp.ArrivalAirport != "" {
+			filed = fp.ArrivalAirport
 		}
-		if d.ClearedTo == "" {
-			d.ClearedTo = ac.ArrivalAirport
+		if limit != "" && filed != "" && limit != filed {
+			// Another airport than the one filed: most likely a name the
+			// speech recognition got wrong, so the pilot asks (Sam, 10-12).
+			return say("[confirm cleared to the {airport} airport? we filed to {airport}|"+
+				"say again the clearance limit, did you say {airport}? we're filed to {airport}]", limit, filed), true, nil
 		}
+		d.ClearedTo = util.Select(limit != "", limit, filed)
 		d.HasRoute, d.HasFrequency, d.HasSquawk = false, false, false
 		if d.Phase < depCleared {
 			d.Phase = depCleared

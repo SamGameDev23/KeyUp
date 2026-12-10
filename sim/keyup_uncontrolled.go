@@ -170,6 +170,12 @@ func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (i
 		return intent, true, err
 	}
 	if ac, ok := s.Aircraft[callsign]; ok {
+		if command == "SAYAGAIN/FIX" || strings.HasPrefix(command, "RVF?") {
+			// A fix speech recognition didn't understand: write down the
+			// fixes it could hear, to see why (Sam, 10-12).
+			s.lg.Warnf("KeyUp STT: %s: fix not understood (%s); fixes it knows: %v", callsign, command,
+				s.keyUpSTTFixes(ac, ac.GetSTTFixes(db.DB.IsARTCC(s.State.Facility))))
+		}
 		if intent, handled, err := s.keyUpPopupCommand(ac, command); handled {
 			return intent, true, err
 		}
