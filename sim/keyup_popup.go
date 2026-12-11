@@ -311,8 +311,11 @@ func (s *Sim) keyUpPopupCall(ac *Aircraft) {
 	if !p.Planned || p.Requested || s.State.SimTime.Before(p.CallAt) || !ac.IsAirborne() || ac.IsAssociated() {
 		return
 	}
-	if s.State.SimTime.Sub(p.CallAt) > 20*time.Minute {
-		p.Planned = false // it never came into the airspace
+	if s.State.SimTime.Sub(p.CallAt) > 20*time.Minute ||
+		math.NMDistance2LL(ac.Position(), ac.ArrivalAirportLocation()) < keyUpRequestMinDistance {
+		// It never came into the airspace, or it is too close to where
+		// it's going to ask for anything now (Sam, 10-12).
+		p.Planned = false
 		return
 	}
 	for tcpStr, cc := range util.SortedMap(s.State.FacilityAdaptation.Positions) {
@@ -322,7 +325,9 @@ func (s *Sim) keyUpPopupCall(ac *Aircraft) {
 		}
 		for _, vol := range cc.FlightFollowingAirspace {
 			if vol.Inside(ac.Position(), int(ac.Altitude())) {
-				s.keyUpRequestPopup(ac, tcp)
+				if s.keyUpRequestMayCall() {
+					s.keyUpRequestPopup(ac, tcp)
+				}
 				return
 			}
 		}

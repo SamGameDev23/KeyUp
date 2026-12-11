@@ -501,6 +501,12 @@ func (s *Sim) NextPilotTransmission(tcw TCW) *PilotTransmission {
 		s.lg.Errorf("%s: %v", pc.ADSBCallsign, err)
 		return nil
 	}
+	if s.keyUpOffered == nil {
+		s.keyUpOffered = make(map[uint64]Time)
+	}
+	if _, ok := s.keyUpOffered[pc.ID]; !ok {
+		s.keyUpOffered[pc.ID] = s.State.SimTime
+	}
 	pt.Voice = s.GetReadbackVoice(pc.ADSBCallsign)
 	if pc.Type.keyUpTower() {
 		if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok {
@@ -523,7 +529,32 @@ func (s *Sim) TakePilotTransmission(tcw TCW, pt PilotTransmission) bool {
 	if pc == nil || pc.ID != pt.ContactID {
 		return false
 	}
+	if s.keyUpCallOutOfDate(*pc, pt) {
+		return false // the client gets it again, as the pilot would say it now
+	}
 	s.deliverContact(*pc, pt)
+	return true
+}
+
+// keyUpCallOutOfDate reports whether a pilot call the client got ready a
+// while ago no longer says what the pilot would say now: a position or an
+// altitude from before a pause or a fast-forward (Sam, 10-12: N8250C
+// called "4 miles southwest of KMBT" near BNA). Each call goes back once
+// at most.
+func (s *Sim) keyUpCallOutOfDate(pc PendingContact, pt PilotTransmission) bool {
+	offered, ok := s.keyUpOffered[pc.ID]
+	if !ok || s.State.SimTime.Sub(offered) < 20*time.Second || s.keyUpRefreshed[pc.ID] {
+		return false
+	}
+	now, err := s.renderContact(pc)
+	if err != nil || now.Written == pt.Written {
+		return false
+	}
+	if s.keyUpRefreshed == nil {
+		s.keyUpRefreshed = make(map[uint64]bool)
+	}
+	s.keyUpRefreshed[pc.ID] = true
+	delete(s.keyUpOffered, pc.ID)
 	return true
 }
 
@@ -533,6 +564,8 @@ func (s *Sim) TakePilotTransmission(tcw TCW, pt PilotTransmission) bool {
 func (s *Sim) deliverContact(pc PendingContact, pt PilotTransmission) {
 	s.PendingContacts[pc.TCP] = slices.DeleteFunc(s.PendingContacts[pc.TCP],
 		func(p PendingContact) bool { return p.ID == pc.ID })
+	delete(s.keyUpOffered, pc.ID) // KeyUp
+	delete(s.keyUpRefreshed, pc.ID)
 	ac := s.Aircraft[pc.ADSBCallsign]
 
 	switch pc.Type {

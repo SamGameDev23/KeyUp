@@ -17,10 +17,10 @@ package main
 //
 // A line's total is spread over its airports, runways and flows the way
 // the scenario spreads it (evenly if the scenario has none of it). The
-// buttons: "Reset" puts back the rates the dialog or the sim started with,
-// "OTS settings" those with two pop-ups, one flight following request and
-// a center VFR every two hours, as in a ZME consolidated OTS, "Satellite
-// training" three times the satellites' departures with more VFR work.
+// buttons: "Reset" puts back the rates the dialog or the sim started with;
+// "Only BNA" leaves only the main airport's IFR traffic; "OTS" and
+// "Satellite training" set the satellites and the VFR work to so many
+// aircraft an hour (keyUpTrafficPanel).
 
 import (
 	"fmt"
@@ -244,34 +244,53 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string) (changed, ad
 	if imgui.IsItemHovered() {
 		imgui.SetTooltip("The rates this scenario (or this sim) started with")
 	}
-	imgui.SameLine()
-	if imgui.Button("OTS settings") {
+
+	// The modes set aircraft an hour, not multiples of the scenario's
+	// rates (Sam, 10-12: "Satellite training" came to 150 an hour). The
+	// main airport's traffic stays as the scenario has it.
+	mode := func(satDep, satArr, satVFR, center float32, ff, popup int32) {
 		reset()
-		cfg.VFFRequestRate, cfg.KeyUpPopupRate = 1, 2
-		if l := byID("centervfr"); l != nil {
-			l.setTotal(0.5)
+		for id, v := range map[string]float32{"satdep": satDep, "satarr": satArr, "satvfr": satVFR, "centervfr": center} {
+			if l := byID(id); l != nil {
+				l.setTotal(v)
+			}
 		}
+		if l := byID("overflights"); l != nil && satDep == 0 && satArr == 0 {
+			l.setTotal(0)
+		}
+		cfg.VFFRequestRate, cfg.KeyUpPopupRate = ff, popup
+	}
+	haveMain := byID("bnadep") != nil || byID("bnaarr") != nil
+	imgui.SameLine()
+	if !haveMain {
+		imgui.BeginDisabled()
+	}
+	if imgui.Button("Only " + facility) {
+		mode(0, 0, 0, 0, 0, 0)
+	}
+	if !haveMain {
+		imgui.EndDisabled()
+	}
+	if imgui.IsItemHoveredV(imgui.HoveredFlagsAllowWhenDisabled) {
+		imgui.SetTooltip("Only IFR traffic to and from K" + facility + ", as the scenario has it: no satellites,\n" +
+			"no VFR, no flight following, no pop-ups")
+	}
+	imgui.SameLine()
+	if imgui.Button("OTS") {
+		mode(6, 6, 6, 0.5, 1, 2)
 	}
 	if imgui.IsItemHovered() {
-		imgui.SetTooltip("As in a ZME consolidated OTS: the scenario's traffic, 2 pop-up IFR and\n" +
-			"1 flight following request an hour, a center VFR every two hours")
+		imgui.SetTooltip("As in a ZME consolidated OTS: the main airport as in the scenario; satellites 6 IFR\n" +
+			"departures, 6 IFR arrivals and 6 VFR departures an hour; 1 flight following request,\n" +
+			"2 pop-ups and a center VFR every two hours")
 	}
 	imgui.SameLine()
 	if imgui.Button("Satellite training") {
-		reset()
-		for _, id := range []string{"satdep", "satvfr"} {
-			if l := byID(id); l != nil {
-				l.setTotal(3 * l.baseTotal())
-			}
-		}
-		cfg.VFFRequestRate, cfg.KeyUpPopupRate = 3, 4
-		if l := byID("centervfr"); l != nil {
-			l.setTotal(2)
-		}
+		mode(10, 10, 10, 1, 3, 3)
 	}
 	if imgui.IsItemHovered() {
-		imgui.SetTooltip("The scenario's traffic with three times the satellites' departures and VFR traffic,\n" +
-			"4 pop-ups, 3 flight following requests and 2 center VFRs an hour")
+		imgui.SetTooltip("Busier satellites: 10 IFR departures, 10 IFR arrivals and 10 VFR departures an hour;\n" +
+			"3 flight following requests, 3 pop-ups and 1 center VFR an hour")
 	}
 
 	// The lines: a checkbox, the total an hour, what it is.

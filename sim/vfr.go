@@ -92,8 +92,13 @@ func (s *Sim) requestRandomFlightFollowing() error {
 			// Barely off the ground at the departure airport.
 			continue
 		}
-		if math.NMDistance2LL(ac.Position(), ac.ArrivalAirportLocation()) < 15 {
-			// It's landing soon, so never mind.
+		if math.NMDistance2LL(ac.Position(), ac.ArrivalAirportLocation()) < keyUpRequestMinDistance {
+			// It's landing soon, so never mind. (KeyUp: 20 nm, not 15, so
+			// that there is time for the request; Sam, 10-12.)
+			continue
+		}
+		if ac.Mode != av.TransponderModeAltitude {
+			// KeyUp: only aircraft with Mode C ask.
 			continue
 		}
 		if ac.WillDoAirwork() {
@@ -136,12 +141,18 @@ func (s *Sim) possiblyRequestFlightFollowing() {
 	if s.prespawn || s.State.SimTime.Before(s.NextVFFRequest) {
 		return
 	}
+	if !s.KeyUpLastRequest.IsZero() && s.State.SimTime.Sub(s.KeyUpLastRequest) < keyUpRequestSpacing {
+		// KeyUp: not right after another request.
+		s.NextVFFRequest = s.KeyUpLastRequest.Add(keyUpRequestSpacing)
+		return
+	}
 
 	// Attempt to find an aircraft and make a request
 	if err := s.requestRandomFlightFollowing(); err != nil {
 		// No candidates; back off a bit before trying again
 		s.NextVFFRequest = s.State.SimTime.Add(15 * time.Second)
 	} else {
+		s.KeyUpLastRequest = s.State.SimTime
 		s.NextVFFRequest = s.State.SimTime.Add(randomWait(float32(s.State.LaunchConfig.VFFRequestRate), false, s.Rand))
 	}
 }

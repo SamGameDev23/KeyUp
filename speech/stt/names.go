@@ -169,7 +169,9 @@ func (d *decoding) readSpelling(pos int) (letters string, end int, evidence floa
 	}
 	for {
 		letter, next, e, ok := d.letterAt(pos)
-		if !ok || len(d.text(pos)) == 1 {
+		// KeyUp: "at" ends a spelling ("cross charlie oscar delta charlie
+		// alpha at three thousand"); it was read as one more letter.
+		if !ok || len(d.text(pos)) == 1 || d.text(pos) == "at" {
 			return letters, pos, evidence
 		}
 		letters += letter

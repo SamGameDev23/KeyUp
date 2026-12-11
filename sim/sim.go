@@ -91,6 +91,10 @@ type Sim struct {
 	// KeyUpNextPopup is when the next pop-up IFR request may come
 	// (keyup_popup.go).
 	KeyUpNextPopup Time
+	// KeyUpLastRequest is when a pilot last made a request KeyUp spaces
+	// out: a pop-up or a flight following request (Sam, 10-12: they came
+	// too close together).
+	KeyUpLastRequest Time
 
 	Handoffs map[ACID]Handoff
 
@@ -128,7 +132,12 @@ type Sim struct {
 
 	lastControlCommandTime time.Time
 
-	prespawn                 bool
+	prespawn bool
+
+	// KeyUp: when each pilot call was first offered to a client, and the
+	// calls already sent back once for being out of date (radio.go).
+	keyUpOffered             map[uint64]Time
+	keyUpRefreshed           map[uint64]bool
 	prespawnUncontrolledOnly bool
 	prespawnPatternEligible  bool
 

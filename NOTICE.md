@@ -103,6 +103,22 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-10 (night): The last of build B. The traffic panel's modes set
+  aircraft an hour ("Only BNA", "OTS", "Satellite training") instead of
+  multiples of the scenario's rates (cmd/vice/keyup_traffic.go). Pop-ups
+  and flight following requests come at least two minutes apart, only
+  from aircraft still 20 nm or more from their destination, and flight
+  following only from aircraft with Mode C (sim/vfr.go,
+  sim/keyup_popup.go). A pilot call made ready before a pause or a
+  fast-forward is made again if it no longer says what the pilot would say
+  now (sim/radio.go, sim/sim.go). The pilot asks for a fix to be spelled
+  after missing it twice, and "at" ends a spelling
+  (sim/keyup_uncontrolled.go, speech/stt/names.go). "Proceed on course"
+  and "resume own navigation" send a VFR aircraft direct to its field; a
+  center VFR aircraft's flight plan shows a VOR and its destination as its
+  route; a VFR aircraft asks for the tower only a minute after radar
+  contact, and a pop-up not yet cleared never does
+  (sim/keyup_centervfr.go).
 - 2026-12-10 (evening): Fixes after testing all of build B. Speech
   recognition: the airports in and around the TRACON by the names
   controllers use (new speech/stt/keyup_airports.go, speech/stt/names.go),

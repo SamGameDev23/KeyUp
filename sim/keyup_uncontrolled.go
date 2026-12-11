@@ -79,6 +79,10 @@ type KeyUpArrival struct {
 	// PatternEntry is set once the controller gave a VFR aircraft a
 	// pattern entry (keyup_centervfr.go).
 	PatternEntry bool
+	// FFSince is when a VFR aircraft's flight following started (radar
+	// contact with a human controller); FixMissAt when speech recognition
+	// last missed a fix said to it (keyup_centervfr.go).
+	FFSince, FixMissAt Time
 
 	// AdvisoryApproved is set once the controller approved the change to
 	// the advisory frequency.
@@ -175,6 +179,20 @@ func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (i
 			// fixes it could hear, to see why (Sam, 10-12).
 			s.lg.Warnf("KeyUp STT: %s: fix not understood (%s); fixes it knows: %v", callsign, command,
 				s.keyUpSTTFixes(ac, ac.GetSTTFixes(db.DB.IsARTCC(s.State.Facility))))
+		}
+		if command == "SAYAGAIN/FIX" {
+			// The second miss in a row: the pilot asks for it spelled, as
+			// a real one would (Sam, 10-12).
+			k := &ac.KeyUp
+			if !k.FixMissAt.IsZero() && s.State.SimTime.Sub(k.FixMissAt) < 2*time.Minute {
+				k.FixMissAt = Time{}
+				return keyUpSayIntent{Text: "[say again, can you spell that fix?|I still didn't get that fix, " +
+					"could you spell it?|sorry, can you spell the fix?]"}, true, nil
+			}
+			k.FixMissAt = s.State.SimTime
+		}
+		if intent, ok := s.keyUpVFROnCourse(ac, command); ok {
+			return intent, true, nil
 		}
 		if intent, handled, err := s.keyUpPopupCommand(ac, command); handled {
 			return intent, true, err

@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/aviation/db"
@@ -52,11 +53,14 @@ func (s *Sim) keyUpCenterVFR(ac *Aircraft, group string) {
 		return
 	}
 	ac.FlightRules = av.FlightRulesVFR
+	route := keyUpCenterVFRRoute(ac)
 	if ac.FlightPlan != nil {
 		ac.FlightPlan.Rules = av.FlightRulesVFR
+		ac.FlightPlan.Route = route
 	}
 	if fp := s.STARSComputer.lookupFlightPlanByACID(ACID(ac.ADSBCallsign)); fp != nil {
 		fp.Rules = av.FlightRulesVFR
+		fp.Route = route
 	}
 	// It is on flight following already: vice's own flight following and
 	// KeyUp's pop-ups leave it alone.
@@ -100,7 +104,17 @@ func (s *Sim) keyUpVFRArrivalUpdate(ac *Aircraft) {
 
 	// To an airport with a tower: the pilot asks to go to the tower a few
 	// miles out, and the coach reminds the controller close in.
-	if withHuman && ac.IsAssociated() && !ac.GotContactTower && !isUncontrolledAirport(ac.ArrivalAirport) {
+	if withHuman && ac.IsAssociated() && !ac.WaitingForGoAhead {
+		if k.FFSince.IsZero() {
+			k.FFSince = s.State.SimTime
+		}
+	} else if !withHuman {
+		k.FFSince = Time{}
+	}
+	popupWaiting := k.Popup.Requested && !k.Popup.Cleared
+	established := !k.FFSince.IsZero() && s.State.SimTime.Sub(k.FFSince) >= time.Minute
+	if withHuman && ac.IsAssociated() && established && !popupWaiting && !ac.GotContactTower &&
+		!isUncontrolledAirport(ac.ArrivalAirport) {
 		if dist < 8 && !k.TowerSwitchAsked {
 			k.TowerSwitchAsked = true
 			s.enqueuePilotTransmission(ac.ADSBCallsign, tcp, PendingTransmissionTowerSwitch)
@@ -208,4 +222,64 @@ func (s *Sim) keyUpPatternEntry(tcw TCW, ac *Aircraft, command string) (speech.C
 		return keyUpSayIntent{Text: what}, true
 	}
 	return keyUpSayIntent{Text: what + " runway {rwy}", Args: []any{f[2]}}, true
+}
+
+// keyUpVFROnCourse handles "proceed on course" and "resume own
+// navigation" for a VFR aircraft going to one of the facility's airports:
+// direct to it, which is its course (Sam, 10-12: N87V kept flying its
+// heading).
+func (s *Sim) keyUpVFROnCourse(ac *Aircraft, command string) (speech.CommandIntent, bool) {
+	if command != "POC" && command != "RON" {
+		return nil, false
+	}
+	if ac.FlightRules != av.FlightRulesVFR || !ac.IsAirborne() || ac.ArrivalAirport == "" {
+		return nil, false
+	}
+	if _, ok := s.State.Airports[ac.ArrivalAirport]; !ok {
+		return nil, false
+	}
+	if _, ok := s.keyUpWithHuman(ac); !ok {
+		return nil, false
+	}
+	if _, unable := ac.Nav.DirectFix(string(ac.ArrivalAirport), av.TurnClosest, s.State.SimTime.NavTime(), 0).(speech.UnableIntent); unable {
+		// Not a fix it can go to: fly toward it.
+		hdg := math.TrueToMagnetic(math.Heading2LL(ac.Position(), ac.ArrivalAirportLocation()), ac.Nav.FlightState.MagneticVariation)
+		ac.Nav.AssignHeading(hdg, av.TurnClosest, s.State.SimTime.NavTime(), 0)
+	}
+	if command == "RON" {
+		return speech.NavigationIntent{Type: speech.NavResumeOwnNav}, true
+	}
+	return speech.NavigationIntent{Type: speech.NavProceedOnCourse}, true
+}
+
+// keyUpRequestSpacing is the least time between two requests KeyUp starts
+// (a pop-up, a flight following request).
+const keyUpRequestSpacing = 2 * time.Minute
+
+// keyUpRequestMayCall reports whether a pilot may make a request now, and
+// if so counts it.
+func (s *Sim) keyUpRequestMayCall() bool {
+	if !s.KeyUpLastRequest.IsZero() && s.State.SimTime.Sub(s.KeyUpLastRequest) < keyUpRequestSpacing {
+		return false
+	}
+	s.KeyUpLastRequest = s.State.SimTime
+	return true
+}
+
+// keyUpRequestMinDistance is how far from its destination an aircraft must
+// still be to ask for flight following or a pop-up clearance: closer in
+// there is no time for the request (Sam, 10-12).
+const keyUpRequestMinDistance = 20
+
+// keyUpCenterVFRRoute is a center VFR aircraft's route as its flight plan
+// shows it: the VOR nearest the middle of its trip, then its destination,
+// not the scenario's spawn points.
+func keyUpCenterVFRRoute(ac *Aircraft) string {
+	dest := ac.ArrivalAirportLocation()
+	from := ac.Position()
+	mid := math.Point2LL{(from[0] + dest[0]) / 2, (from[1] + dest[1]) / 2}
+	if vors := keyUpVORsNear(mid); len(vors) > 0 {
+		return vors[0] + " " + string(ac.ArrivalAirport)
+	}
+	return string(ac.ArrivalAirport)
 }
