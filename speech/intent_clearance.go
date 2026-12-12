@@ -53,6 +53,8 @@ type NavigationIntent struct {
 	Turn             av.TurnDirection              // for NavDirectFix / NavDirectFixFromHold
 	HoldDirection    string                        // "left" or "right" for holds
 	HoldLegLength    string                        // e.g., "2 mile" or "1 minute"
+	HoldSide         string                        // KeyUp: "west": where the hold is from the fix
+	HoldPublished    bool                          // KeyUp: a published hold ("as published")
 	AltRestriction   *av.AltitudeRestriction       // for Cross{FixAt,DistanceFromFixAt,DME}
 	SpeedRestriction *av.SpeedRestriction          // for Cross{FixAt,DistanceFromFixAt,DME}
 	Distance         float32                       // for Cross{DistanceFromFixAt,DME}
@@ -73,6 +75,26 @@ func (n NavigationIntent) Render(rt *RadioTransmission, r *rand.Rand) {
 	case NavDirectFixFromHold:
 		rt.Add("cancel [the|] hold[ and|,] depart {fix} direct {fix}", n.Fix, n.SecondFix)
 	case NavHold:
+		// KeyUp: as a pilot reads a hold back (7110.65 4-6-4): "hold west
+		// of VOLLS on the 270 radial, 1 minute legs, left turns"; the radial
+		// is from the fix, on the holding side.
+		if n.HoldSide != "" && n.HoldPublished {
+			rt.Add("hold "+n.HoldSide+" of {fix}[ as published|, as published]", n.Fix)
+			break
+		}
+		if n.HoldSide != "" {
+			radial := int(math.NormalizeHeading(float32(n.Heading)+180) + 0.5)
+			if radial%360 == 0 {
+				radial = 360
+			}
+			legs := ""
+			if n.HoldLegLength != "" {
+				legs = n.HoldLegLength + " legs, "
+			}
+			rt.Add("hold "+n.HoldSide+" of {fix} on the {hdg} radial, "+legs+n.HoldDirection+" turns",
+				n.Fix, math.MagneticHeading(radial))
+			break
+		}
 		if n.HoldLegLength != "" {
 			rt.Add("hold "+n.HoldDirection+" of {fix}, "+n.HoldLegLength+" legs", n.Fix)
 		} else {

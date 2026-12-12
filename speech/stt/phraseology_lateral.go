@@ -153,23 +153,43 @@ func (p *phraseology) defineRouteRules() {
 	// minutes or miles, and the turns, which are right unless said.
 	p.define("hold_leg", "{minutes} minute|minutes [legs|leg]", func(c captured) any { return fmt.Sprintf("/%dM", c.int(0)) })
 	p.define("hold_leg", "{miles} mile|miles [legs|leg]", func(c captured) any { return fmt.Sprintf("/%dNM", c.int(0)) })
-	p.define("hold_spec", "[on] [the] {heading} radial|bearing [inbound] [{hold_leg}] [{turns}]", func(c captured) any {
-		spec := fmt.Sprintf("/R%d", c.int(0))
-		if c.has(1) {
-			spec += c.str(1)
+	// KeyUp: a radial or bearing is measured from the fix, so "hold west
+	// on the 270 radial" is an inbound course of 090, which is what vice's
+	// R option is; a course is the inbound course. "F" and "I" mark which
+	// was said until holdSpec knows the direction too (Sam, 12-12).
+	holdSpec := func(kind string) func(c captured) any {
+		return func(c captured) any {
+			spec := fmt.Sprintf("%s%d", kind, c.int(0))
+			if c.has(1) {
+				spec += c.str(1)
+			}
+			if c.has(2) {
+				return spec + "/" + c.str(2)
+			}
+			return spec + "/R"
 		}
-		if c.has(2) {
-			return spec + "/" + c.str(2)
+	}
+	p.define("hold_spec", "[on] [the] {heading} radial|bearing [inbound] [{hold_leg}] [{turns}]", holdSpec("F"))
+	p.define("hold_spec", "[on] [the] {heading} [degree] course [inbound] [{hold_leg}] [{turns}]", holdSpec("I"))
+	p.define("hold_spec", "[on] [the] inbound course [of] {heading} [{hold_leg}] [{turns}]", holdSpec("I"))
+	for _, side := range []string{"north", "south", "east", "west", "northeast", "northwest", "southeast", "southwest"} {
+		p.define("hold_side", side, func(captured) any { return side })
+	}
+	const holdDirection = "hold [{hold_side}]"
+	side := func(c captured) string {
+		if c.has(0) {
+			return c.str(0)
 		}
-		return spec + "/R"
+		return ""
+	}
+	p.command(holdDirection+" [of] [at] {fix} [as] [published]", func(c captured) string { return "H" + c.str(1) })
+	p.command(holdDirection+" [of] [at] {fix} {hold_spec}", func(c captured) string {
+		return "H" + c.str(1) + keyUpHoldSpec(side(c), c.str(2))
 	})
-	const holdDirection = "hold [north|south|east|west|northeast|northwest|southeast|southwest]"
-	p.command(holdDirection+" [of] [at] {fix} [as] [published]", func(c captured) string { return "H" + c.str(0) })
-	p.command(holdDirection+" [of] [at] {fix} {hold_spec}", func(c captured) string { return "H" + c.str(0) + c.str(1) })
 	// "Cleared to (fix), hold west, as published" (7110.65 4-6-1): the
 	// hold is at the clearance limit; see compose.
 	p.command(holdDirection+" [as] published", func(captured) string { return holdMarker })
-	p.command(holdDirection+" {hold_spec}", func(c captured) string { return holdMarker + c.str(0) })
+	p.command(holdDirection+" {hold_spec}", func(c captured) string { return holdMarker + keyUpHoldSpec(side(c), c.str(1)) })
 
 	// Intercepting a radial (7110.65 2-5-2): a radial or bearing is
 	// measured from the fix and a course to it, and inbound is the default.

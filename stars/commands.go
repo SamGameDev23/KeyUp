@@ -426,6 +426,12 @@ func (sp *Scope) processKeyboardInput(ctx *scope.Context) {
 				KeyUpTopDown = !KeyUpTopDown
 			}
 
+		case imgui.KeyM:
+			// KeyUp: Ctrl+M shows and hides the MVA map (Sam, 12-12).
+			if ctx.Keyboard.KeyControl() {
+				sp.keyUpToggleMVAMap()
+			}
+
 		case imgui.KeyDelete:
 			// KeyUp: Delete, then a click on an aircraft, deletes it (the
 			// target gen command X).

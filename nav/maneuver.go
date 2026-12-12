@@ -7,6 +7,7 @@ package nav
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/math"
@@ -700,6 +701,11 @@ func (nav *Nav) HoldAtFix(callsign string, fix string, hold *av.Hold) speech.Com
 		Fix:           h.Fix,
 		HoldDirection: turnDir,
 		HoldLegLength: legLength,
+		// KeyUp: the side of the fix the hold is on, opposite the inbound
+		// course, and the inbound course for the radial.
+		HoldSide:      strings.ToLower(math.Compass(math.NormalizeHeading(float32(h.InboundCourse) + 180))),
+		HoldPublished: hold == nil,
+		Heading:       h.InboundCourse,
 	}
 }
 

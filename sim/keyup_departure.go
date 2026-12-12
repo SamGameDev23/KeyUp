@@ -683,7 +683,7 @@ func (s *Sim) keyUpTowerCommand(tcw TCW, ac *Aircraft, command string) (handled 
 
 // keyUpTower reports whether the transmission is a tower's, on the landline.
 func (t PendingTransmissionType) keyUpTower() bool {
-	return t == PendingTransmissionTowerRelease || t == PendingTransmissionTowerReply
+	return t == PendingTransmissionTowerRelease || t == PendingTransmissionTowerReply || t == PendingTransmissionCenterLine
 }
 
 // keyUpDepartureCoach checks what the controller says to a departure from

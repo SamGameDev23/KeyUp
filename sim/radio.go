@@ -148,6 +148,7 @@ const (
 	PendingTransmissionFFCancel                                                        // KeyUp: a VFR pilot cancels flight following
 	PendingTransmissionTowerSwitch                                                     // KeyUp: a VFR pilot asks to go to the tower
 	PendingTransmissionPopupCancel                                                     // KeyUp: a pop-up on top cancels IFR
+	PendingTransmissionCenterLine                                                      // KeyUp: center on the landline (keyup_center.go)
 )
 
 // FutureFrequencyChange represents a pilot switching to a new frequency.
@@ -240,7 +241,7 @@ func (s *Sim) contactApplies(pc PendingContact) bool {
 		return ac.KeyUp.Dep.Phase == depReadyCalled
 	case PendingTransmissionTowerRelease:
 		return ac.KeyUp.Dep.TowerRequested && !ac.Released && !ac.IsAirborne()
-	case PendingTransmissionTowerReply:
+	case PendingTransmissionTowerReply, PendingTransmissionCenterLine:
 		return true
 	case PendingTransmissionDirectRequest:
 		return ac.IsAirborne() && !ac.KeyUp.Dep.OnItsWay
@@ -508,7 +509,9 @@ func (s *Sim) NextPilotTransmission(tcw TCW) *PilotTransmission {
 		s.keyUpOffered[pc.ID] = s.State.SimTime
 	}
 	pt.Voice = s.GetReadbackVoice(pc.ADSBCallsign)
-	if pc.Type.keyUpTower() {
+	if pc.Type == PendingTransmissionCenterLine {
+		pt.Voice = s.keyUpCenterVoice() // KeyUp: center's own voice
+	} else if pc.Type.keyUpTower() {
 		if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok {
 			pt.Voice = s.keyUpTowerVoice(ac) // KeyUp: the tower's own voice
 		}
@@ -957,6 +960,10 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 
 	case PendingTransmissionTowerReply:
 		rt = s.keyUpTowerTransmission(ac, ac.KeyUp.Dep.TowerReply)
+
+	case PendingTransmissionCenterLine:
+		t := *pc.PrebuiltTransmission
+		rt = &t
 
 	case PendingTransmissionDirectRequest:
 		rt = s.keyUpDirectRequestTransmission(ac)

@@ -636,7 +636,7 @@ func TestNavigationCommands(t *testing.T) {
 			expected: "UAL300 HBETTE A60",
 		},
 		{
-			name:       "hold with expect further clearance ignored",
+			name:       "hold with expect further clearance",
 			transcript: "Southwest 400 hold at MERIT as published expect further clearance 1 2 3 0",
 			aircraft: map[string]Aircraft{
 				"Southwest 400": {
@@ -646,7 +646,7 @@ func TestNavigationCommands(t *testing.T) {
 					Fixes:    map[string]string{"MERIT": "MERIT"},
 				},
 			},
-			expected: "SWA400 HMERIT",
+			expected: "SWA400 HMERIT EFC1230", // KeyUp: the EFC is read back
 		},
 		{
 			name:       "hold controller specified with radial and turns",
@@ -659,7 +659,7 @@ func TestNavigationCommands(t *testing.T) {
 					Fixes:    map[string]string{"MERIT": "MERIT"},
 				},
 			},
-			expected: "JBU600 HMERIT/R280/2M/L",
+			expected: "JBU600 HMERIT/R100/2M/L", // KeyUp: R is the inbound course
 		},
 		{
 			name:       "hold controller specified with radial right turns default",
@@ -672,7 +672,7 @@ func TestNavigationCommands(t *testing.T) {
 					Fixes:    map[string]string{"JIMEE": "JIMEE"},
 				},
 			},
-			expected: "ASA700 HJIMEE/R90/3M/R",
+			expected: "ASA700 HJIMEE/R270/3M/R", // KeyUp: R is the inbound course
 		},
 		// Expect direct commands
 		{
@@ -1094,17 +1094,17 @@ func TestHoldInstructions(t *testing.T) {
 			Fixes: map[string]string{"Sweet": "SWEET", "Aston": "ASTON"},
 			Route: []string{"ASTON", "KJFK"}},
 	}
-	tests := []struct{ name, transcript, expected string }{
+	tests := []struct{ name, transcript, expected string }{ // KeyUp: R is the inbound course, 090 for a hold west on the 270 radial
 		{"published hold", "American 870 hold west of Aston as published", "AAL870 HASTON"},
-		{"minute legs", "American 870 hold west of Aston on the two seven zero radial one minute legs left turns", "AAL870 HASTON/R270/1M/L"},
-		{"mile legs", "American 870 hold west of Aston on the two seven zero radial seven mile legs left turns", "AAL870 HASTON/R270/7NM/L"},
-		{"mile leg singular", "American 870 hold west of Aston on the two seven zero radial five mile leg", "AAL870 HASTON/R270/5NM/R"},
-		{"right turns by default", "American 870 hold west of Aston on the two seven zero radial", "AAL870 HASTON/R270/R"},
+		{"minute legs", "American 870 hold west of Aston on the two seven zero radial one minute legs left turns", "AAL870 HASTON/R90/1M/L"},
+		{"mile legs", "American 870 hold west of Aston on the two seven zero radial seven mile legs left turns", "AAL870 HASTON/R90/7NM/L"},
+		{"mile leg singular", "American 870 hold west of Aston on the two seven zero radial five mile leg", "AAL870 HASTON/R90/5NM/R"},
+		{"right turns by default", "American 870 hold west of Aston on the two seven zero radial", "AAL870 HASTON/R90/R"},
 		{"cleared to a fix on the route", "American 870 cleared to Aston hold west as published", "AAL870 DASTON HASTON"},
 		{"cleared to a fix off the route", "American 870 cleared to Sweet hold west as published", "AAL870 DSWEET HSWEET"},
 		{"cleared direct to a fix on the route", "American 870 cleared direct Aston hold west as published", "AAL870 DASTON HASTON"},
 		{"cleared to a fix with a hold given", "American 870 cleared to Aston hold west on the two seven zero radial seven mile legs left turns",
-			"AAL870 DASTON HASTON/R270/7NM/L"},
+			"AAL870 DASTON HASTON/R90/7NM/L"},
 	}
 	provider := NewTranscriber(nil)
 	for _, tt := range tests {

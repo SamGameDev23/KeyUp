@@ -16,6 +16,9 @@ package stars
 // in the SSA shows that the mode is on.
 
 import (
+	"slices"
+	"strings"
+
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/math"
 	"github.com/mmp/vice/platform"
@@ -183,4 +186,28 @@ func (sp *Scope) keyUpStartTrack(ctx *scope.Context, trk *sim.Track) {
 	}
 	spec.ACID.Set(sim.ACID(trk.ADSBCallsign))
 	associateFlightPlan(sp, ctx, trk.ADSBCallsign, spec)
+}
+
+// keyUpMVAMapIndex is the index in allVideoMaps of the facility's MVA map
+// (its name ends in "MVA", as "BNA_MVA"), or -1.
+func (sp *Scope) keyUpMVAMapIndex() int {
+	return slices.IndexFunc(sp.allVideoMaps, func(m scope.Map) bool {
+		return strings.HasSuffix(strings.ToUpper(m.Name), "MVA") || strings.HasSuffix(strings.ToUpper(m.Label), "MVA")
+	})
+}
+
+// keyUpToggleMVAMap shows the MVA map if it is hidden and hides it if it
+// is shown (Ctrl+M).
+func (sp *Scope) keyUpToggleMVAMap() {
+	idx := sp.keyUpMVAMapIndex()
+	if idx < 0 || sp.prefSet == nil {
+		return
+	}
+	ps := sp.currentPrefs()
+	id := sp.allVideoMaps[idx].Id
+	if _, ok := ps.VideoMapVisible[id]; ok {
+		delete(ps.VideoMapVisible, id)
+	} else {
+		ps.VideoMapVisible[id] = nil
+	}
 }

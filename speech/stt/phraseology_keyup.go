@@ -7,6 +7,7 @@ package stt
 import (
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 // defineKeyUpRules adds KeyUp's phraseology for IFR arrivals to airports
@@ -14,6 +15,15 @@ import (
 // how to cancel IFR and its acknowledgment (4-2-10), and the traffic
 // statement that goes with them.
 func (p *phraseology) defineKeyUpRules() {
+	// The expect further clearance time with a hold (7110.65 4-6-4): the
+	// pilot reads it back (Sam, 10-12, build C).
+	p.slot("efc_time", (*decoding).readEFCTime)
+	efc := func(c captured) string { return "EFC" + c.str(0) }
+	p.command("expect further clearance [at] [time] {efc_time} [zulu]", efc)
+	p.command("expect further [clearance] [at] [time] {efc_time} [zulu]", efc)
+	p.command("further clearance [at] [time] {efc_time} [zulu]", efc)
+	p.command("efc [at] {efc_time} [zulu]", efc)
+
 	advisory := func(captured) string { return "ADV" }
 	p.command("change to advisory [frequency] [approved]", advisory).in(categoryContact)
 	p.command("advisory frequency [change] approved", advisory).in(categoryContact)
@@ -255,4 +265,50 @@ func (p *phraseology) defineKeyUpRules() {
 	reason := func(captured) string { return "VR" }
 	p.command("[it's|that's|it|that] [is] [a] vector|vectors for spacing|sequencing|sequence|traffic|weather|delay", reason)
 	p.command("[it's|that's] for spacing|sequencing|sequence|weather|delay", reason)
+}
+
+// readEFCTime reads an expect further clearance time: four digits that
+// make a time of day, "one five three zero".
+func (d *decoding) readEFCTime(pos int) []match {
+	var ms []match
+	for _, r := range d.readNumbers(pos) {
+		if len(r.digits) != 4 {
+			continue
+		}
+		if v := r.value(); v/100 < 24 && v%100 < 60 {
+			ms = append(ms, match{end: r.end, evidence: r.evidence, values: []any{r.digits}})
+		}
+	}
+	return ms
+}
+
+// keyUpHoldSpec makes vice's hold options of a hold_spec: "F270/1M/L" (the
+// 270 radial, from the fix) or "I090/1M/L" (inbound course 090) become
+// "/R090/1M/L", R being the inbound course. When the direction from the fix
+// was said and the number does not fit it, the number was said as the
+// other kind: "hold west on the 090 radial" means the course inbound.
+func keyUpHoldSpec(side, spec string) string {
+	kind, rest := spec[:1], spec[1:]
+	i := strings.IndexByte(rest, '/')
+	if i == -1 {
+		i = len(rest)
+	}
+	n, err := strconv.Atoi(rest[:i])
+	if err != nil {
+		return "/R" + rest
+	}
+	inbound := n
+	if kind == "F" {
+		inbound = n + 180
+	}
+	if deg, ok := map[string]int{"north": 360, "northeast": 45, "east": 90, "southeast": 135, "south": 180,
+		"southwest": 225, "west": 270, "northwest": 315}[side]; ok {
+		// The holding side is opposite the inbound course.
+		diff := (inbound+180-deg)%360 + 360
+		if diff%360 > 90 && diff%360 < 270 {
+			inbound += 180
+		}
+	}
+	inbound = (inbound+359)%360 + 1
+	return fmt.Sprintf("/R%d", inbound) + rest[i:]
 }

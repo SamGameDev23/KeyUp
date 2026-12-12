@@ -16,7 +16,7 @@
   "processor": "GPU: NVIDIA GeForce RTX 3050 Laptop GPU (3965MB)",
   "whisper_model": "ggml-medium.en-jlvatc-q5_0.bin",
   "callsign": "FDX332",
-  "command": "HNEELL/R50/1M/R",
+  "command": "HNEELL/R230/1M/R",
   "stt_aircraft": {
     "Alaska niner 29": {
       "Callsign": "ASA929",
@@ -463,7 +463,7 @@
     "[local-stt] ParseCommands: 11 tokens",
     "[local-stt]   extractFix: trying to match tokens[0]=\"neil\" against 7 fixes",
     "[local-stt]   extractFix: matched \"neil\" -\u003e \"NEELL\" (fuzzy 1.00)",
-    "[local-stt]   matched command: \"HNEELL/R50/1M/R\" [hold] (pos=0, conf=1.00, consumed=10, isThen=false)",
+    "[local-stt]   matched command: \"HNEELL/R230/1M/R\" [hold] (pos=0, conf=1.00, consumed=10, isThen=false)",
     "[local-stt]   matched command: \"\" [greeting] (pos=0, conf=0.83, consumed=1, isThen=false)",
     "[local-stt]   no match at token[0]=\"hold\", skipping",
     "[local-stt]   no match at token[10]=\"turn\", skipping",
@@ -536,13 +536,13 @@
     "[local-stt]   no match at token[8]=\"leg\", skipping",
     "[local-stt]   no match at token[9]=\"right\", skipping",
     "[local-stt]   no match at token[10]=\"turn\", skipping",
-    "[local-stt]   beam final[0]: score=5.978 pos=11 commands=[HNEELL/R50/1M/R]",
+    "[local-stt]   beam final[0]: score=5.978 pos=11 commands=[HNEELL/R230/1M/R]",
     "[local-stt]   beam final[1]: score=5.395 pos=11 commands=[ANEELL/CI7R]",
     "[local-stt]   beam final[2]: score=2.790 pos=11 commands=[ANEELL/CI7R]",
     "[local-stt]   beam final[3]: score=-2.000 pos=11 commands=[]",
-    "[local-stt] ParseCommands: result=[HNEELL/R50/1M/R] (avgConf=1.00)",
-    "[local-stt] parsed commands: [HNEELL/R50/1M/R] (conf=1.00, kinds=1)",
-    "[local-stt] validated commands: [HNEELL/R50/1M/R] (conf=1.00)",
-    "[local-stt] === DecodeTranscript END: \"FDX332 HNEELL/R50/1M/R\" (conf=1.00, time=11.5836ms) ==="
+    "[local-stt] ParseCommands: result=[HNEELL/R230/1M/R] (avgConf=1.00)",
+    "[local-stt] parsed commands: [HNEELL/R230/1M/R] (conf=1.00, kinds=1)",
+    "[local-stt] validated commands: [HNEELL/R230/1M/R] (conf=1.00)",
+    "[local-stt] === DecodeTranscript END: \"FDX332 HNEELL/R230/1M/R\" (conf=1.00, time=11.5836ms) ==="
   ]
 }

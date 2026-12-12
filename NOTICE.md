@@ -103,6 +103,37 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-12: Build C, part 1: holds (7110.65 4-6-4). "Expect further
+  clearance 1530" (also "EFC 1530") is understood and read back
+  (speech/stt/phraseology_keyup.go, sim/keyup_coach.go,
+  sim/keyup_uncontrolled.go). A radial or bearing in a spoken hold is
+  measured from the fix, so "hold west of X on the 270 radial" is now an
+  inbound course of 090 (vice took the radial as the inbound course and held
+  on the other side); the direction from the fix decides when the number
+  does not fit it, and "on the 090 course inbound" is understood too
+  (speech/stt/phraseology_lateral.go, its tests and two corpus files). The
+  pilot reads a hold back with its side, radial, leg length and turns
+  (nav/maneuver.go, speech/intent_clearance.go). A training hint lists what
+  a holding instruction left out: the direction, the expect further
+  clearance time and, for a hold that is not published, the radial or
+  course; standard values said for nothing ("right turns", "one minute
+  legs" at or below 14,000) get a hint as frequency time not needed.
+  Build C, part 2: APREQs and point outs to center on the landline
+  (client/keyup_landline.go, new file sim/keyup_center.go; hooks in
+  sim/keyup_uncontrolled.go, sim/keyup_departure.go, sim/keyup_coach.go,
+  sim/radio.go, sim/sim.go and sim/update.go). "Razorback, Nashville
+  Approach, APREQ" gets "go for Razorback"; an APREQ is approved (restated
+  when the altitude or the fix was understood), answered after "stand by",
+  taken with "radar contact" (a training hint if no handoff follows), needs
+  a point out first, or is refused. A point out said on the landline is
+  approved or refused; one made with STARS is accepted by center, or once
+  in twenty refused. Center speaks in its own voice. Also: a heading next to "radar
+  service terminated" or "squawk VFR, frequency change approved" for a VFR
+  aircraft is a misheard word and is dropped (sim/keyup_popup.go); Ctrl+M,
+  and a checkbox in Settings, show and hide the MVA map (stars/commands.go,
+  stars/keyup_tdm.go, stars/ui.go, platform/keymouse.go); "VFR/" can be typed in front of an
+  altitude in the flight plan window (cmd/vice/keyup_fpwindow.go); a "Pop-up
+  & VFR practice" mode in the traffic panel (cmd/vice/keyup_traffic.go).
 - 2026-12-10 (night): The last of build B. The traffic panel's modes set
   aircraft an hour ("Only BNA", "OTS", "Satellite training") instead of
   multiples of the scenario's rates (cmd/vice/keyup_traffic.go). Pop-ups

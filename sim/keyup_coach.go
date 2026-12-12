@@ -16,6 +16,9 @@ package sim
 //     until established (5-9-4).
 //   - The destination's altimeter setting for an arrival that did not
 //     report the ATIS (4-7-10); see keyup_altimeter.go.
+//   - A holding instruction: direction, EFC, and for a hold that is not
+//     published the radial or course; standard values said for nothing
+//     (right turns, one minute legs) get a hint too (4-6-4).
 
 import (
 	"fmt"
@@ -102,7 +105,7 @@ func (s *Sim) keyUpCoachBefore(tcw TCW, callsign av.ADSBCallsign, transcript str
 func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, executed []string,
 	transcript string) bool {
 	ac, ok := s.Aircraft[callsign]
-	if !ok || !before.active || ac.KeyUp.Dep.TowerRequested && !ac.IsAirborne() {
+	if !ok || !before.active || ac.KeyUp.Dep.TowerRequested && !ac.IsAirborne() || keyUpLandlineOnly(executed) {
 		// KeyUp: a departure the tower asked about is the tower's, on the
 		// landline.
 		return false
@@ -142,6 +145,7 @@ func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, execu
 	s.keyUpDepartureCoach(ac, before.tcp, executed)
 	s.keyUpPopupCoach(ac, before.tcp, executed, before.altitude)
 	s.keyUpFlightFollowingCoach(ac, before, executed)
+	s.keyUpHoldCoach(ac, before.tcp, executed, said)
 
 	// The purpose of the first vector off the route (5-6-2).
 	clearance := slices.ContainsFunc(executed, func(c string) bool { return strings.HasPrefix(c, "CLRT") })
@@ -271,5 +275,63 @@ func (q coachQuestionIntent) Render(rt *speech.RadioTransmission, r *rand.Rand) 
 		rt.Add(q.Text, q.Airport)
 	default:
 		rt.Add(q.Text)
+	}
+}
+
+// keyUpEFC is "expect further clearance 1530": the pilot reads the time
+// back, digit by digit.
+func (s *Sim) keyUpEFC(tcw TCW, callsign av.ADSBCallsign, hhmm string) (speech.CommandIntent, error) {
+	return s.dispatchControlledAircraftCommand(tcw, callsign,
+		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
+			ac.KeyUp.EFC = hhmm
+			words := []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "niner"}
+			var spoken []string
+			for _, d := range hhmm {
+				spoken = append(spoken, words[d-'0'])
+			}
+			return keyUpSayIntent{Text: "[expect further clearance|EFC|further clearance] " + strings.Join(spoken, " ")}
+		})
+}
+
+// keyUpHoldRe is a hold at a fix, "HMERIT" or "HMERIT/R280/2M/L"; a
+// heading is H and digits.
+var keyUpHoldRe = regexp.MustCompile(`^H[A-Z][A-Z0-9]*(/.*)?$`)
+
+// keyUpHoldCoach checks a holding instruction (7110.65 4-6-4; Sam, 12-12):
+// the direction from the fix and the EFC always, and the radial or course
+// for a hold that is not published. Right turns and the standard leg
+// length (1 minute at or below 14,000, 4-6-4 b) may be left out; saying
+// them is frequency time that is not needed, and gets a hint too.
+func (s *Sim) keyUpHoldCoach(ac *Aircraft, tcp TCP, executed []string, said string) {
+	hold := slices.IndexFunc(executed, keyUpHoldRe.MatchString)
+	if hold == -1 {
+		return
+	}
+	has := func(words ...string) bool {
+		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(said, w) })
+	}
+	var missing, notNeeded []string
+	if !has("north", "south", "east", "west") {
+		missing = append(missing, "the direction from the fix (\"hold west of ...\")")
+	}
+	if !has("published") && !has("radial", "course", "bearing", "airway", "victor") {
+		missing = append(missing, "the radial or course (\"on the 270 radial\")")
+	}
+	if !slices.ContainsFunc(executed, func(c string) bool { return strings.HasPrefix(c, "EFC") }) {
+		missing = append(missing, "the expect further clearance time (\"expect further clearance 1530\")")
+	}
+	if has("right turn") {
+		notNeeded = append(notNeeded, "\"right turns\" (standard)")
+	}
+	if strings.Contains(executed[hold], "/1M") && ac.Altitude() <= 14000 {
+		notNeeded = append(notNeeded, "\"one minute legs\" (standard at or below 14,000)")
+	}
+	if len(notNeeded) > 0 {
+		s.keyUpCoachHint(tcp, fmt.Sprintf("%s: %s can be left out of the hold, it saves frequency time (7110.65 4-6-4)",
+			ac.ADSBCallsign, strings.Join(notNeeded, " and ")))
+	}
+	if len(missing) > 0 {
+		s.keyUpCoachHint(tcp, fmt.Sprintf("%s: the holding instruction is missing %s (7110.65 4-6-4)",
+			ac.ADSBCallsign, strings.Join(missing, ", ")))
 	}
 }

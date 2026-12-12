@@ -360,15 +360,22 @@ func keyUpLimitAltitude(s string) string {
 		}
 		return string(d)
 	}
+	// How much of "VFR/" it starts with. Typed before an altitude that is
+	// already there ("030" → "V030" → ... → "VFR/030") the altitude stays
+	// (Sam, 12-12: the V was taken away).
+	n := 0
+	for n < len(s) && n < 4 && s[n] == "VFR/"[n] {
+		n++
+	}
 	switch {
-	case strings.HasPrefix(s, "VFR/"):
-		return "VFR/" + digits(s[4:])
-	case strings.HasPrefix(s, "VFR"):
-		return "VFR"
-	case strings.HasPrefix("VFR", s):
-		return s // V, VF: on the way to VFR
-	default:
+	case n == 0:
 		return digits(s)
+	case n == 4:
+		return "VFR/" + digits(s[4:])
+	case n == 3 && digits(s[3:]) != "":
+		return "VFR/" + digits(s[3:])
+	default:
+		return s[:n] + digits(s[n:]) // V, VF, VFR: on the way to VFR/
 	}
 }
 

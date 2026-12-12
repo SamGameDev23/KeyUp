@@ -745,15 +745,23 @@ func (s *Sim) keyUpVFRTermination(callsign av.ADSBCallsign, commands []string) [
 		}
 		return false
 	}
-	if !has("SQ1200") || !(has("ADV") || has("FC")) || has("RST") {
+	terminating := has("SQ1200") && (has("ADV") || has("FC"))
+	if !terminating && !has("RST") {
 		return commands
+	}
+	// A heading next to the end of radar service is speech recognition
+	// that went wrong (Sam, 12-12: "radar service terminated" came out as
+	// "rate zero stream", and the aircraft turned right heading 010).
+	isHeading := func(c string) bool {
+		return len(c) == 4 && strings.ContainsRune("LRH", rune(c[0])) && strings.Trim(c[1:], "0123456789") == ""
 	}
 	var out []string
 	for _, cmd := range commands {
-		switch cmd {
-		case "SQ1200":
+		switch {
+		case isHeading(cmd):
+		case cmd == "SQ1200" && terminating && !has("RST"):
 			out = append(out, "RST")
-		case "ADV", "FC":
+		case (cmd == "ADV" || cmd == "FC") && terminating && !has("RST"):
 		default:
 			out = append(out, cmd)
 		}

@@ -8,9 +8,13 @@ package client
 // push-to-talk key goes to the tower of a satellite that asked for a
 // release, not through the pilots' speech recognition: "released" or
 // "hold for release", with the callsign or without it when only one
-// request is waiting.
+// request is waiting. What is said to center (its name, "APREQ", "point
+// out") goes to center (sim/keyup_center.go).
 
 import (
+	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	av "github.com/mmp/vice/aviation"
@@ -39,6 +43,10 @@ var keyUpDigitWords = map[string]string{"zero": "0", "one": "1", "two": "2", "th
 func (c *ControlClient) keyUpHandleLandline(text, timing string, lg *log.Logger) {
 	c.transmissions.Unhold()
 	said := strings.ToLower(text)
+	if keyUpForCenter(said) {
+		c.keyUpCenterLandline(text, timing, lg)
+		return
+	}
 
 	command := ""
 	switch {
@@ -100,6 +108,162 @@ func (c *ControlClient) keyUpHandleLandline(text, timing string, lg *log.Logger)
 	}, func(err error, remainingInput string) {
 		if err != nil {
 			lg.Infof("KeyUp landline: %v", err)
+		}
+	})
+}
+
+// keyUpCompact is s with only its letters and digits: "a-preq" → "apreq".
+func keyUpCompact(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, strings.ToLower(s))
+}
+
+// keyUpSaysAPREQ reports whether "APREQ" is in what was said, as speech
+// recognition may write it.
+func keyUpSaysAPREQ(said string) bool {
+	c := keyUpCompact(said)
+	for _, w := range []string{"apreq", "aprec", "aprek", "appreq", "apprec", "approvalrequest", "apeq", "aprick", "apric", "april"} {
+		if strings.Contains(c, w) {
+			return true
+		}
+	}
+	return false
+}
+
+func keyUpSaysPointOut(said string) bool {
+	return strings.Contains(keyUpCompact(said), "pointout")
+}
+
+// keyUpForCenter reports whether what was said on the landline is for
+// center: its name, "APREQ" or "point out".
+func keyUpForCenter(said string) bool {
+	c := keyUpCompact(said)
+	return strings.Contains(c, "razorback") || strings.Contains(c, "center") || strings.Contains(c, "memphis") ||
+		keyUpSaysAPREQ(said) || keyUpSaysPointOut(said)
+}
+
+// keyUpDigits is the digits in what was said, words and numerals both:
+// "november one two three alpha bravo, 15 miles" → "12315".
+func keyUpDigits(said string) string {
+	var digits strings.Builder
+	for _, w := range strings.Fields(strings.ToLower(said)) {
+		w = strings.Trim(w, ".,;:!?")
+		if d, ok := keyUpDigitWords[w]; ok {
+			digits.WriteString(d)
+			continue
+		}
+		for _, r := range w {
+			if r >= '0' && r <= '9' {
+				digits.WriteRune(r)
+			}
+		}
+	}
+	return digits.String()
+}
+
+var (
+	keyUpFLRe     = regexp.MustCompile(`(?:flight level|fl)\s*(\d{3})\b`)
+	keyUpAltRe    = regexp.MustCompile(`\b(\d{1,2})[,.]?(\d{3})\b`)
+	keyUpThouRe   = regexp.MustCompile(`\b(\d{1,2}) thousand\b`)
+	keyUpDirectRe = regexp.MustCompile(`(?i)\bdirect(?: to)? ([A-Za-z]{2,5})\b`)
+)
+
+// keyUpAPREQRequest is the request in an APREQ, for center to restate:
+// "/C110" (climb to 11,000), "/E080" (descend), "/A110" (an altitude),
+// "/DSYI" (direct SYI, when written as a fix: all capitals).
+func keyUpAPREQRequest(text string) string {
+	said := strings.ToLower(text)
+	req := ""
+	alt := 0
+	if m := keyUpFLRe.FindStringSubmatch(said); m != nil {
+		alt, _ = strconv.Atoi(m[1])
+	} else if m := keyUpThouRe.FindStringSubmatch(said); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		alt = n * 10
+	} else if ms := keyUpAltRe.FindAllStringSubmatch(said, -1); ms != nil {
+		m := ms[len(ms)-1]
+		n, _ := strconv.Atoi(m[1] + m[2])
+		if n >= 1000 && n <= 45000 && n%100 == 0 {
+			alt = n / 100
+		}
+	}
+	if alt > 0 {
+		verb := "A"
+		if strings.Contains(said, "climb") {
+			verb = "C"
+		} else if strings.Contains(said, "descen") {
+			verb = "E"
+		}
+		req += fmt.Sprintf("/%s%03d", verb, alt)
+	}
+	if m := keyUpDirectRe.FindStringSubmatch(text); m != nil && m[1] == strings.ToUpper(m[1]) {
+		req += "/D" + m[1]
+	}
+	return req
+}
+
+// keyUpCenterLandline sends what was said to center: the call ("Razorback,
+// Nashville Approach, APREQ"), an APREQ or a point out about one of the
+// controller's aircraft, named by its callsign.
+func (c *ControlClient) keyUpCenterLandline(text, timing string, lg *log.Logger) {
+	digits := keyUpDigits(text)
+
+	// The controller's aircraft; the one whose callsign digits are said
+	// (the longest, if more than one fits).
+	var mine []av.ADSBCallsign
+	callsign := av.ADSBCallsign("")
+	best := 0
+	for cs, trk := range util.SortedMap(c.State.Tracks) {
+		if trk.FlightPlan == nil || !c.State.UserControlsPosition(trk.FlightPlan.TrackingController) &&
+			!c.State.UserControlsPosition(trk.ControllerFrequency) {
+			continue
+		}
+		mine = append(mine, cs)
+		csDigits := strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' {
+				return r
+			}
+			return -1
+		}, string(cs))
+		if csDigits != "" && len(csDigits) > best && strings.Contains(digits, csDigits) {
+			callsign, best = cs, len(csDigits)
+		}
+	}
+
+	command := ""
+	switch {
+	case callsign != "" && keyUpSaysPointOut(text):
+		command = "ZLPO"
+	case callsign != "":
+		command = "ZLAPREQ" + keyUpAPREQRequest(text)
+	case digits != "" && (keyUpSaysAPREQ(text) || keyUpSaysPointOut(text)) && len(mine) > 0:
+		// A callsign was said, but not one of the controller's.
+		command, callsign = "ZLSAY", mine[0]
+	case len(mine) > 0:
+		// The call: center answers "go for Razorback". The answer goes out
+		// with one of the controller's aircraft; it does not name it.
+		command, callsign = "ZLCALL", mine[0]
+	}
+
+	decoded := "LANDLINE CENTER"
+	if command != "" && command != "ZLCALL" && command != "ZLSAY" {
+		decoded += " " + string(callsign) + " " + command
+	}
+	c.postSTTEvent(text, decoded, timing)
+	if command == "" {
+		lg.Infof("KeyUp landline: nothing to do for center for %q", text)
+		return
+	}
+	c.RunAircraftCommands(AircraftCommandRequest{
+		Callsign: callsign,
+		Commands: command,
+	}, func(err error, remainingInput string) {
+		if err != nil {
+			lg.Infof("KeyUp landline (center): %v", err)
 		}
 	})
 }

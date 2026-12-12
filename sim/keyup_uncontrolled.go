@@ -83,6 +83,10 @@ type KeyUpArrival struct {
 	// contact with a human controller); FixMissAt when speech recognition
 	// last missed a fix said to it (keyup_centervfr.go).
 	FFSince, FixMissAt Time
+	// EFC is the expect further clearance time given with a hold, "1530".
+	EFC string
+	// Center is the aircraft's APREQ with center (keyup_center.go).
+	Center KeyUpCenter
 
 	// AdvisoryApproved is set once the controller approved the change to
 	// the advisory frequency.
@@ -170,6 +174,10 @@ func keyUpIFRArrivalToUncontrolled(ac *Aircraft) bool {
 // keyUpCommand runs the KeyUp commands and KeyUp's handling of the vice
 // commands that it changes. handled is false for any other command.
 func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (intent speech.CommandIntent, handled bool, err error) {
+	// Said to center on the landline (keyup_center.go).
+	if handled, err := s.keyUpCenterCommand(tcw, callsign, command); handled {
+		return nil, true, err
+	}
 	if intent, handled, err := s.keyUpDepartureCommand(tcw, callsign, command); handled {
 		return intent, true, err
 	}
@@ -202,6 +210,12 @@ func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (i
 		}
 	}
 	switch {
+	case strings.HasPrefix(command, "EFC") && len(command) == 7:
+		// "Expect further clearance 1530" (7110.65 4-6-4): the pilot
+		// reads it back.
+		intent, err = s.keyUpEFC(tcw, callsign, command[3:])
+		return intent, true, err
+
 	case command == "RCT":
 		// "Radar contact": a departure from an airport without a tower
 		// frees its airport.
@@ -477,6 +491,7 @@ func (s *Sim) keyUpUpdate() {
 		k := &ac.KeyUp
 		s.keyUpDepartureUpdate(ac)
 		s.keyUpPopupUpdate(ac)
+		s.keyUpCenterUpdate(ac)
 		if s.keyUpVFRArrivalUpdate(ac); s.Aircraft[callsign] == nil {
 			continue // it left the sim at its field
 		}

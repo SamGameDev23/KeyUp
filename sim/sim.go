@@ -138,6 +138,7 @@ type Sim struct {
 	// calls already sent back once for being out of date (radio.go).
 	keyUpOffered             map[uint64]Time
 	keyUpRefreshed           map[uint64]bool
+	keyUpCenterOIs           string // KeyUp: center's operating initials (keyup_center.go)
 	prespawnUncontrolledOnly bool
 	prespawnPatternEligible  bool
 

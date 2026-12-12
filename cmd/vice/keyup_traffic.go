@@ -292,6 +292,22 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string) (changed, ad
 		imgui.SetTooltip("Busier satellites: 10 IFR departures, 10 IFR arrivals and 10 VFR departures an hour;\n" +
 			"3 flight following requests, 3 pop-ups and 1 center VFR an hour")
 	}
+	imgui.SameLine()
+	if imgui.Button("Pop-up & VFR practice") {
+		// Only the VFR work (Sam, 12-12): about ten requests an hour, at
+		// least two minutes apart, and some VFR traffic around them.
+		mode(0, 0, 6, 2, 4, 4)
+		for _, id := range []string{"bnadep", "bnaarr", "overflights"} {
+			if l := byID(id); l != nil {
+				l.setTotal(0)
+			}
+		}
+	}
+	if imgui.IsItemHovered() {
+		imgui.SetTooltip("Only pop-ups and VFR work: 4 pop-up IFR requests, 4 flight following requests\n" +
+			"and 2 center VFRs an hour, 6 satellite VFR departures an hour around them;\n" +
+			"no IFR departures or arrivals")
+	}
 
 	// The lines: a checkbox, the total an hour, what it is.
 	if imgui.BeginTableV("keyup_traffic_lines", 3, imgui.TableFlagsSizingFixedFit, imgui.Vec2{}, 0) {

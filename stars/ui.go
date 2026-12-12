@@ -36,6 +36,12 @@ func (sp *Scope) DrawUI(p platform.Platform, config *platform.Config) {
 	imgui.Checkbox("Top-down mode (Ctrl+T)", &KeyUpTopDown)
 	if sp.prefSet != nil { // a sim is loaded
 		imgui.Checkbox("Show DCB (Ctrl+F8)", &sp.currentPrefs().DisplayDCB)
+		if idx := sp.keyUpMVAMapIndex(); idx >= 0 {
+			_, on := sp.currentPrefs().VideoMapVisible[sp.allVideoMaps[idx].Id]
+			if imgui.Checkbox("Show MVA map (Ctrl+M)", &on) {
+				sp.keyUpToggleMVAMap()
+			}
+		}
 	}
 
 	imgui.Text("Monitor: ")
