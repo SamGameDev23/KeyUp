@@ -50,38 +50,23 @@
     "lists": {
       "ssa": {
         "system_altimeter": "KBNA",
-        "altimeters": [
-          "KBNA",
-          "KMQY",
-          "KJWN"
-        ]
+        "altimeters": ["KBNA", "KMQY", "KJWN"]
       },
       "coordination": [
         {
           "name": "MQY COORD",
           "id": "M",
-          "airports": [
-            "KMQY"
-          ]
+          "airports": ["KMQY"]
         },
         {
           "name": "JWN COORD",
           "id": "J",
-          "airports": [
-            "KJWN"
-          ]
+          "airports": ["KJWN"]
         },
         {
           "name": "SAT COORD",
           "id": "S",
-          "airports": [
-            "KMBT",
-            "KXNX",
-            "M54",
-            "1M5",
-            "3M7",
-            "M91"
-          ]
+          "airports": ["KMBT", "KXNX", "M54", "1M5", "3M7", "M91"]
         }
       ]
     },
@@ -120,21 +105,10 @@
           "3M7": "1S"
         },
         "default_consolidation": {
-          "1X": [
-            "1W",
-            "1E",
-            "1Y",
-            "1G"
-          ],
-          "1W": [
-            "1B"
-          ],
-          "1E": [
-            "1F"
-          ],
-          "1Y": [
-            "1S"
-          ]
+          "1X": ["1W", "1E", "1Y", "1G"],
+          "1W": ["1B"],
+          "1E": ["1F"],
+          "1Y": ["1S"]
         }
       },
       "FIN": {
@@ -181,9 +155,7 @@
           "3M7": "1S"
         },
         "default_consolidation": {
-          "1B": [
-            "1F"
-          ]
+          "1B": ["1F"]
         }
       }
     },
@@ -261,44 +233,19 @@
     "video_map_file": "videomaps/ZME-BNA.mappack",
     "airspace_awareness": [
       {
-        "fixes": [
-          "CHADM",
-          "MUNNY",
-          "KRSTA",
-          "OLSIE"
-        ],
+        "fixes": ["CHADM", "MUNNY", "KRSTA", "OLSIE"],
         "receiving_controller": "C22"
       },
       {
-        "fixes": [
-          "GDOGG",
-          "FAPER",
-          "HODJS",
-          "NAKIY",
-          "PARDN"
-        ],
+        "fixes": ["GDOGG", "FAPER", "HODJS", "NAKIY", "PARDN"],
         "receiving_controller": "C22"
       },
       {
-        "fixes": [
-          "DANLS",
-          "TPEEE",
-          "DRURY",
-          "HAGIE",
-          "JALAR",
-          "FLAME",
-          "GENDE"
-        ],
+        "fixes": ["DANLS", "TPEEE", "DRURY", "HAGIE", "JALAR", "FLAME", "GENDE"],
         "receiving_controller": "C22"
       },
       {
-        "fixes": [
-          "BURME",
-          "TAZMO",
-          "BURME",
-          "DENST",
-          "TIPPN"
-        ],
+        "fixes": ["BURME", "TAZMO", "BURME", "DENST", "TIPPN"],
         "receiving_controller": "C22"
       }
     ],
@@ -358,100 +305,67 @@
     "restriction_areas": {
       "151": {
         "title": "1M5 airport",
-        "text": [
-          "1M5",
-          ""
-        ],
+        "text": ["1M5", ""],
         "hide_id": true,
         "text_position": "N036.36.16.852,W086.27.17.770"
       },
       "152": {
         "title": "3M7 airport",
-        "text": [
-          "3M7",
-          ""
-        ],
+        "text": ["3M7", ""],
         "hide_id": true,
         "text_position": "N036.31.49.433,W086.02.10.666"
       },
       "153": {
         "title": "GHM airport",
-        "text": [
-          "GHM",
-          ""
-        ],
+        "text": ["GHM", ""],
         "hide_id": true,
         "text_position": "N035.50.57.835,W087.25.24.227"
       },
       "154": {
         "title": "JWN airport",
-        "text": [
-          "JWN",
-          ""
-        ],
+        "text": ["JWN", ""],
         "hide_id": true,
         "text_position": "N036.11.39.840,W086.51.52.931"
       },
       "155": {
         "title": "M02 airport",
-        "text": [
-          "M02",
-          ""
-        ],
+        "text": ["M02", ""],
         "hide_id": true,
         "text_position": "N036.08.23.993,W087.24.28.087"
       },
       "156": {
         "title": "M54 airport",
-        "text": [
-          "M54",
-          ""
-        ],
+        "text": ["M54", ""],
         "hide_id": true,
         "text_position": "N036.12.08.636,W086.17.37.309"
       },
       "157": {
         "title": "M91 airport",
-        "text": [
-          "M91",
-          ""
-        ],
+        "text": ["M91", ""],
         "hide_id": true,
         "text_position": "N036.32.55.684,W086.53.57.055"
       },
       "158": {
         "title": "MBT airport",
-        "text": [
-          "MBT",
-          ""
-        ],
+        "text": ["MBT", ""],
         "hide_id": true,
         "text_position": "N035.53.22.196,W086.21.19.807"
       },
       "159": {
         "title": "MQY airport",
-        "text": [
-          "MQY",
-          ""
-        ],
+        "text": ["MQY", ""],
         "hide_id": true,
         "text_position": "N036.01.15.596,W086.29.53.172"
       },
       "160": {
         "title": "SYI airport",
-        "text": [
-          "SYI",
-          ""
-        ],
+        "text": ["SYI", ""],
         "hide_id": true,
         "text_position": "N035.34.19.564,W086.25.13.789"
       },
       "161": {
         "title": "XNX airport",
-        "text": [
-          "XNX",
-          ""
-        ],
+        "text": ["XNX", ""],
         "hide_id": true,
         "text_position": "N036.23.13.474,W086.23.11.090"
       }
