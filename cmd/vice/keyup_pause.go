@@ -61,13 +61,17 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 	if ps.shown > 0 {
 		bg := *imgui.StyleColorVec4(imgui.ColWindowBg)
 		bg.W = 0.86
-		imgui.SetNextWindowPos(imgui.Vec2{X: pos.X, Y: pos.Y - (1-ease)*size.Y})
-		imgui.SetNextWindowSize(size)
+		// The window itself never reaches above the work area, so it cannot
+		// cover the menu bar while it slides: it grows down from the top
+		// and its contents are shifted up by what is not shown yet.
+		dy := -(1 - ease) * size.Y
+		imgui.SetNextWindowPos(pos)
+		imgui.SetNextWindowSize(imgui.Vec2{X: size.X, Y: max(1, ease*size.Y)})
 		imgui.PushStyleColorVec4(imgui.ColWindowBg, bg)
 		imgui.PushStyleVarFloat(imgui.StyleVarWindowRounding, 0)
 		imgui.PushStyleVarFloat(imgui.StyleVarWindowBorderSize, 0)
 		imgui.BeginV("##keyuppause", nil, imgui.WindowFlagsNoDecoration|imgui.WindowFlagsNoMove|
-			imgui.WindowFlagsNoSavedSettings|imgui.WindowFlagsNoNav)
+			imgui.WindowFlagsNoSavedSettings|imgui.WindowFlagsNoNav|imgui.WindowFlagsNoScrollWithMouse)
 
 		big := gui.GetFont(gui.Fonts.RobotoRegular, 96)
 		body := gui.GetFont(gui.Fonts.RobotoRegular, 16)
@@ -76,7 +80,7 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 		card := float32(340)
 		left := size.X * 0.09
 		colW := size.X - 2*left - card - 80
-		top := size.Y*0.5 - 150
+		top := size.Y*0.5 - 150 + dy
 
 		// PAUSED, its label and line.
 		imgui.SetCursorPos(imgui.Vec2{X: left, Y: top})
@@ -172,6 +176,10 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 	imgui.BeginV("##keyuppausefold", nil, imgui.WindowFlagsNoDecoration|imgui.WindowFlagsNoMove|
 		imgui.WindowFlagsNoSavedSettings|imgui.WindowFlagsAlwaysAutoResize|imgui.WindowFlagsNoFocusOnAppearing|
 		imgui.WindowFlagsNoNav)
+	// Kept in front of the pause screen every frame: when that screen comes
+	// back down, or is clicked, imgui brings it to the front, and the button
+	// ended up behind it where it could not be clicked.
+	imgui.InternalBringWindowToDisplayFront(imgui.InternalCurrentWindow())
 	gui.PushFont(gui.GetFont(gui.Fonts.RobotoRegular, 16))
 	imgui.PushStyleVarVec2(imgui.StyleVarFramePadding, imgui.Vec2{X: 14, Y: 10})
 	imgui.PushStyleVarFloat(imgui.StyleVarFrameRounding, 6)

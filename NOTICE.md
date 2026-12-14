@@ -103,6 +103,12 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-14 (late): The pause screen no longer covers the menu bar while
+  it slides, and its fold button stays in front of it so it can always be
+  clicked again (cmd/vice/keyup_pause.go). The Windows build packs the
+  small resource files kept in git (scenarios, configurations, say*.json)
+  into keyup-app, so KeyUp's own scenarios come with every build
+  (.github/workflows/trainer.yml).
 - 2026-12-14 (evening): The BNA overlay is part of KeyUp now: its files
   are in resources/ (configurations/ZME/BNA.json, scenarios/bna.json and
   the say*/openscope-* files), so no overlay folder is needed. A pause
