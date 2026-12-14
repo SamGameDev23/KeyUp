@@ -32,9 +32,13 @@ import (
 // what the server publishes next. Synthesis is expensive and can't be
 // stopped once started, so only one runs at a time.
 type TransmissionManager struct {
-	mu           sync.Mutex
-	queue        []queuedTransmission // readbacks waiting to play
-	playing      bool
+	mu      sync.Mutex
+	queue   []queuedTransmission // readbacks waiting to play
+	playing bool
+	// keyUpPlaying is what is playing, so that a pause can stop it and
+	// play it again from the start on resume (KeyUp, Sam 14-12: voices
+	// went on long after a pause).
+	keyUpPlaying *queuedTransmission
 	holdCount    int       // explicit holds (e.g., during STT recording/processing)
 	holdUntil    time.Time // time-based hold for post-transmission pauses
 	lastCallsign av.ADSBCallsign
@@ -139,6 +143,12 @@ func (tm *TransmissionManager) Update(p audio.Engine, paused, sttActive bool) {
 
 	// Don't play speech while paused or during STT recording, while held, or
 	// during a post-transmission pause.
+	if paused && tm.playing && tm.keyUpPlaying != nil {
+		p.StopSpeech()
+		tm.queue = append([]queuedTransmission{*tm.keyUpPlaying}, tm.queue...)
+		tm.playing, tm.keyUpPlaying = false, nil
+		tm.lg.Infof("SPEECH stopped for the pause; it plays again on resume")
+	}
 	if paused || sttActive || tm.holdCount > 0 || time.Now().Before(tm.holdUntil) {
 		return
 	}
@@ -173,7 +183,7 @@ func (tm *TransmissionManager) startPlayback(p audio.Engine, callsign av.ADSBCal
 
 		tm.lg.Infof("SPEECH playback finished: %s (played %dms)", callsign, time.Since(startTime).Milliseconds())
 
-		tm.playing = false
+		tm.playing, tm.keyUpPlaying = false, nil
 		tm.lastCallsign = callsign
 		tm.holdUntil = time.Now().Add(pause)
 	}
@@ -182,6 +192,7 @@ func (tm *TransmissionManager) startPlayback(p audio.Engine, callsign av.ADSBCal
 		return err
 	}
 	tm.playing = true
+	tm.keyUpPlaying = &queuedTransmission{Callsign: callsign, PCM: pcm}
 	tm.radioUses++
 	tm.lg.Infof("SPEECH playback started: %s (%dms audio, %d queued behind)", callsign, durationMs, len(tm.queue))
 	return nil

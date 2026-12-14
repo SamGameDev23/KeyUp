@@ -103,6 +103,17 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-14 (evening): The BNA overlay is part of KeyUp now: its files
+  are in resources/ (configurations/ZME/BNA.json, scenarios/bna.json and
+  the say*/openscope-* files), so no overlay folder is needed. A pause
+  screen over the scope (new file cmd/vice/keyup_pause.go, hooked in
+  cmd/vice/ui.go): PAUSED, Resume, New simulation, Home (not yet working)
+  and the session's numbers, folded up and back down with a button at the
+  top right. Speech stops when the sim pauses and plays again from the
+  start on resume (client/transmissions.go). KeyUp's hints all go to the
+  coach window (sim/keyup_uncontrolled.go); a pop-up asks for IFR only 25
+  NM or more from its destination (sim/keyup_popup.go); the Pop-up & VFR
+  practice mode is busier (cmd/vice/keyup_traffic.go).
 - 2026-12-14: Fixes after testing. One center: in the BNA overlay every
   handoff, point out and landline call goes to Razorback (C22), and a STARS
   point out goes to a center that is online (sim/handoff.go), accepted or

@@ -1,10 +1,5 @@
 {
   "control_positions": {
-    "1T": {
-      "callsign": "BNA_TWR",
-      "frequency": 118600,
-      "radio_name": "Nashville Tower"
-    },
     "1X": {
       "callsign": "BNA_X_DEP",
       "frequency": 119350,
@@ -25,47 +20,170 @@
       "frequency": 127175,
       "radio_name": "Nashville Approach"
     },
+    "1B": {
+      "callsign": "BNA_B_APP",
+      "frequency": 133000,
+      "radio_name": "Nashville Approach"
+    },
     "1F": {
       "callsign": "BNA_F_APP",
       "frequency": 124750,
       "radio_name": "Nashville Approach"
     },
-    "1B": {
-      "callsign": "BNA_B_APP",
-      "frequency": 133000,
+    "1S": {
+      "callsign": "BNA_S_APP",
+      "frequency": 128750,
       "radio_name": "Nashville Approach"
+    },
+    "1G": {
+      "callsign": "BNA_G_APP",
+      "frequency": 120600,
+      "radio_name": "Nashville Approach"
+    },
+    "1T": {
+      "callsign": "BNA_TWR",
+      "frequency": 118600,
+      "radio_name": "Nashville Tower"
     }
   },
   "facility_adaptations": {
-    "lists": { "ssa": { "system_altimeter": "KBNA" } },
+    "lists": {
+      "ssa": {
+        "system_altimeter": "KBNA",
+        "altimeters": [
+          "KBNA",
+          "KMQY",
+          "KJWN"
+        ]
+      },
+      "coordination": [
+        {
+          "name": "MQY COORD",
+          "id": "M",
+          "airports": [
+            "KMQY"
+          ]
+        },
+        {
+          "name": "JWN COORD",
+          "id": "J",
+          "airports": [
+            "KJWN"
+          ]
+        },
+        {
+          "name": "SAT COORD",
+          "id": "S",
+          "airports": [
+            "KMBT",
+            "KXNX",
+            "M54",
+            "1M5",
+            "3M7",
+            "M91"
+          ]
+        }
+      ]
+    },
     "configurations": {
       "STD": {
         "inbound_assignments": {
-          "CHSNE.S": "1W",
           "CHSNE.N": "1W",
+          "CHSNE.NC": "1W",
+          "CHSNE.S": "1W",
+          "RYYMN.N": "1W",
+          "RYYMN.NC": "1W",
+          "RYYMN.S": "1W",
           "PASLY.N": "1E",
           "PASLY.S": "1E",
-          "RYYMN.N": "1W",
-          "RYYMN.S": "1W",
-          "SWFFT.S": "1E",
-          "SWFFT.N": "1E"
+          "SWFFT.N": "1E",
+          "SWFFT.S": "1E"
         },
         "departure_assignments": {
           "KBNA": "1X",
-          "KBNA/CHADM5": "1Y",
-          "KBNA/DANLS5": "1X",
           "KBNA/DRURY5": "1X",
-          "KBNA/FLAME5": "1Y",
-          "KBNA/GDOGG4": "1X",
-          "KBNA/KRSTA4": "1Y",
+          "KBNA/DANLS5": "1X",
           "KBNA/PARDN5": "1X",
+          "KBNA/GDOGG4": "1X",
+          "KBNA/KRSTA4": "1X",
+          "KBNA/TIPPN5": "1Y",
+          "KBNA/FLAME5": "1Y",
+          "KBNA/CHADM5": "1Y",
           "KBNA/TAZMO5": "1Y",
-          "KBNA/TIPPN5": "1Y"
+          "KJWN": "1G",
+          "M91": "1G",
+          "KMQY": "1S",
+          "KMBT": "1S",
+          "KXNX": "1S",
+          "M54": "1S",
+          "1M5": "1S",
+          "3M7": "1S"
         },
         "default_consolidation": {
-          "1E": ["1F"],
-          "1W": ["1B", "1E"],
-          "1X": ["1W", "1Y"]
+          "1X": [
+            "1W",
+            "1E",
+            "1Y",
+            "1G"
+          ],
+          "1W": [
+            "1B"
+          ],
+          "1E": [
+            "1F"
+          ],
+          "1Y": [
+            "1S"
+          ]
+        }
+      },
+      "FIN": {
+        "inbound_assignments": {
+          "CHSNE_FINALN": "1B",
+          "RYYMN_FINALN": "1B",
+          "PASLY_FINALN": "1F",
+          "SWFFT_FINALN": "1F",
+          "CHSNE_FINALS": "1B",
+          "RYYMN_FINALS": "1B",
+          "PASLY_FINALS": "1F",
+          "SWFFT_FINALS": "1F",
+          "CHSNE_FINALNC": "1B",
+          "RYYMN_FINALNC": "1B",
+          "CHSNE_FINALNV": "1B",
+          "RYYMN_FINALNV": "1B",
+          "PASLY_FINALNV": "1F",
+          "SWFFT_FINALNV": "1F",
+          "CHSNE_FINALSV": "1B",
+          "RYYMN_FINALSV": "1B",
+          "PASLY_FINALSV": "1F",
+          "SWFFT_FINALSV": "1F",
+          "CHSNE_FINALNCV": "1B",
+          "RYYMN_FINALNCV": "1B"
+        },
+        "departure_assignments": {
+          "KBNA": "1X",
+          "KBNA/DRURY5": "1X",
+          "KBNA/DANLS5": "1X",
+          "KBNA/PARDN5": "1X",
+          "KBNA/GDOGG4": "1X",
+          "KBNA/KRSTA4": "1X",
+          "KBNA/TIPPN5": "1Y",
+          "KBNA/FLAME5": "1Y",
+          "KBNA/CHADM5": "1Y",
+          "KBNA/TAZMO5": "1Y",
+          "KJWN": "1G",
+          "M91": "1G",
+          "KMQY": "1S",
+          "KMBT": "1S",
+          "KXNX": "1S",
+          "M54": "1S",
+          "1M5": "1S",
+          "3M7": "1S"
+        },
+        "default_consolidation": {
+          "1B": [
+            "1F"
+          ]
         }
       }
     },
@@ -143,20 +261,45 @@
     "video_map_file": "videomaps/ZME-BNA.mappack",
     "airspace_awareness": [
       {
-        "fixes": ["CHADM", "MUNNY", "KRSTA", "OLSIE"],
-        "receiving_controller": "C40"
+        "fixes": [
+          "CHADM",
+          "MUNNY",
+          "KRSTA",
+          "OLSIE"
+        ],
+        "receiving_controller": "C22"
       },
       {
-        "fixes": ["GDOGG", "FAPER", "HODJS", "NAKIY", "PARDN"],
-        "receiving_controller": "C41"
+        "fixes": [
+          "GDOGG",
+          "FAPER",
+          "HODJS",
+          "NAKIY",
+          "PARDN"
+        ],
+        "receiving_controller": "C22"
       },
       {
-        "fixes": ["DANLS", "TPEEE", "DRURY", "HAGIE", "JALAR", "FLAME", "GENDE"],
-        "receiving_controller": "C42"
+        "fixes": [
+          "DANLS",
+          "TPEEE",
+          "DRURY",
+          "HAGIE",
+          "JALAR",
+          "FLAME",
+          "GENDE"
+        ],
+        "receiving_controller": "C22"
       },
       {
-        "fixes": ["BURME", "TAZMO", "BURME", "DENST", "TIPPN"],
-        "receiving_controller": "C60"
+        "fixes": [
+          "BURME",
+          "TAZMO",
+          "BURME",
+          "DENST",
+          "TIPPN"
+        ],
+        "receiving_controller": "C22"
       }
     ],
     "coordination_fixes": {
@@ -209,6 +352,122 @@
           "BNA_SOUTH DP WPTS",
           "BNA_SOUTH DP WP LABELS",
           "BNA_SOUTH DP TRACKS"
+        ]
+      }
+    },
+    "restriction_areas": {
+      "151": {
+        "title": "1M5 airport",
+        "text": [
+          "1M5",
+          ""
+        ],
+        "hide_id": true,
+        "text_position": "N036.36.16.852,W086.27.17.770"
+      },
+      "152": {
+        "title": "3M7 airport",
+        "text": [
+          "3M7",
+          ""
+        ],
+        "hide_id": true,
+        "text_position": "N036.31.49.433,W086.02.10.666"
+      },
+      "153": {
+        "title": "GHM airport",
+        "text": [
+          "GHM",
+          ""
+        ],
+        "hide_id": true,
+        "text_position": "N035.50.57.835,W087.25.24.227"
+      },
+      "154": {
+        "title": "JWN airport",
+        "text": [
+          "JWN",
+          ""
+        ],
+        "hide_id": true,
+        "text_position": "N036.11.39.840,W086.51.52.931"
+      },
+      "155": {
+        "title": "M02 airport",
+        "text": [
+          "M02",
+          ""
+        ],
+        "hide_id": true,
+        "text_position": "N036.08.23.993,W087.24.28.087"
+      },
+      "156": {
+        "title": "M54 airport",
+        "text": [
+          "M54",
+          ""
+        ],
+        "hide_id": true,
+        "text_position": "N036.12.08.636,W086.17.37.309"
+      },
+      "157": {
+        "title": "M91 airport",
+        "text": [
+          "M91",
+          ""
+        ],
+        "hide_id": true,
+        "text_position": "N036.32.55.684,W086.53.57.055"
+      },
+      "158": {
+        "title": "MBT airport",
+        "text": [
+          "MBT",
+          ""
+        ],
+        "hide_id": true,
+        "text_position": "N035.53.22.196,W086.21.19.807"
+      },
+      "159": {
+        "title": "MQY airport",
+        "text": [
+          "MQY",
+          ""
+        ],
+        "hide_id": true,
+        "text_position": "N036.01.15.596,W086.29.53.172"
+      },
+      "160": {
+        "title": "SYI airport",
+        "text": [
+          "SYI",
+          ""
+        ],
+        "hide_id": true,
+        "text_position": "N035.34.19.564,W086.25.13.789"
+      },
+      "161": {
+        "title": "XNX airport",
+        "text": [
+          "XNX",
+          ""
+        ],
+        "hide_id": true,
+        "text_position": "N036.23.13.474,W086.23.11.090"
+      }
+    },
+    "controllers": {
+      "1X": {
+        "flight_following_airspace": [
+          {
+            "id": "FF1X1",
+            "description": "FLIGHT FOLLOWING 1X",
+            "type": "circle",
+            "center": "KBNA",
+            "radius": 40,
+            "floor": 0,
+            "ceiling": 10000
+          }
         ]
       }
     }

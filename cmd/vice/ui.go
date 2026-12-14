@@ -365,9 +365,10 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 			config.FlightStripWindow.DrawWindow(&ui.showFlightStrips, controlClient, p, config.UnpinnedWindows, lg)
 		}
 
-		keyUpDrawFlightPlanWindow(controlClient, config, p) // KeyUp
-		keyUpDrawCoachWindow(config, p)                     // KeyUp
-		keyUpDrawControllerList(controlClient, config, p)   // KeyUp
+		keyUpDrawFlightPlanWindow(controlClient, config, p)     // KeyUp
+		keyUpDrawCoachWindow(config, p)                         // KeyUp
+		keyUpDrawControllerList(controlClient, config, p)       // KeyUp
+		keyUpDrawPauseScreen(mgr, controlClient, config, p, lg) // KeyUp
 	}
 
 	for _, event := range events {

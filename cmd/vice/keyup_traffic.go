@@ -296,7 +296,7 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string) (changed, ad
 	if imgui.Button("Pop-up & VFR practice") {
 		// Only the VFR work (Sam, 12-12): about ten requests an hour, at
 		// least two minutes apart, and some VFR traffic around them.
-		mode(0, 0, 6, 2, 4, 4)
+		mode(0, 0, 8, 3, 6, 6) // raised 14-12: room for more on the frequency
 		for _, id := range []string{"bnadep", "bnaarr", "overflights"} {
 			if l := byID(id); l != nil {
 				l.setTotal(0)
@@ -304,8 +304,8 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string) (changed, ad
 		}
 	}
 	if imgui.IsItemHovered() {
-		imgui.SetTooltip("Only pop-ups and VFR work: 4 pop-up IFR requests, 4 flight following requests\n" +
-			"and 2 center VFRs an hour, 6 satellite VFR departures an hour around them;\n" +
+		imgui.SetTooltip("Only pop-ups and VFR work: 6 pop-up IFR requests, 6 flight following requests\n" +
+			"and 3 center VFRs an hour, 8 satellite VFR departures an hour around them;\n" +
 			"no IFR departures or arrivals")
 	}
 

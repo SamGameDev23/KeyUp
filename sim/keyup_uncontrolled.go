@@ -666,11 +666,9 @@ func (s *Sim) keyUpHint(ac *Aircraft, tcp TCP, hint uint8, text string) {
 		return
 	}
 	ac.KeyUp.HintsGiven |= hint
-	s.eventStream.Post(Event{
-		Type:         StatusMessageEvent,
-		ToController: tcp,
-		WrittenText:  "KeyUp: " + text,
-	})
+	// In the coach window with the other hints, not among the messages
+	// (Sam, 14-12).
+	s.keyUpCoachHint(tcp, text)
 }
 
 // keyUpGoodDayIntent is a pilot's goodbye on leaving the frequency.

@@ -132,6 +132,12 @@ func (s *Sim) keyUpPopupSpawn() {
 	s.KeyUpNextPopup = now.Add(randomWait(rate, false, s.Rand))
 }
 
+// keyUpPopupMinDistance is how far from its destination a pop-up must
+// still be to ask for IFR: farther than flight following, as an IFR
+// clearance to an airport a few minutes away makes little sense (Sam,
+// 14-12: N383MB asked for IFR to BNA close in).
+const keyUpPopupMinDistance = 25
+
 // keyUpPopupLowShare is the share of pop-ups that fly below the MVA.
 const keyUpPopupLowShare = 0.33
 
@@ -325,7 +331,7 @@ func (s *Sim) keyUpPopupCall(ac *Aircraft) {
 		return
 	}
 	if s.State.SimTime.Sub(p.CallAt) > 20*time.Minute ||
-		math.NMDistance2LL(ac.Position(), ac.ArrivalAirportLocation()) < keyUpRequestMinDistance {
+		math.NMDistance2LL(ac.Position(), ac.ArrivalAirportLocation()) < keyUpPopupMinDistance {
 		// It never came into the airspace, or it is too close to where
 		// it's going to ask for anything now (Sam, 10-12).
 		p.Planned = false
