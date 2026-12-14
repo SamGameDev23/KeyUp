@@ -1,10 +1,13 @@
 # KeyUp build: builds a portable Windows version of KeyUp.
 #
-# Every push builds "keyup-app" (KeyUp.exe + DLLs, small).
+# Every push builds "keyup-app": KeyUp.exe, the DLLs and the small resource
+# files from the repo (scenarios, configurations, say*.json and so on), so
+# KeyUp's own scenarios always come with the app. Extract it over your
+# KeyUp folder and let it overwrite.
 # Run it by hand (Actions -> KeyUp Windows build -> Run workflow) with
-# "resources" ticked to also get "keyup-resources" (the resources folder,
-# including the speech models). You only need that the first time and after
-# merging a new VICE version.
+# "resources" ticked to also get "keyup-resources" (the whole resources
+# folder: maps, weather, terrain and the speech models). You only need that
+# the first time and after merging a new VICE version.
 #
 # Put both in one folder: KeyUp.exe, the DLLs and the resources folder next to
 # each other, then start KeyUp.exe from that folder.
@@ -150,6 +153,20 @@ jobs:
         Copy-Item vice.exe package\KeyUp.exe
         Copy-Item windows\*.dll package\
         if (Test-Path fonts) { Copy-Item -Recurse fonts package\fonts }
+
+    # The resource files kept in git itself, without the large LFS files and
+    # the speech models (those come with keyup-resources).
+    - name: Package small resources
+      shell: bash
+      run: |
+        git ls-files resources ':!resources/models' | git check-attr --stdin filter |
+          grep -v ': filter: lfs$' | sed 's/: filter: .*$//' > small-resources.txt
+        while IFS= read -r f; do
+          mkdir -p "package/$(dirname "$f")"
+          cp "$f" "package/$f"
+        done < small-resources.txt
+        echo "$(wc -l < small-resources.txt) resource files packaged"
+        test -f package/resources/scenarios/bna.json
 
     - name: Upload app
       uses: actions/upload-artifact@v7
