@@ -11,6 +11,21 @@ Files that come from vice keep their original copyright headers. Files added
 for KeyUp carry the header "Copyright(c) KeyUp contributors, licensed under
 the GNU Public License, Version 3."
 
+## Menu music
+
+The menu music is not KeyUp's own and is not under the GPL; it is used under
+the licenses of Uppbeat and Pixabay (credits also in
+resources/music/CREDITS.md):
+
+- Music: 'Light Between Us' by Abstract Aprils on Uppbeat
+  (https://uppbeat.io/c/abstract-aprils), license code UETOG1FNAWIJ2SAO.
+- Music: 'Bap' by Walz on Uppbeat (https://uppbeat.io/c/walz), license code
+  WCEZU7RY6TQ1JAKD.
+- Music: 'Golden Skies' by Pryces on Uppbeat (https://uppbeat.io/c/pryces),
+  license code VDCGVYNVGW36FDJN.
+- 'Tranquil Breeze': Music by Oleksii Holubiev
+  (https://pixabay.com/users/loksii-40853646/) from Pixabay.
+
 ## Changes made in KeyUp (most recent first)
 
 - 2026-12-08: The main window shows the KeyUp icon (platform/glfw). On the
@@ -103,6 +118,38 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-15 (later): Fixes after testing the home screen. The home
+  screen's background shows one airport at a time, alternately BNA, Memphis
+  and Huntsville, each time either the whole TRACON or the final box, for a
+  minute or two, with a bit more traffic, and without weather and without
+  conflict and low-altitude alerts (cmd/vice/keyup_background.go,
+  stars/keyup_background.go, stars/alerts.go, stars/stars.go). The darkening
+  over it is pure black, so that it no longer shows bands across the screen.
+  Weather is off at the start of every session; the DCB buttons still turn
+  it on (stars/prefs.go). The controller list shows the user's own position
+  with its frequency, not the positions combined into it, and the positions
+  someone else works (cmd/vice/keyup_controllers.go). The pause screen's
+  Scenario briefing and Launch control buttons open and close their windows
+  (cmd/vice/keyup_pause.go). The messages and coach windows use the
+  controller list's small font and start smaller (cmd/vice/messages.go,
+  cmd/vice/keyup_coach.go, cmd/vice/ui.go, cmd/vice/config.go). After End
+  session the home screen offers Play again: the same scenario and traffic,
+  set up in New simulation's second step (cmd/vice/keyup_shell.go). The
+  controller list also shows the tower of the user's own facility. The
+  background controller clears arrivals one by one, about 6 NM apart as one
+  stream to the airport (parallel runways too), straight in, and keeps them
+  at most 180 kt and no faster than the one ahead (sim/keyup_autocontrol.go).
+  Full screen on Windows and Linux is borderless: a window without a frame
+  over the monitor, so that Alt+Tab and other monitors work as usual (new
+  file platform/glfw/keyup_borderless.go; platform/glfw/glfw.go,
+  fullscreen_windows.go, fullscreen_linux.go; cmd/vice/config.go keeps the
+  window's size while in full screen). The darkening over the background
+  has a faint, even green tint. Menu music (new file cmd/vice/keyup_music.go,
+  resources/music; a music queue in platform/sdl2/audio.go; hooks in
+  cmd/vice/main.go and keyup_shell.go): calm tracks on KeyUp's own screens,
+  shuffled, crossfading into each other, fading out when a session starts
+  and back in softly a few seconds into a pause; the track playing is
+  credited at the bottom right of the home screen.
 - 2026-12-15: The home screen's live background (new files
   cmd/vice/keyup_background.go, scope/keyup_background.go,
   stars/keyup_background.go, sim/keyup_autocontrol.go): a dimmed STARS scope

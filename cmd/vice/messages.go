@@ -83,9 +83,7 @@ var _ scope.UIDrawer = (*MessagesWindow)(nil)
 func (mp *MessagesWindow) DisplayName() string { return "Messages" }
 
 func (mp *MessagesWindow) DrawUI(p platform.Platform, config *platform.Config) {
-	if newFont, changed := gui.DrawFontSizeSelector(&mp.FontIdentifier); changed {
-		mp.font = newFont
-	}
+	// KeyUp: no font choice; the window uses KeyUp's small window font.
 
 	imgui.Separator()
 	if imgui.BeginCombo("Audio alert", mp.AudioAlertSelection) {
@@ -123,8 +121,14 @@ func (mp *MessagesWindow) DrawWindow(show *bool, p platform.Platform, unpinnedWi
 	}
 
 	imgui.SetNextWindowSizeConstraints(imgui.Vec2{300, 100}, imgui.Vec2{4096, 4096})
-	if mp.font != nil {
-		gui.PushFont(mp.font)
+	keyUpApplyPendingSize("Messages")
+	// KeyUp: the same small font as the controller list and the coach.
+	font := keyUpWindowFont()
+	if font == nil {
+		font = mp.font
+	}
+	if font != nil {
+		gui.PushFont(font)
 	}
 	imgui.BeginV("Messages", show, 0)
 	drawPinButton("Messages", unpinnedWindows, p)
@@ -145,7 +149,7 @@ func (mp *MessagesWindow) DrawWindow(show *bool, p platform.Platform, unpinnedWi
 	}
 	imgui.EndChild()
 	imgui.End()
-	if mp.font != nil {
+	if font != nil {
 		gui.PopFont()
 	}
 

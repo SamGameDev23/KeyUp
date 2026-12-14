@@ -25,7 +25,7 @@ type CAAircraft struct {
 func (sp *Scope) updateMSAWs(ctx *scope.Context) {
 	for _, trk := range sp.visibleTracks {
 		state := sp.TrackState[trk.ADSBCallsign]
-		if !trk.MVAsApply {
+		if !trk.MVAsApply || sp.keyUpBackground { // KeyUp: no alerts on the home screen's background
 			state.MSAW = false
 			continue
 		}
@@ -115,6 +115,10 @@ func (sp *Scope) WarnOutsideAirspace(trk sim.Track) ([][2]int, bool) {
 }
 
 func (sp *Scope) updateCAAircraft(ctx *scope.Context) {
+	if sp.keyUpBackground { // KeyUp: no alerts on the home screen's background
+		sp.CAAircraft, sp.MCIAircraft = nil, nil
+		return
+	}
 	tracked, untracked := make(map[av.ADSBCallsign]sim.Track), make(map[av.ADSBCallsign]sim.Track)
 	for _, trk := range sp.visibleTracks {
 		if trk.IsAssociated() {

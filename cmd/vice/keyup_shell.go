@@ -534,7 +534,7 @@ func keyUpDrawPlaceholderBackground(dl *imgui.DrawList, pos, size imgui.Vec2) {
 	center := imgui.Vec2{X: pos.X + size.X*0.62, Y: pos.Y + size.Y*0.52}
 	step := size.Y * 0.13
 	for i := 1; i <= 8; i++ {
-		dl.AddCircleV(center, step*float32(i), keyUpU32(imgui.Vec4{X: 0.08, Y: 0.086, Z: 0.094, W: 1}), 128, 1)
+		dl.AddCircleV(center, step*float32(i), keyUpU32(imgui.Vec4{X: 0.085, Y: 0.085, Z: 0.085, W: 1}), 128, 1)
 	}
 }
 
@@ -546,13 +546,23 @@ func keyUpDrawBackdrop(dl *imgui.DrawList, pos, size imgui.Vec2, left, right flo
 		keyUpDrawPlaceholderBackground(dl, pos, size)
 	}
 	end := imgui.Vec2{X: pos.X + size.X, Y: pos.Y + size.Y}
-	dark := func(a float32) uint32 { return keyUpU32(imgui.Vec4{X: 0.024, Y: 0.027, Z: 0.031, W: a}) }
+	// The darkening is pure black, so that it only dims what is under it:
+	// a tint in it fell into bands across the screen (Sam, 14-12). The
+	// faint radar green (Sam, 14-12) is one even layer on top instead,
+	// the same everywhere and so without bands, and the black is made a
+	// little lighter for it, so that the scope is as bright as before.
+	const tint = 0.11
+	lighter := func(a float32) float32 { return max(0, 1-(1-a)/(1-tint)) }
+	left, right = lighter(left), lighter(right)
+	dark := func(a float32) uint32 { return keyUpU32(imgui.Vec4{W: a}) }
 	mid := imgui.Vec2{X: pos.X + size.X*0.45, Y: end.Y}
 	dl.AddRectFilledMultiColor(pos, mid, dark(left), dark((left+right)/2), dark((left+right)/2), dark(left))
 	dl.AddRectFilledMultiColor(imgui.Vec2{X: mid.X, Y: pos.Y}, end, dark((left+right)/2), dark(right), dark(right), dark((left+right)/2))
 	if f := keyUpBackgroundFade(); f > 0 {
 		dl.AddRectFilled(pos, end, keyUpU32(imgui.Vec4{W: f}))
 	}
+	// After the fade, so that it stays the same while scenes change.
+	dl.AddRectFilled(pos, end, keyUpU32(imgui.Vec4{X: 0.06, Y: 0.32, Z: 0.20, W: tint}))
 }
 
 // keyUpHomeAnim holds the home screen's small animations: how far each
@@ -675,11 +685,25 @@ func keyUpDrawHome(mgr *client.ConnectionManager, c *client.ControlClient, confi
 		ui.showAboutDialog = true
 	}
 	gui.PopFont()
-	if label := keyUpBackgroundLabel(); label != "" {
+	// Bottom right: where the background looks, and under it the music
+	// playing (Sam, 14-12: small, fading over when the track changes).
+	{
 		gui.PushFont(gui.GetFont(gui.Fonts.RobotoMono, int(12*scale)))
-		w := imgui.CalcTextSize(label).X
-		imgui.SetCursorPos(imgui.Vec2{X: size.X - 20 - w, Y: size.Y - 20 - imgui.TextLineHeight()})
-		imgui.TextColored(imgui.Vec4{X: 0.40, Y: 0.44, Z: 0.47, W: 1}, label)
+		lh := imgui.TextLineHeightWithSpacing()
+		y := size.Y - 20 - imgui.TextLineHeight()
+		if music, alpha := keyUpMusicNowPlaying(); music != "" {
+			if alpha > 0 {
+				w := imgui.CalcTextSize(music).X
+				imgui.SetCursorPos(imgui.Vec2{X: size.X - 20 - w, Y: y})
+				imgui.TextColored(imgui.Vec4{X: 0.34, Y: 0.38, Z: 0.41, W: alpha}, music)
+			}
+			y -= lh
+		}
+		if label := keyUpBackgroundLabel(); label != "" {
+			w := imgui.CalcTextSize(label).X
+			imgui.SetCursorPos(imgui.Vec2{X: size.X - 20 - w, Y: y})
+			imgui.TextColored(imgui.Vec4{X: 0.40, Y: 0.44, Z: 0.47, W: 1}, label)
+		}
 		gui.PopFont()
 	}
 
@@ -717,9 +741,17 @@ func keyUpDrawHome(mgr *client.ConnectionManager, c *client.ControlClient, confi
 		y += imgui.ItemRectSize().Y + 6*scale
 		return clicked
 	}
+	// Continue picks up a session that was not ended (KeyUp was closed in
+	// it); after End session there is Play again instead: the same
+	// scenario and traffic, set up in New simulation's second step
+	// (Sam, 14-12).
 	if keyUpSession.saved && keyUpSession.resume != nil {
 		if item("Continue", keyUpSession.savedScenario+" · "+keyUpSession.savedTime) {
 			keyUpSession.resume()
+		}
+	} else if s := config.KeyUpLastSession; s != nil && s.Scenario != "" {
+		if item("Play again", s.Scenario+" · "+keyUpBestLabel(s.Preset, s.Facility, s.Rate)) {
+			keyUpPlayAgain(mgr, config, p, lg, s)
 		}
 	}
 	if item("New simulation", "") {
@@ -736,6 +768,32 @@ func keyUpDrawHome(mgr *client.ConnectionManager, c *client.ControlClient, confi
 	if s := config.KeyUpLastSession; s != nil {
 		keyUpDrawLastSession(s, config, size.X-margin-300*scale, 64*scale+rise, scale, alpha)
 	}
+}
+
+// keyUpPlayAgain opens New simulation on its second step with the last
+// session's scenario and traffic preset chosen.
+func keyUpPlayAgain(mgr *client.ConnectionManager, config *Config, p platform.Platform, lg *log.Logger,
+	s *KeyUpSessionSummary) {
+	facility := s.Facility
+	cfg := MakeNewSimConfiguration(mgr, &facility, lg)
+	cfg.SetScenarioByName(s.Facility, s.Scenario)
+	if cfg.ScenarioName != s.Scenario || cfg.ScenarioSpec == nil {
+		uiShowConnectDialog(mgr, true, config, p, lg)
+		return
+	}
+	switch s.Preset {
+	case keyUpPresetOnly, keyUpPresetOTS, keyUpPresetSats, keyUpPresetVFR:
+		keyUpApplyPreset(&cfg.ScenarioSpec.LaunchConfig, cfg.Facility, keyUpNewSimKey(cfg), s.Preset)
+		config.KeyUpLastPreset = s.Preset
+	}
+	uiShowModalDialog(gui.NewModalDialog(&ConfigurationModalClient{
+		mgr:         mgr,
+		lg:          lg,
+		simConfig:   cfg,
+		allowCancel: true,
+		platform:    p,
+		config:      config,
+	}, p), false)
 }
 
 // keyUpDrawLastSession draws the small panel of the last session at the

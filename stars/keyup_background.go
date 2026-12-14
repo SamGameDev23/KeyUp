@@ -21,8 +21,13 @@ func (sp *Scope) KeyUpBackgroundView(defaultMaps []string, center math.Point2LL,
 	if sp.prefSet == nil {
 		return
 	}
+	sp.keyUpBackground = true
 	ps := sp.currentPrefs()
 	ps.DisplayDCB = false
+	ps.DisableCAWarnings, ps.DisableMCIWarnings, ps.DisableMSAW = true, true, true
+	for i := range ps.DisplayWeatherLevel {
+		ps.DisplayWeatherLevel[i] = false
+	}
 	for i := range ps.AudioEffectEnabled {
 		ps.AudioEffectEnabled[i] = false
 	}

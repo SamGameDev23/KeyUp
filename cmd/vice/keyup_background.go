@@ -8,12 +8,12 @@ package main
 // window (Sam, 14-12): a real STARS scope, dimmed, of a sim that the sim
 // works itself (sim/keyup_autocontrol.go), moving from place to place in
 // ZME. Each scene is one of BNA (maps 1, 2 or 3), Memphis (north or south)
-// and Huntsville (north or south), picked at random and never the same
-// facility twice in a row; it is shown from two views, the approach area
-// and the final, about a minute each, then the next one fades in. The next
-// scene is made while the current one shows, and run ten minutes ahead
-// first so that there is traffic when it appears. Calm traffic, only to
-// and from the main airport; no sound, no input.
+// and Huntsville (north or south), never the same facility twice in a row,
+// seen either whole (the TRACON) or as the final box, picked at random each
+// time; after a minute or so the next one fades in. The next scene is made
+// while the current one shows, and run fifteen minutes ahead first so that
+// there is traffic when it appears. Calm traffic, only to and from the main
+// airport; no sound, no input, no alerts, no weather.
 
 import (
 	"encoding/json"
@@ -62,16 +62,15 @@ var keyUpBgFacilities = [][]keyUpBgScene{
 	},
 }
 
-// The views of a scene: how far from the airport, toward the final, the
-// scope is centered, and its range. Ranges are small enough that the scope
-// stays inside the TRACON.
+// The views of a scene, one picked at random: how far from the airport,
+// toward the final, the scope is centered, and its range.
 var keyUpBgViews = []struct{ out, rangeNM float32 }{
-	{4, 19}, // the approach area
-	{8, 10}, // the final
+	{0, 30}, // the whole TRACON
+	{8, 10}, // the final box
 }
 
 const (
-	keyUpBgFastForward = 40 // times 15 seconds: ten minutes of traffic first
+	keyUpBgFastForward = 60 // times 15 seconds: fifteen minutes of traffic first
 	keyUpBgFade        = 0.7
 )
 
@@ -97,7 +96,6 @@ var keyUpBg struct {
 	scope     *stars.Scope
 	plat      *keyUpMutedPlatform
 	lastFac   int
-	view      int
 	viewEnd   time.Time
 	// fade is how dark the background is drawn over, 1 = black; it goes
 	// to fadeTo, and when it gets to 1, then is done.
@@ -181,20 +179,13 @@ func keyUpBackgroundUpdate(mgr *client.ConnectionManager, userClient *client.Con
 		bg.fade, bg.fadeTo = 1, 1
 		keyUpBgShow(bg.next, lg)
 		bg.next = nil
-	case bg.cur != nil && bg.then == nil && now.After(bg.viewEnd):
-		if bg.view+1 < len(keyUpBgViews) {
-			bg.fadeTo = 1
-			bg.then = func() {
-				keyUpBgSetView(bg.cur, bg.view+1)
-			}
-		} else if bg.next != nil && keyUpBgReady(bg.next) {
-			bg.fadeTo = 1
-			next := bg.next
-			bg.next = nil
-			bg.then = func() {
-				keyUpBgDisconnect(bg.cur)
-				keyUpBgShow(next, lg)
-			}
+	case bg.cur != nil && bg.then == nil && now.After(bg.viewEnd) && bg.next != nil && keyUpBgReady(bg.next):
+		bg.fadeTo = 1
+		next := bg.next
+		bg.next = nil
+		bg.then = func() {
+			keyUpBgDisconnect(bg.cur)
+			keyUpBgShow(next, lg)
 		}
 	}
 }
@@ -340,7 +331,7 @@ func keyUpBgRequest(cfg *NewSimConfiguration) (req server.NewSimRequest, err err
 		return req, err
 	}
 	lc.TrafficSource = sim.TrafficSourceScenario
-	sim.KeyUpBackgroundTraffic(&lc, 12, 10)
+	sim.KeyUpBackgroundTraffic(&lc, 16, 12)
 	spec.LaunchConfig = lc
 	req.ScenarioSpec = &spec
 	req.Initials = "KU"
@@ -353,17 +344,16 @@ func keyUpBgShow(s *keyUpBgSim, lg *log.Logger) {
 	bg := &keyUpBg
 	bg.cur = s
 	bg.scope.ResetSim(s.client, bg.plat, lg)
-	keyUpBgSetView(s, 0)
+	keyUpBgSetView(s, rand.Make().Intn(len(keyUpBgViews)))
 }
 
 // keyUpBgSetView looks at a scene from one of the views and fades it in.
 func keyUpBgSetView(s *keyUpBgSim, view int) {
 	bg := &keyUpBg
-	bg.view = view
 	v := keyUpBgViews[view]
 	center := keyUpBgCenter(s, v.out)
 	bg.scope.KeyUpBackgroundView(s.client.State.ControllerDefaultVideoMaps, center, v.rangeNM)
-	bg.viewEnd = time.Now().Add(time.Duration(50+rand.Make().Intn(20)) * time.Second)
+	bg.viewEnd = time.Now().Add(time.Duration(60+rand.Make().Intn(31)) * time.Second)
 	bg.fadeTo = 0
 }
 

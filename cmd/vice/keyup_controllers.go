@@ -74,7 +74,7 @@ type keyUpControllerLine struct {
 
 var (
 	keyUpControllersFolded = map[string]bool{}
-	keyUpControllersFont   *gui.Font
+	keyUpControllersFont   *gui.Font // keyUpWindowFont
 )
 
 // keyUpControllerFacility is the facility a controller belongs to: the
@@ -123,12 +123,32 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 		}
 		groups[fac] = append(groups[fac], l)
 	}
+	// Sam, 14-12: of the positions the user works, only the user's own
+	// (primary) one; the ones consolidated into it are not listed. Listed
+	// too: the online center, and the approach, departure and tower
+	// positions of the user's own facility that someone else (the sim)
+	// works, as the other finals in a finals scenario; not the satellite
+	// airports' towers (Sam, 14-12).
 	primary := c.State.PrimaryPositionForTCW(c.State.UserTCW)
+	var ownFacility string
+	if ctrl := c.State.Controllers[primary]; ctrl != nil {
+		ownFacility = keyUpControllerFacility(ctrl, c.State.Facility)
+	}
 	var positions []sim.ControlPosition
-	for pos := range c.State.Controllers {
-		if c.State.UserControlsPosition(pos) || slices.Contains(c.State.KeyUpVirtualOnline, pos) {
-			positions = append(positions, pos)
+	for pos, ctrl := range c.State.Controllers {
+		switch {
+		case pos == primary:
+		case c.State.UserControlsPosition(pos):
+			continue
+		case slices.Contains(c.State.KeyUpVirtualOnline, pos):
+		case ctrl != nil && !ctrl.ERAMFacility && ownFacility != "" &&
+			keyUpControllerFacility(ctrl, c.State.Facility) == ownFacility &&
+			(strings.HasSuffix(ctrl.Callsign, "_APP") || strings.HasSuffix(ctrl.Callsign, "_DEP") ||
+				strings.HasSuffix(ctrl.Callsign, "_TWR")):
+		default:
+			continue
 		}
+		positions = append(positions, pos)
 	}
 	slices.Sort(positions)
 	// The user's primary position first.
@@ -147,7 +167,7 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 			freq:      fmt.Sprintf("%.3f", float32(ctrl.Frequency)/1000),
 			tooltip:   ctrl.Callsign + " (" + ctrl.RadioName + ")",
 			mine:      mine,
-			secondary: mine && pos != primary,
+			secondary: false,
 		})
 	}
 	for _, t := range keyUpTowerLines {
@@ -176,13 +196,8 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 	imgui.SetNextWindowSizeV(imgui.Vec2{X: 280, Y: 260}, imgui.CondFirstUseEver)
 	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: 200, Y: 60}, imgui.Vec2{X: 4096, Y: 4096})
 	// Small, as in CRC, so that more fits (Sam, 14-12).
-	if keyUpControllersFont == nil {
-		if keyUpControllersFont = gui.GetFont(gui.KeyUpUIFont, 12); keyUpControllersFont == nil {
-			keyUpControllersFont = gui.GetFont(gui.Fonts.RobotoRegular, 12)
-		}
-	}
-	if keyUpControllersFont != nil {
-		gui.PushFont(keyUpControllersFont)
+	if font := keyUpWindowFont(); font != nil {
+		gui.PushFont(font)
 		defer gui.PopFont()
 	}
 	imgui.PushStyleColorVec4(imgui.ColWindowBg, imgui.Vec4{X: 0, Y: 0, Z: 0, W: 1})
@@ -273,5 +288,30 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 	imgui.End()
 	if !show {
 		config.KeyUpShowControllers = false
+	}
+}
+
+// keyUpWindowFont is the font of KeyUp's small windows (the controller
+// list, messages and the coach; Sam, 14-12: the same in all of them):
+// Segoe UI 12, as in CRC.
+func keyUpWindowFont() *gui.Font {
+	if keyUpControllersFont == nil {
+		if keyUpControllersFont = gui.GetFont(gui.KeyUpUIFont, 12); keyUpControllersFont == nil {
+			keyUpControllersFont = gui.GetFont(gui.Fonts.RobotoRegular, 12)
+		}
+	}
+	return keyUpControllersFont
+}
+
+// keyUpPendingSizes are window sizes to set once (the messages and coach
+// windows were large; Sam, 14-12), by window title.
+var keyUpPendingSizes = map[string]imgui.Vec2{}
+
+// keyUpApplyPendingSize sets the size of the window begun next, if one is
+// waiting for it.
+func keyUpApplyPendingSize(title string) {
+	if sz, ok := keyUpPendingSizes[title]; ok {
+		imgui.SetNextWindowSize(sz)
+		delete(keyUpPendingSizes, title)
 	}
 }

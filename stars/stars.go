@@ -118,6 +118,10 @@ type Scope struct {
 	CAAircraft  []CAAircraft
 	MCIAircraft []CAAircraft
 
+	// keyUpBackground is set on the KeyUp home screen's background scope
+	// (keyup_background.go): no alerts there.
+	keyUpBackground bool
+
 	// For CRDA
 	CRDAPairs []CRDAPair
 

@@ -31,6 +31,7 @@ type engine struct {
 	speechq       []int16
 	speechcb      func()
 	speechGarbled bool
+	musicq        []int16 // KeyUp: the menu music (cmd/vice/keyup_music.go)
 	deviceOpen    bool
 	mu            sync.Mutex
 	volume        int
@@ -229,6 +230,28 @@ func (a *engine) StopPlayAudio(index int) {
 	a.mu.Unlock()
 }
 
+// AppendMusicPCM adds samples to KeyUp's menu music queue
+// (cmd/vice/keyup_music.go); they are mixed in with everything else.
+func (a *engine) AppendMusicPCM(pcm []int16) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.deviceOpen {
+		return
+	}
+	a.musicq = append(a.musicq, pcm...)
+}
+
+// QueuedMusicSamples is how many music samples are still to be played, or
+// -1 if nothing can be played.
+func (a *engine) QueuedMusicSamples() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.deviceOpen {
+		return -1
+	}
+	return len(a.musicq)
+}
+
 func (a *engine) SetSpeechGarbled(garbled bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -330,6 +353,17 @@ func audioCallback(user unsafe.Pointer, ptr *C.uint8, size C.int) {
 	if len(a.speechq) == 0 && as > 0 && a.speechcb != nil {
 		cbToCall = a.speechcb // Save callback, don't call yet
 		a.speechcb = nil
+	}
+
+	// KeyUp: the menu music.
+	if m := min(len(accum), len(a.musicq)); m > 0 {
+		for i := 0; i < m; i++ {
+			accum[i] += int(a.musicq[i])
+		}
+		a.musicq = a.musicq[m:]
+		if len(a.musicq) == 0 {
+			a.musicq = nil
+		}
 	}
 
 	for i := range a.effects {

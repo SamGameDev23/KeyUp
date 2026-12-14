@@ -672,6 +672,13 @@ func (sp *Scope) resetPrefsForNewSim(ss client.SimState, pl platform.Platform) {
 	// Clear out the preference-related state (e.g. quicklooks) that we
 	// don't expect to persist across Sim restarts.
 	sp.prefSet.Reset(ss, sp)
+
+	// KeyUp: no weather on the scope when a sim starts (Sam, 14-12); the
+	// DCB's WX buttons still turn it on.
+	ps := sp.currentPrefs()
+	for i := range ps.DisplayWeatherLevel {
+		ps.DisplayWeatherLevel[i] = false
+	}
 }
 
 func (sp *Scope) currentPrefs() *Preferences {

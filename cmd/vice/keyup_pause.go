@@ -163,12 +163,13 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 		bw := imgui.CalcTextSize("Scenario briefing").X + 32
 		lw := imgui.CalcTextSize("Launch control").X + 32
 		imgui.SetCursorPos(imgui.Vec2{X: size.X - 20 - lw - 10 - bw, Y: size.Y - 20 - 38 + dy})
-		if keyUpButton("Scenario briefing", keyUpQuiet, bw, 38) {
-			ui.showScenarioInfo = true
+		// On and off (Sam, 14-12: a second click left them open).
+		if keyUpChipButton("Scenario briefing", ui.showScenarioInfo, bw) {
+			ui.showScenarioInfo = !ui.showScenarioInfo
 		}
 		imgui.SameLineV(0, 10)
-		if keyUpButton("Launch control", keyUpQuiet, lw, 38) {
-			ui.showLaunchControl = true
+		if keyUpChipButton("Launch control", ui.showLaunchControl, lw) {
+			ui.showLaunchControl = !ui.showLaunchControl
 		}
 		gui.PopFont()
 
@@ -229,6 +230,25 @@ func keyUpChip(label string, on bool) bool {
 	imgui.PushStyleVarFloat(imgui.StyleVarFrameRounding, 17)
 	imgui.PushStyleVarFloat(imgui.StyleVarFrameBorderSize, 1)
 	pressed := imgui.ButtonV(label, imgui.Vec2{X: imgui.CalcTextSize(label).X + 28, Y: 34})
+	imgui.PopStyleVarV(2)
+	imgui.PopStyleColorV(5)
+	return pressed
+}
+
+// keyUpChipButton is a square on/off button for the pause screen's bottom
+// right: quiet while off, blue while its window is open.
+func keyUpChipButton(label string, on bool, width float32) bool {
+	if !on {
+		return keyUpButton(label, keyUpQuiet, width, 38)
+	}
+	imgui.PushStyleColorVec4(imgui.ColButton, keyUpAlpha(keyUpAccent, 0.18))
+	imgui.PushStyleColorVec4(imgui.ColButtonHovered, keyUpAlpha(keyUpAccent, 0.28))
+	imgui.PushStyleColorVec4(imgui.ColButtonActive, keyUpAlpha(keyUpAccent, 0.28))
+	imgui.PushStyleColorVec4(imgui.ColText, imgui.Vec4{X: 0.812, Y: 0.886, Z: 0.98, W: 1})
+	imgui.PushStyleColorVec4(imgui.ColBorder, keyUpAccent)
+	imgui.PushStyleVarFloat(imgui.StyleVarFrameRounding, 6)
+	imgui.PushStyleVarFloat(imgui.StyleVarFrameBorderSize, 1)
+	pressed := imgui.ButtonV(label, imgui.Vec2{X: width, Y: 38})
 	imgui.PopStyleVarV(2)
 	imgui.PopStyleColorV(5)
 	return pressed

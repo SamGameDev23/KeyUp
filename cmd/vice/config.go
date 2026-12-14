@@ -117,6 +117,9 @@ type Config struct {
 	// KeyUpLastPreset is the traffic preset last chosen in the new-sim
 	// dialog, chosen again the next time (cmd/vice/keyup_traffic.go).
 	KeyUpLastPreset string
+	// KeyUpSmallWindows is set once the messages and coach windows were
+	// made smaller (ui.go).
+	KeyUpSmallWindows bool
 	// KeyUpLastSession is what the home screen shows of the last session
 	// that was ended, and KeyUpBests the personal best per scenario
 	// (cmd/vice/keyup_shell.go).
@@ -308,8 +311,11 @@ func (c *Config) SaveAtExit(platform platform.Platform, client *client.ControlCl
 
 	// Grab assorted things that may have changed during this session.
 	c.ImGuiSettings = imgui.SaveIniSettingsToMemory()
-	c.InitialWindowSize = platform.WindowSize()
-	c.InitialWindowPosition = platform.WindowPosition()
+	// KeyUp: not in full screen, so that leaving it gives the window back.
+	if !platform.IsFullScreen() {
+		c.InitialWindowSize = platform.WindowSize()
+		c.InitialWindowPosition = platform.WindowPosition()
+	}
 
 	if err := c.Save(lg); err != nil {
 		ShowBlockingErrorDialog(platform, lg, "Error saving configuration file: %v", err)

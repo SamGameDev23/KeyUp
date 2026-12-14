@@ -49,6 +49,9 @@ type glfwPlatform struct {
 	// function keys, since all we currently need is F1 for beaconator.
 	heldFKeys map[imgui.Key]any
 
+	// KeyUp: in borderless full screen (keyup_borderless.go).
+	keyUpBorderless bool
+
 	mouseDeltaMode         bool
 	mouseDeltaStartPos     [2]float32
 	mouseDeltaWindowCenter [2]float32
@@ -106,7 +109,14 @@ func New(config *platform.Config, lg *log.Logger) (platform.Window, error) {
 		// Monitor saved in config not found, fallback to default
 		config.FullScreenMonitor = 0
 	}
-	if config.StartInFullScreen {
+	keyUpBorderless := config.StartInFullScreen && runtime.GOOS != "darwin"
+	if keyUpBorderless {
+		// KeyUp: borderless full screen (keyup_borderless.go): a window
+		// without a frame over the monitor, one pixel taller.
+		vm := monitors[config.FullScreenMonitor].GetVideoMode()
+		glfw3.WindowHint(glfw3.Decorated, 0)
+		window, err = glfw3.CreateWindow(vm.Width, vm.Height+1, "KeyUp", nil, nil)
+	} else if config.StartInFullScreen {
 		vm := monitors[config.FullScreenMonitor].GetVideoMode()
 		window, err = glfw3.CreateWindow(vm.Width, vm.Height, "KeyUp", monitors[config.FullScreenMonitor], nil)
 	} else {
@@ -116,11 +126,17 @@ func New(config *platform.Config, lg *log.Logger) (platform.Window, error) {
 		glfw3.Terminate()
 		return nil, fmt.Errorf("failed to create window: %w", err)
 	}
-	keyUpSetWindowIcon(window) // KeyUp
+	glfw3.WindowHint(glfw3.Decorated, 1) // KeyUp: other windows get a frame
+	keyUpSetWindowIcon(window)           // KeyUp
 	if config.MainWindowSquare {
 		window.SetAspectRatio(1, 1)
 	}
-	window.SetPos(config.InitialWindowPosition[0], config.InitialWindowPosition[1])
+	if keyUpBorderless {
+		mx, my := monitors[config.FullScreenMonitor].GetPos()
+		window.SetPos(mx, my)
+	} else {
+		window.SetPos(config.InitialWindowPosition[0], config.InitialWindowPosition[1])
+	}
 	window.Show()
 	window.MakeContextCurrent()
 
@@ -131,6 +147,8 @@ func New(config *platform.Config, lg *log.Logger) (platform.Window, error) {
 		multisample: config.EnableMSAA,
 		heldFKeys:   make(map[imgui.Key]any),
 		appFocused:  true,
+
+		keyUpBorderless: keyUpBorderless,
 	}
 	g.installCallbacks()
 	g.createMouseCursors()

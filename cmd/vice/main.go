@@ -383,6 +383,7 @@ func initPlatformAndRenderer(config *Config, lg *log.Logger) (platform.Platform,
 	lg.SetGPUInfo(render.GetGPUInfo())
 
 	<-audioDone
+	keyUpMusicStart(snd, lg) // KeyUp: the menu music (keyup_music.go)
 
 	return platform.Join(win, snd), render
 }
@@ -790,6 +791,7 @@ func runGUI(config *Config, configErr error, lg *log.Logger) error {
 		// user's, the home screen's live background (keyup_background.go).
 		if fuzzController == nil {
 			keyUpBackgroundUpdate(mgr, controlClient, plat, render, lg)
+			keyUpMusicUpdate(controlClient)
 		}
 		if controlClient == nil && keyUpBackgroundShowing() {
 			stats.drawWindows = keyUpBackgroundDraw(render, lg)

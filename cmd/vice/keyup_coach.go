@@ -79,7 +79,8 @@ func keyUpDrawCoachWindow(config *Config, p platform.Platform) {
 	applyPinWindowClass(keyUpCoachWindowTitle, config, p)
 	imgui.SetNextWindowSizeV(imgui.Vec2{X: 420, Y: 160}, imgui.CondFirstUseEver)
 	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: 250, Y: 80}, imgui.Vec2{X: 4096, Y: 4096})
-	if font := config.MessagesWindow.font; font != nil {
+	keyUpApplyPendingSize(keyUpCoachWindowTitle)
+	if font := keyUpWindowFont(); font != nil {
 		gui.PushFont(font)
 		defer gui.PopFont()
 	}

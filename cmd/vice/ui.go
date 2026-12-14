@@ -130,6 +130,13 @@ func uiInit(r renderer.Renderer, p platform.Platform, config *Config, lg *log.Lo
 
 	// Do this asynchronously since it involves network traffic and may
 	// take some time (or may even time out, etc.)
+	// KeyUp: make the messages and coach windows smaller, once.
+	if !config.KeyUpSmallWindows {
+		keyUpPendingSizes["Messages"] = imgui.Vec2{X: 380, Y: 150}
+		keyUpPendingSizes[keyUpCoachWindowTitle] = imgui.Vec2{X: 380, Y: 150}
+		config.KeyUpSmallWindows = true
+	}
+
 	// KeyUp: vice's own startup dialogs (a new vice release, what's new in
 	// vice, the Discord opt-in, the typed-command mode) are about vice, so
 	// they are not shown (Sam, 14-12: no vice in KeyUp's screens).
