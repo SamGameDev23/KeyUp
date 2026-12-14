@@ -64,10 +64,13 @@ type ConnectionManager struct {
 func MakeServerManager(serverAddress string, ttsEnabled, reportsEnabled func() bool, reporterID string,
 	benchmarkedModel *string, lg *log.Logger, onNewClient func(*ControlClient),
 	onError func(error)) (*ConnectionManager, util.ErrorLogger) {
+	// KeyUp: local sims only (Sam, 14-12: no create/join on the public vice
+	// server), so no connection to the vice server is made at all: nothing
+	// (crash reports, nav traces, speech reports) is sent to it.
 	cm := &ConnectionManager{
 		serverAddress:           serverAddress,
+		localOnly:               true,
 		lastRemoteServerAttempt: time.Now(),
-		remoteSimServerChan:     TryConnectRemoteServer(serverAddress, lg),
 		ttsEnabled:              ttsEnabled,
 		reportsEnabled:          reportsEnabled,
 		reporterID:              reporterID,

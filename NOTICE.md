@@ -103,6 +103,29 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-14 (night): KeyUp's own screens (Sam, 14-12; new files
+  cmd/vice/keyup_shell.go and cmd/vice/keyup_newsim.go). No menu bar: pause
+  is Ctrl+P, fast forward Ctrl+F, full screen Alt+Enter, and a TX tag shows
+  while push-to-talk is down (cmd/vice/ui.go; Alt+Enter is no Enter for the
+  scope, platform/keymouse.go). KeyUp starts on a home screen (Continue a
+  saved sim, Start simulation, Settings, Quit, the last session and the
+  personal best; the background is a placeholder for now; cmd/vice/main.go,
+  config.go, platform/platform.go and platform/glfw/glfw.go for Quit). The
+  pause screen has Settings at the top left, End session (with a debrief:
+  stats, the coach's hints grouped by kind, and a personal best per
+  scenario, the busiest traffic held for an hour), the windows to show at
+  the bottom left and Scenario briefing and Launch control at the bottom
+  right (cmd/vice/keyup_pause.go). Settings is a menu with categories
+  (cmd/vice/settings.go) with a Keys page of KeyUp's and the STARS keys only
+  (cmd/vice/keyboard.go; no TGT GEN key, stars/ui.go). The New simulation
+  window is restyled in two steps, with the traffic presets as cards and
+  Custom (cmd/vice/dialogs.go, keyup_traffic.go, launchcontrol.go,
+  simconfig.go, gui/dialog.go). No SIMULATION PAUSED banner on the STARS
+  scope (stars/stars.go) and no "paused the sim" message
+  (server/dispatcher.go); "Press Ctrl+P to pause." at the start. Local sims
+  only: no connection to the public vice server (client/connectmgr.go). No
+  Discord status and none of vice's startup dialogs; "vice" taken out of
+  KeyUp's texts except the credits.
 - 2026-12-14 (late): The pause screen no longer covers the menu bar while
   it slides, and its fold button stays in front of it so it can always be
   clicked again (cmd/vice/keyup_pause.go). The Windows build packs the

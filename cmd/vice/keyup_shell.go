@@ -1,0 +1,824 @@
+// cmd/vice/keyup_shell.go
+// Copyright(c) KeyUp contributors, licensed under the GNU Public License, Version 3.
+// SPDX: GPL-3.0-only
+
+package main
+
+// KeyUp's own screens around the scope (Sam, 14-12; designs "KeyUp Home,
+// Debrief en Settings"): there is no menu bar any more. KeyUp starts on
+// the home screen (KEYUP, Continue, Start simulation, Settings, Quit, the
+// last session and the personal best); "End session" on the pause screen
+// ends the sim and shows the debrief (stats, then where to improve, from
+// the coach's hints). Pause is Ctrl+P, fast forward Ctrl+F, full screen
+// Alt+Enter; a TX tag shows while the push-to-talk key is down.
+//
+// The home screen's background is a placeholder for now: a dark scope.
+// Later it is a live, dimmed STARS sim that moves from facility to
+// facility.
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mmp/vice/client"
+	"github.com/mmp/vice/gui"
+	"github.com/mmp/vice/log"
+	"github.com/mmp/vice/platform"
+	"github.com/mmp/vice/sim"
+
+	"github.com/AllenDang/cimgui-go/imgui"
+)
+
+// KeyUp's colors, the same as in the designs.
+var (
+	keyUpAccent = imgui.Vec4{X: 0.184, Y: 0.502, Z: 0.878, W: 1} // #2f80e0
+	keyUpLink   = imgui.Vec4{X: 0.435, Y: 0.690, Z: 0.961, W: 1} // #6fb0f5
+	keyUpText   = imgui.Vec4{X: 0.902, Y: 0.914, Z: 0.925, W: 1}
+	keyUpMuted  = imgui.Vec4{X: 0.604, Y: 0.639, Z: 0.667, W: 1}
+	keyUpLabel  = imgui.Vec4{X: 0.541, Y: 0.580, Z: 0.608, W: 1}
+	keyUpWarn   = imgui.Vec4{X: 0.941, Y: 0.706, Z: 0.298, W: 1}
+	keyUpBad    = imgui.Vec4{X: 0.937, Y: 0.416, Z: 0.353, W: 1}
+	keyUpCardBg = imgui.Vec4{X: 0.063, Y: 0.075, Z: 0.086, W: 0.9}
+	keyUpLine   = imgui.Vec4{X: 0.118, Y: 0.145, Z: 0.165, W: 1}
+	keyUpEdge   = imgui.Vec4{X: 0.204, Y: 0.251, Z: 0.290, W: 1}
+)
+
+func keyUpU32(v imgui.Vec4) uint32 { return imgui.ColorConvertFloat4ToU32(v) }
+
+func keyUpAlpha(v imgui.Vec4, a float32) imgui.Vec4 { v.W = a; return v }
+
+func keyUpFont(size int) *gui.Font     { return gui.GetFont(gui.Fonts.RobotoRegular, size) }
+func keyUpBoldFont(size int) *gui.Font { return gui.GetFont(gui.Fonts.RobotoBold, size) }
+
+// keyUpButton kinds.
+const (
+	keyUpPrimary = iota
+	keyUpSecondary
+	keyUpDanger
+	keyUpQuiet
+)
+
+// keyUpButton draws a button in KeyUp's style; width 0 fits the label.
+func keyUpButton(label string, kind int, width, height float32) bool {
+	bg, hover, text, border := keyUpAccent, keyUpAccent, imgui.Vec4{X: 1, Y: 1, Z: 1, W: 1}, imgui.Vec4{}
+	hover.X, hover.Y, hover.Z = hover.X*1.12, hover.Y*1.12, min(1, hover.Z*1.08)
+	switch kind {
+	case keyUpSecondary:
+		bg, hover, text, border = imgui.Vec4{X: 1, Y: 1, Z: 1, W: 0.04}, imgui.Vec4{X: 1, Y: 1, Z: 1, W: 0.1}, keyUpText, keyUpEdge
+	case keyUpDanger:
+		bg, hover, text, border = keyUpAlpha(keyUpBad, 0.08), keyUpAlpha(keyUpBad, 0.18),
+			imgui.Vec4{X: 0.949, Y: 0.647, Z: 0.604, W: 1}, imgui.Vec4{X: 0.353, Y: 0.227, Z: 0.212, W: 1}
+	case keyUpQuiet:
+		bg, hover, text, border = imgui.Vec4{}, imgui.Vec4{X: 1, Y: 1, Z: 1, W: 0.06}, imgui.Vec4{X: 0.788, Y: 0.816, Z: 0.835, W: 1},
+			imgui.Vec4{X: 0.184, Y: 0.212, Z: 0.235, W: 1}
+	}
+	imgui.PushStyleColorVec4(imgui.ColButton, bg)
+	imgui.PushStyleColorVec4(imgui.ColButtonHovered, hover)
+	imgui.PushStyleColorVec4(imgui.ColButtonActive, hover)
+	imgui.PushStyleColorVec4(imgui.ColText, text)
+	imgui.PushStyleColorVec4(imgui.ColBorder, border)
+	imgui.PushStyleVarFloat(imgui.StyleVarFrameRounding, 6)
+	imgui.PushStyleVarFloat(imgui.StyleVarFrameBorderSize, util1(border.W > 0))
+	pressed := imgui.ButtonV(label, imgui.Vec2{X: width, Y: height})
+	imgui.PopStyleVarV(2)
+	imgui.PopStyleColorV(5)
+	return pressed
+}
+
+func util1(b bool) float32 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// keyUpSpacedLabel draws a small spaced-out heading, as "T H I S".
+func keyUpSpacedLabel(text string, color imgui.Vec4) {
+	gui.PushFont(keyUpFont(13))
+	imgui.TextColored(color, strings.Join(strings.Split(strings.ToUpper(text), ""), " "))
+	gui.PopFont()
+}
+
+// keyUpRow is a line of a card: a label, its value and the value's color
+// (the text color if zero).
+type keyUpRow struct {
+	label, value string
+	color        imgui.Vec4
+}
+
+// keyUpRowsCard draws a card of rows with a heading, width wide, at the
+// cursor, and returns its height.
+func keyUpRowsCard(id, title string, rows []keyUpRow, width float32) float32 {
+	gui.PushFont(keyUpFont(16))
+	defer gui.PopFont()
+	rowH := imgui.TextLineHeightWithSpacing() + 12
+	h := 52 + rowH*float32(len(rows))
+	imgui.PushStyleColorVec4(imgui.ColChildBg, keyUpCardBg)
+	imgui.PushStyleColorVec4(imgui.ColBorder, keyUpLine)
+	imgui.PushStyleVarFloat(imgui.StyleVarChildRounding, 8)
+	imgui.BeginChildStrV(id, imgui.Vec2{X: width, Y: h}, imgui.ChildFlagsBorders, imgui.WindowFlagsNoScrollbar|imgui.WindowFlagsNoScrollWithMouse)
+	imgui.SetCursorPos(imgui.Vec2{X: 20, Y: 18})
+	keyUpSpacedLabel(title, keyUpLabel)
+	y := float32(52)
+	dl := imgui.WindowDrawList()
+	wp := imgui.WindowPos()
+	for _, r := range rows {
+		dl.AddLine(imgui.Vec2{X: wp.X + 1, Y: wp.Y + y - 6}, imgui.Vec2{X: wp.X + width - 1, Y: wp.Y + y - 6}, keyUpU32(keyUpLine))
+		imgui.SetCursorPos(imgui.Vec2{X: 20, Y: y})
+		imgui.TextColored(keyUpMuted, r.label)
+		w := imgui.CalcTextSize(r.value).X
+		imgui.SetCursorPos(imgui.Vec2{X: width - 20 - w, Y: y})
+		c := r.color
+		if c.W == 0 {
+			c = keyUpText
+		}
+		imgui.TextColored(c, r.value)
+		y += rowH
+	}
+	imgui.EndChild()
+	imgui.PopStyleVar()
+	imgui.PopStyleColorV(2)
+	return h
+}
+
+// keyUpPanel starts a full-viewport window for one of KeyUp's screens; it
+// stays behind the dialogs and windows that open over it.
+func keyUpPanel(id string, pos, size imgui.Vec2, bg imgui.Vec4) {
+	imgui.SetNextWindowPos(pos)
+	imgui.SetNextWindowSize(size)
+	imgui.PushStyleColorVec4(imgui.ColWindowBg, bg)
+	imgui.PushStyleVarFloat(imgui.StyleVarWindowRounding, 0)
+	imgui.PushStyleVarFloat(imgui.StyleVarWindowBorderSize, 0)
+	imgui.BeginV(id, nil, imgui.WindowFlagsNoDecoration|imgui.WindowFlagsNoMove|imgui.WindowFlagsNoSavedSettings|
+		imgui.WindowFlagsNoNav|imgui.WindowFlagsNoBringToFrontOnFocus|imgui.WindowFlagsNoFocusOnAppearing|
+		imgui.WindowFlagsNoScrollWithMouse)
+}
+
+func keyUpEndPanel() {
+	imgui.End()
+	imgui.PopStyleVarV(2)
+	imgui.PopStyleColor()
+}
+
+// keyUpPushDialogStyle gives the window begun next KeyUp's dialog look: a
+// blue title bar over a dark panel (the New simulation and Settings
+// windows); keyUpPopDialogStyle undoes it right after the Begin.
+func keyUpPushDialogStyle() {
+	title := imgui.Vec4{X: 0.165, Y: 0.322, Z: 0.533, W: 1}
+	imgui.PushStyleColorVec4(imgui.ColTitleBg, title)
+	imgui.PushStyleColorVec4(imgui.ColTitleBgActive, title)
+	imgui.PushStyleColorVec4(imgui.ColTitleBgCollapsed, title)
+	imgui.PushStyleColorVec4(imgui.ColWindowBg, imgui.Vec4{X: 0.106, Y: 0.114, Z: 0.122, W: 1})
+	imgui.PushStyleColorVec4(imgui.ColPopupBg, imgui.Vec4{X: 0.106, Y: 0.114, Z: 0.122, W: 1})
+	imgui.PushStyleColorVec4(imgui.ColBorder, imgui.Vec4{X: 0.227, Y: 0.255, Z: 0.282, W: 1})
+	imgui.PushStyleVarFloat(imgui.StyleVarWindowRounding, 6)
+	imgui.PushStyleVarVec2(imgui.StyleVarWindowPadding, imgui.Vec2{X: 18, Y: 14})
+	imgui.PushStyleVarVec2(imgui.StyleVarFramePadding, imgui.Vec2{X: 10, Y: 6})
+}
+
+func keyUpPopDialogStyle() {
+	imgui.PopStyleVarV(3)
+	imgui.PopStyleColorV(6)
+}
+
+///////////////////////////////////////////////////////////////////////////
+// Keys and the TX tag
+
+// keyUpHotkeys handles Ctrl+P (pause), Ctrl+F (fast forward 15 seconds)
+// and Alt+Enter (full screen).
+func keyUpHotkeys(c *client.ControlClient, p platform.Platform) {
+	io := imgui.CurrentIO()
+	if io.WantTextInput() || hasActiveModalDialogs() {
+		return
+	}
+	if io.KeyCtrl() && !io.KeyShift() && !io.KeyAlt() && c != nil && c.Connected() {
+		if imgui.IsKeyPressedBoolV(imgui.KeyP, false) {
+			c.ToggleSimPause()
+		}
+		if imgui.IsKeyPressedBoolV(imgui.KeyF, false) && !c.State.Paused {
+			c.FastForward()
+		}
+	}
+	if io.KeyAlt() && (imgui.IsKeyPressedBoolV(imgui.KeyEnter, false) || imgui.IsKeyPressedBoolV(imgui.KeyKeypadEnter, false)) {
+		p.EnableFullScreen(!p.IsFullScreen())
+	}
+}
+
+// keyUpDrawTXPill shows TX at the top of the screen while the push-to-talk
+// key is down: red while recording, yellow while a pilot was still talking
+// (the transmission is garbled).
+func keyUpDrawTXPill() {
+	if !ui.pttRecording && !ui.pttGarbling {
+		return
+	}
+	col := util2(ui.pttGarbling, imgui.Vec4{X: 0.95, Y: 0.8, Z: 0.2, W: 1}, imgui.Vec4{X: 0.9, Y: 0.2, Z: 0.2, W: 1})
+	label := util3(ui.pttGarbling, "TX  (blocked)", "TX")
+	if ui.keyUpLandlineHeld {
+		label = "TX  landline"
+	}
+	vp := imgui.MainViewport()
+	pos, size := vp.WorkPos(), vp.WorkSize()
+	font := keyUpBoldFont(16)
+	gui.PushFont(font)
+	ts := imgui.CalcTextSize(label)
+	gui.PopFont()
+	w, h := ts.X+36, ts.Y+14
+	x, y := pos.X+size.X/2-w/2, pos.Y+12
+	dl := imgui.ForegroundDrawListViewportPtr()
+	dl.AddRectFilledV(imgui.Vec2{X: x, Y: y}, imgui.Vec2{X: x + w, Y: y + h}, keyUpU32(keyUpAlpha(col, 0.22)), h/2, 0)
+	dl.AddRectV(imgui.Vec2{X: x, Y: y}, imgui.Vec2{X: x + w, Y: y + h}, keyUpU32(col), h/2, 0, 1.5)
+	dl.AddCircleFilled(imgui.Vec2{X: x + 14, Y: y + h/2}, 4, keyUpU32(col))
+	gui.PushFont(font) // the draw list writes in the current font
+	dl.AddTextVec2(imgui.Vec2{X: x + 24, Y: y + 7}, keyUpU32(col), label)
+	gui.PopFont()
+}
+
+func util2(b bool, a, c imgui.Vec4) imgui.Vec4 {
+	if b {
+		return a
+	}
+	return c
+}
+
+func util3(b bool, a, c string) string {
+	if b {
+		return a
+	}
+	return c
+}
+
+///////////////////////////////////////////////////////////////////////////
+// The session: what the debrief shows
+
+// KeyUpSessionSummary is a session as the debrief and the home screen show
+// it; the last one is kept in the config.
+type KeyUpSessionSummary struct {
+	Scenario, Facility string
+	Ended              time.Time
+	RanFor             time.Duration
+	Preset             string
+	Rate               float32 // aircraft an hour
+	Aircraft           int
+	Arrivals           int
+	Departures         int
+	Handoffs           int
+	PointOuts          int
+	CoachHints         int
+	LossOfSeparation   int
+	MostAtOnce         int
+	Improve            []KeyUpImprovement
+	NewBest            bool
+}
+
+// KeyUpImprovement is a kind of coach hint, with how often it came and
+// for which aircraft.
+type KeyUpImprovement struct {
+	Title, Ref string
+	Count      int
+	Callsigns  []string
+	Bad        bool // a safety matter (loss of separation, below the MVA)
+}
+
+// KeyUpBest is a scenario's personal best: the busiest traffic held for
+// at least an hour.
+type KeyUpBest struct {
+	Preset string
+	Rate   float32
+	RanFor time.Duration
+	Date   time.Time
+}
+
+const keyUpBestMinimum = time.Hour
+
+// keyUpViceDialogs turns vice's own startup dialogs back on (ui.go).
+const keyUpViceDialogs = false
+
+// keyUpSession is what is counted of the running sim.
+var keyUpSession struct {
+	client              *client.ControlClient
+	preset              string
+	rate                float32
+	handoffs, pointOuts int
+	mostAtOnce          int
+	pendingPreset       string // set when the new-sim dialog starts a sim
+	pendingRate         float32
+	pendingSet          bool
+	debrief             *KeyUpSessionSummary // shown after End session
+	saved               bool                 // a saved sim is waiting (Continue)
+	savedScenario       string
+	savedTime           string
+	resume              func()
+}
+
+// keyUpNoteStart remembers the traffic the new-sim dialog starts a sim
+// with, for the debrief and the personal best.
+func keyUpNoteStart(preset string, rate float32) {
+	keyUpSession.pendingPreset, keyUpSession.pendingRate, keyUpSession.pendingSet = preset, rate, true
+}
+
+// keyUpSessionTrack counts this frame's events of the running sim.
+func keyUpSessionTrack(c *client.ControlClient, events []sim.Event) {
+	ks := &keyUpSession
+	if c == nil {
+		ks.client = nil
+		return
+	}
+	if c != ks.client {
+		ks.client = c
+		ks.handoffs, ks.pointOuts, ks.mostAtOnce = 0, 0, 0
+		if ks.pendingSet {
+			ks.preset, ks.rate, ks.pendingSet = ks.pendingPreset, ks.pendingRate, false
+		} else {
+			// A sim picked up again: its traffic as it stands.
+			ks.preset = keyUpPresetCustom
+			ks.rate = keyUpTrafficTotal(&c.State.LaunchConfig, c.State.Facility, fmt.Sprintf("session %p", c))
+		}
+		ks.debrief = nil
+		c.PostEvent(sim.Event{Type: sim.StatusMessageEvent, WrittenText: "Press Ctrl+P to pause."})
+	}
+	for _, e := range events {
+		switch e.Type {
+		case sim.OfferedHandoffEvent:
+			if c.State.UserControlsPosition(e.FromController) {
+				ks.handoffs++
+			}
+		case sim.AcknowledgedPointOutEvent, sim.RejectedPointOutEvent:
+			if c.State.UserControlsPosition(e.ToController) {
+				ks.pointOuts++
+			}
+		case sim.STTCommandEvent:
+			if strings.Contains(e.STTCommand, "ZLAPREQ") {
+				ks.pointOuts++
+			}
+		}
+	}
+	mine := 0
+	for _, trk := range c.State.Tracks {
+		if trk.FlightPlan != nil && c.State.UserControlsTrack(trk) {
+			mine++
+		}
+	}
+	ks.mostAtOnce = max(ks.mostAtOnce, mine)
+}
+
+// keyUpHintKinds sorts the coach's hints for the debrief, by what they
+// say.
+var keyUpHintKinds = []struct {
+	re         *regexp.Regexp
+	title, ref string
+	bad        bool
+}{
+	{regexp.MustCompile(`loss of separation`), "Loss of separation", "5-5-4", true},
+	{regexp.MustCompile(`conflict alert|safety alert`), "Safety alerts (conflict alert)", "2-1-6", true},
+	{regexp.MustCompile(`low altitude alert|below the MVA`), "Below the MVA / low altitude alert", "5-6-1, 2-1-6", true},
+	{regexp.MustCompile(`first transmission to an aircraft`), "Self-identify on first contact", "2-4-8", false},
+	{regexp.MustCompile(`purpose of the first vector`), "Purpose of the first vector", "5-6-2", false},
+	{regexp.MustCompile(`final approach course|until established|cleared for the approach while`), "Approach clearance", "5-9-4", false},
+	{regexp.MustCompile(`traffic advisory`), "Traffic advisories", "2-1-21", false},
+	{regexp.MustCompile(`altimeter`), "Altimeter settings", "4-7-10", false},
+	{regexp.MustCompile(`left your airspace|before the handoff was accepted|flash the handoff`), "Handoffs and point outs", "5-4", false},
+	{regexp.MustCompile(`hold`), "Holding instructions", "4-6-4", false},
+	{regexp.MustCompile(`radar service terminated|IFR cancellation|advisory frequency|flight following ends`), "Ending radar service", "4-8-8, 5-1-9", false},
+	{regexp.MustCompile(`flight plan`), "Flight plans", "", false},
+	{regexp.MustCompile(`vectored off the procedure|altitude: assign`), "Altitude with a vector off a procedure", "4-5-7", false},
+}
+
+var keyUpCallsignRe = regexp.MustCompile(`^([A-Z0-9]{2,8})\b`)
+
+// keyUpImprovements groups the coach's hints by kind, most often first.
+func keyUpImprovements(hints []string) ([]KeyUpImprovement, int) {
+	byTitle := map[string]*KeyUpImprovement{}
+	var order []string
+	los := 0
+	for _, h := range hints {
+		title, ref, bad := "Other hints", "", false
+		for _, k := range keyUpHintKinds {
+			if k.re.MatchString(h) {
+				title, ref, bad = k.title, k.ref, k.bad
+				break
+			}
+		}
+		if title == "Loss of separation" {
+			los++
+		}
+		imp, ok := byTitle[title]
+		if !ok {
+			imp = &KeyUpImprovement{Title: title, Ref: ref, Bad: bad}
+			byTitle[title] = imp
+			order = append(order, title)
+		}
+		imp.Count++
+		if m := keyUpCallsignRe.FindStringSubmatch(h); m != nil && !slices.Contains(imp.Callsigns, m[1]) {
+			imp.Callsigns = append(imp.Callsigns, m[1])
+		}
+	}
+	var out []KeyUpImprovement
+	for _, t := range order {
+		out = append(out, *byTitle[t])
+	}
+	slices.SortStableFunc(out, func(a, b KeyUpImprovement) int {
+		if a.Bad != b.Bad {
+			return util4(a.Bad, -1, 1)
+		}
+		return b.Count - a.Count
+	})
+	return out, los
+}
+
+func util4(b bool, x, y int) int {
+	if b {
+		return x
+	}
+	return y
+}
+
+// keyUpSummarize sums up the running session.
+func keyUpSummarize(c *client.ControlClient) KeyUpSessionSummary {
+	ks := &keyUpSession
+	s := KeyUpSessionSummary{
+		Scenario:   c.State.ScenarioName,
+		Facility:   c.State.Facility,
+		Ended:      time.Now(),
+		Preset:     ks.preset,
+		Rate:       ks.rate,
+		Handoffs:   ks.handoffs,
+		PointOuts:  ks.pointOuts,
+		MostAtOnce: ks.mostAtOnce,
+	}
+	st := c.SessionStats
+	s.Arrivals, s.Departures = st.Arrivals, st.Departures
+	s.Aircraft = st.Arrivals + st.Departures + st.IntraFacility + st.Overflights
+	if start, now := st.SignOnTime, c.State.SimTime.Time(); !start.IsZero() && now.After(start) {
+		s.RanFor = now.Sub(start)
+	}
+	hints := make([]string, len(keyUpCoachMessages))
+	for i, m := range keyUpCoachMessages {
+		hints[i] = m.text
+	}
+	s.CoachHints = len(hints)
+	s.Improve, s.LossOfSeparation = keyUpImprovements(hints)
+	return s
+}
+
+// keyUpRecordBest makes the session the scenario's personal best if it
+// held busier traffic than the best so far for at least an hour.
+func keyUpRecordBest(config *Config, s *KeyUpSessionSummary) {
+	if s.RanFor < keyUpBestMinimum || s.Rate <= 0 {
+		return
+	}
+	if config.KeyUpBests == nil {
+		config.KeyUpBests = map[string]KeyUpBest{}
+	}
+	if b, ok := config.KeyUpBests[s.Scenario]; ok && b.Rate >= s.Rate {
+		return
+	}
+	config.KeyUpBests[s.Scenario] = KeyUpBest{Preset: s.Preset, Rate: s.Rate, RanFor: s.RanFor, Date: s.Ended}
+	s.NewBest = true
+}
+
+// keyUpBestLabel is how a best (or a session's traffic) is named.
+func keyUpBestLabel(preset, facility string, rate float32) string {
+	if preset == keyUpPresetCustom || preset == keyUpPresetScenario {
+		return fmt.Sprintf("Custom, %.0f an hour", rate)
+	}
+	return keyUpPresetLabel(preset, facility)
+}
+
+// keyUpEndSession asks, then ends the sim and shows the debrief.
+func keyUpEndSession(mgr *client.ConnectionManager, c *client.ControlClient, config *Config, p platform.Platform,
+	lg *log.Logger) {
+	uiShowModalDialog(gui.NewModalDialog(&YesOrNoModalClient{
+		title: "End session",
+		query: "End this session and see the debrief?",
+		ok: func() {
+			s := keyUpSummarize(c)
+			keyUpRecordBest(config, &s)
+			config.KeyUpLastSession = &s
+			keyUpSession.debrief = &s
+			keyUpSession.saved = false
+			if err := writeSavedSim(savedSimFilePath(lg), nil); err != nil {
+				lg.Errorf("removing the saved sim: %v", err)
+			}
+			if err := config.Save(lg); err != nil {
+				lg.Errorf("saving the configuration: %v", err)
+			}
+			mgr.Disconnect()
+		},
+	}, p), true)
+}
+
+// keyUpNoteSavedSim looks at the sim saved when KeyUp was last closed: the
+// home screen offers to continue it.
+func keyUpNoteSavedSim(lg *log.Logger) {
+	s, err := readSavedSim(savedSimFilePath(lg))
+	if err != nil || s == nil || s.State == nil {
+		return
+	}
+	keyUpSession.saved = true
+	keyUpSession.savedScenario = s.State.ScenarioName
+	keyUpSession.savedTime = s.State.SimTime.Time().UTC().Format("1504") + "z"
+}
+
+///////////////////////////////////////////////////////////////////////////
+// The home screen and the debrief
+
+// keyUpDrawPlaceholderBackground is the background until the live STARS
+// one is made: a dark scope with faint range rings.
+func keyUpDrawPlaceholderBackground(dl *imgui.DrawList, pos, size imgui.Vec2) {
+	dl.AddRectFilled(pos, imgui.Vec2{X: pos.X + size.X, Y: pos.Y + size.Y}, keyUpU32(imgui.Vec4{W: 1}))
+	center := imgui.Vec2{X: pos.X + size.X*0.62, Y: pos.Y + size.Y*0.52}
+	step := size.Y * 0.13
+	for i := 1; i <= 8; i++ {
+		dl.AddCircleV(center, step*float32(i), keyUpU32(imgui.Vec4{X: 0.08, Y: 0.086, Z: 0.094, W: 1}), 128, 1)
+	}
+	dark := keyUpU32(imgui.Vec4{X: 0.04, Y: 0.043, Z: 0.047, W: 0.93})
+	light := keyUpU32(imgui.Vec4{X: 0.04, Y: 0.043, Z: 0.047, W: 0.45})
+	dl.AddRectFilledMultiColor(pos, imgui.Vec2{X: pos.X + size.X, Y: pos.Y + size.Y}, dark, light, light, dark)
+}
+
+// keyUpDrawHome draws the home screen, or the debrief after End session,
+// whenever no sim is running.
+func keyUpDrawHome(mgr *client.ConnectionManager, c *client.ControlClient, config *Config, p platform.Platform,
+	lg *log.Logger) {
+	if c != nil && c.Connected() {
+		return
+	}
+	vp := imgui.MainViewport()
+	pos, size := vp.Pos(), vp.Size()
+	keyUpPanel("##keyuphome", pos, size, imgui.Vec4{W: 1})
+	defer keyUpEndPanel()
+	keyUpDrawPlaceholderBackground(imgui.WindowDrawList(), pos, size)
+
+	if keyUpSession.debrief != nil {
+		keyUpDrawDebrief(mgr, config, p, lg, size)
+		return
+	}
+
+	left := size.X * 0.09
+	rightW := float32(360)
+	top := size.Y*0.5 - 230
+
+	imgui.SetCursorPos(imgui.Vec2{X: left, Y: top})
+	cur := imgui.CursorScreenPos()
+	imgui.WindowDrawList().AddRectFilled(imgui.Vec2{X: cur.X, Y: cur.Y + 7}, imgui.Vec2{X: cur.X + 40, Y: cur.Y + 9}, keyUpU32(keyUpAccent))
+	imgui.SetCursorPos(imgui.Vec2{X: left + 52, Y: top})
+	keyUpSpacedLabel("Voice-only ATC trainer", keyUpAccent)
+
+	imgui.SetCursorPos(imgui.Vec2{X: left - 6, Y: top + 24})
+	gui.PushFont(keyUpBoldFont(140))
+	imgui.TextUnformatted("KEYUP")
+	bigH := imgui.ItemRectSize().Y
+	gui.PopFont()
+
+	gui.PushFont(keyUpFont(18))
+	imgui.SetCursorPos(imgui.Vec2{X: left, Y: top + 30 + bigH})
+	imgui.PushTextWrapPosV(left + 520)
+	imgui.TextColored(keyUpMuted, "Work STARS traffic by voice, with pilots, tower and center that answer back.")
+	imgui.PopTextWrapPos()
+	gui.PopFont()
+
+	y := top + 30 + bigH + 70
+	bw := float32(420)
+	gui.PushFont(keyUpBoldFont(18))
+	if keyUpSession.saved && keyUpSession.resume != nil {
+		imgui.SetCursorPos(imgui.Vec2{X: left, Y: y})
+		if keyUpButton(fmt.Sprintf("%s  Continue: %s##keyupcontinue", gui.Icons.PlayCircle, keyUpSession.savedScenario),
+			keyUpPrimary, bw, 64) {
+			keyUpSession.resume()
+		}
+		if imgui.IsItemHovered() {
+			imgui.SetTooltip("Pick up the sim where you left it (" + keyUpSession.savedTime + ")")
+		}
+		y += 76
+	}
+	gui.PopFont()
+	gui.PushFont(keyUpFont(17))
+	imgui.SetCursorPos(imgui.Vec2{X: left, Y: y})
+	if keyUpButton(gui.Icons.PlaneDeparture+"  Start simulation", util4(keyUpSession.saved, keyUpSecondary, keyUpPrimary), bw, 52) {
+		uiShowConnectDialog(mgr, true, config, p, lg)
+	}
+	y += 64
+	imgui.SetCursorPos(imgui.Vec2{X: left, Y: y})
+	if keyUpButton(gui.Icons.Cog+"  Settings", keyUpSecondary, bw-132, 52) {
+		ui.showSettings = true
+	}
+	imgui.SameLineV(0, 12)
+	if keyUpButton("Quit", keyUpQuiet, 120, 52) {
+		p.KeyUpRequestStop()
+	}
+	gui.PopFont()
+
+	// The last session and the personal best.
+	x := size.X - left - rightW
+	cy := top + 40
+	if s := config.KeyUpLastSession; s != nil {
+		imgui.SetCursorPos(imgui.Vec2{X: x, Y: cy})
+		h := keyUpRowsCard("##keyuplast", "Last session", []keyUpRow{
+			{label: "Scenario", value: s.Scenario},
+			{label: "Ran for", value: keyUpDuration(s.RanFor)},
+			{label: "Aircraft worked", value: fmt.Sprint(s.Aircraft)},
+			{label: "Coach hints", value: fmt.Sprint(s.CoachHints), color: util2(s.CoachHints > 0, keyUpWarn, keyUpText)},
+		}, rightW)
+		imgui.SetCursorPos(imgui.Vec2{X: x + 20, Y: cy + h + 8})
+		gui.PushFont(keyUpFont(16))
+		imgui.TextColored(keyUpLink, "Open debrief")
+		if imgui.IsItemHovered() {
+			imgui.SetMouseCursor(imgui.MouseCursorHand)
+		}
+		if imgui.IsItemClicked() {
+			keyUpSession.debrief = s
+		}
+		gui.PopFont()
+		cy += h + 44
+	}
+	scen := keyUpSession.savedScenario
+	if scen == "" && config.KeyUpLastSession != nil {
+		scen = config.KeyUpLastSession.Scenario
+	}
+	if b, ok := config.KeyUpBests[scen]; ok {
+		imgui.SetCursorPos(imgui.Vec2{X: x, Y: cy})
+		facility := ""
+		if config.KeyUpLastSession != nil {
+			facility = config.KeyUpLastSession.Facility
+		}
+		keyUpRowsCard("##keyupbest", "Personal best", []keyUpRow{
+			{label: "Scenario", value: scen},
+			{label: "Traffic", value: keyUpBestLabel(b.Preset, facility, b.Rate)},
+			{label: "Held for", value: keyUpDuration(b.RanFor) + " on " + b.Date.Format("2 Jan")},
+		}, rightW)
+	}
+
+	// Credits.
+	gui.PushFont(keyUpFont(14))
+	imgui.SetCursorPos(imgui.Vec2{X: left, Y: size.Y - 40})
+	imgui.TextColored(keyUpLabel, "KeyUp · based on vice by Matt Pharr and the vice contributors ·")
+	imgui.SameLine()
+	imgui.TextColored(keyUpLink, "About")
+	if imgui.IsItemHovered() {
+		imgui.SetMouseCursor(imgui.MouseCursorHand)
+	}
+	if imgui.IsItemClicked() {
+		ui.showAboutDialog = true
+	}
+	gui.PopFont()
+}
+
+func keyUpDuration(d time.Duration) string {
+	d = d.Round(time.Minute)
+	return fmt.Sprintf("%d:%02d", int(d.Hours()), int(d.Minutes())%60)
+}
+
+// keyUpDrawDebrief draws the debrief window over the home screen's
+// background.
+func keyUpDrawDebrief(mgr *client.ConnectionManager, config *Config, p platform.Platform, lg *log.Logger, size imgui.Vec2) {
+	s := keyUpSession.debrief
+	w, h := min(size.X-80, float32(1040)), min(size.Y-80, float32(660))
+	x0, y0 := (size.X-w)/2, (size.Y-h)/2
+	dl := imgui.WindowDrawList()
+	wp := imgui.WindowPos()
+	dl.AddRectFilled(wp, imgui.Vec2{X: wp.X + size.X, Y: wp.Y + size.Y}, keyUpU32(imgui.Vec4{X: 0.03, Y: 0.035, Z: 0.04, W: 0.6}))
+
+	imgui.SetCursorPos(imgui.Vec2{X: x0, Y: y0})
+	imgui.PushStyleColorVec4(imgui.ColChildBg, imgui.Vec4{X: 0.106, Y: 0.114, Z: 0.122, W: 1})
+	imgui.PushStyleColorVec4(imgui.ColBorder, imgui.Vec4{X: 0.227, Y: 0.255, Z: 0.282, W: 1})
+	imgui.PushStyleVarFloat(imgui.StyleVarChildRounding, 6)
+	imgui.PushStyleVarVec2(imgui.StyleVarWindowPadding, imgui.Vec2{})
+	imgui.BeginChildStrV("##keyupdebrief", imgui.Vec2{X: w, Y: h}, imgui.ChildFlagsBorders, imgui.WindowFlagsNoScrollbar)
+	imgui.PopStyleVar()
+	cdl := imgui.WindowDrawList()
+	cp := imgui.WindowPos()
+	// Title bar.
+	cdl.AddRectFilledV(cp, imgui.Vec2{X: cp.X + w, Y: cp.Y + 36}, keyUpU32(imgui.Vec4{X: 0.165, Y: 0.322, Z: 0.533, W: 1}), 6, imgui.DrawFlagsRoundCornersTop)
+	gui.PushFont(keyUpFont(16))
+	imgui.SetCursorPos(imgui.Vec2{X: 16, Y: 9})
+	imgui.TextUnformatted("Debrief · " + s.Scenario)
+	gui.PopFont()
+
+	pad := float32(26)
+	inner := w - 2*pad
+
+	// The numbers.
+	tiles := []struct {
+		label, value string
+		color        imgui.Vec4
+	}{
+		{"Ran for", keyUpDuration(s.RanFor), keyUpText},
+		{"Aircraft worked", fmt.Sprint(s.Aircraft), keyUpText},
+		{"Handoffs", fmt.Sprint(s.Handoffs), keyUpText},
+		{"APREQs / point outs", fmt.Sprint(s.PointOuts), keyUpText},
+		{"Coach hints", fmt.Sprint(s.CoachHints), util2(s.CoachHints > 0, keyUpWarn, keyUpText)},
+		{"Loss of separation", fmt.Sprint(s.LossOfSeparation), util2(s.LossOfSeparation > 0, keyUpBad, keyUpText)},
+	}
+	tw := (inner - 10*float32(len(tiles)-1)) / float32(len(tiles))
+	for i, t := range tiles {
+		tx := pad + float32(i)*(tw+10)
+		ty := float32(58)
+		cdl.AddRectFilledV(imgui.Vec2{X: cp.X + tx, Y: cp.Y + ty}, imgui.Vec2{X: cp.X + tx + tw, Y: cp.Y + ty + 74},
+			keyUpU32(imgui.Vec4{X: 0.078, Y: 0.086, Z: 0.094, W: 1}), 6, 0)
+		cdl.AddRectV(imgui.Vec2{X: cp.X + tx, Y: cp.Y + ty}, imgui.Vec2{X: cp.X + tx + tw, Y: cp.Y + ty + 74},
+			keyUpU32(imgui.Vec4{X: 0.173, Y: 0.196, Z: 0.220, W: 1}), 6, 0, 1)
+		gui.PushFont(keyUpFont(13))
+		imgui.SetCursorPos(imgui.Vec2{X: tx + 14, Y: ty + 12})
+		imgui.TextColored(keyUpMuted, t.label)
+		gui.PopFont()
+		gui.PushFont(keyUpBoldFont(26))
+		imgui.SetCursorPos(imgui.Vec2{X: tx + 14, Y: ty + 32})
+		imgui.TextColored(t.color, t.value)
+		gui.PopFont()
+	}
+
+	// Where to improve, and the traffic.
+	colY := float32(58 + 74 + 22)
+	colH := h - colY - 70
+	leftW := inner*0.58 - 10
+	rightW := inner - leftW - 20
+
+	gui.PushFont(keyUpFont(16))
+	imgui.SetCursorPos(imgui.Vec2{X: pad, Y: colY})
+	imgui.PushStyleColorVec4(imgui.ColChildBg, imgui.Vec4{X: 0.078, Y: 0.086, Z: 0.094, W: 1})
+	imgui.PushStyleColorVec4(imgui.ColBorder, imgui.Vec4{X: 0.173, Y: 0.196, Z: 0.220, W: 1})
+	imgui.BeginChildStrV("##keyupimprove", imgui.Vec2{X: leftW, Y: colH}, imgui.ChildFlagsBorders, 0)
+	keyUpSpacedLabel("Where you can improve", keyUpLabel)
+	imgui.Spacing()
+	if len(s.Improve) == 0 {
+		imgui.TextColored(keyUpLink, gui.Icons.CheckSquare+"  No coach hints this session.")
+	}
+	for _, imp := range s.Improve {
+		imgui.Separator()
+		imgui.Spacing()
+		imgui.TextColored(util2(imp.Bad, keyUpBad, keyUpWarn), fmt.Sprintf("%dx", imp.Count))
+		imgui.SameLineV(52, 0)
+		imgui.BeginGroup()
+		imgui.TextUnformatted(imp.Title)
+		var sub []string
+		if len(imp.Callsigns) > 0 {
+			cs := imp.Callsigns
+			if len(cs) > 6 {
+				cs = append(slices.Clone(cs[:6]), "…")
+			}
+			sub = append(sub, strings.Join(cs, ", "))
+		}
+		if imp.Ref != "" {
+			sub = append(sub, "7110.65 "+imp.Ref)
+		}
+		if len(sub) > 0 {
+			imgui.PushTextWrapPosV(leftW - 20)
+			imgui.TextColored(keyUpMuted, strings.Join(sub, " · "))
+			imgui.PopTextWrapPos()
+		}
+		imgui.EndGroup()
+		imgui.Spacing()
+	}
+	imgui.EndChild()
+
+	imgui.SetCursorPos(imgui.Vec2{X: pad + leftW + 20, Y: colY})
+	imgui.BeginGroup()
+	keyUpRowsCard("##keyuptraffic", "Traffic", []keyUpRow{
+		{label: "Level", value: keyUpBestLabel(s.Preset, s.Facility, s.Rate)},
+		{label: "Most at once", value: fmt.Sprintf("%d aircraft", s.MostAtOnce)},
+		{label: "Arrivals / departures", value: fmt.Sprintf("%d / %d", s.Arrivals, s.Departures)},
+	}, rightW)
+	imgui.Spacing()
+	imgui.Spacing()
+	if s.NewBest {
+		imgui.PushStyleColorVec4(imgui.ColChildBg, keyUpAlpha(keyUpAccent, 0.1))
+		imgui.PushStyleColorVec4(imgui.ColBorder, keyUpAccent)
+		imgui.BeginChildStrV("##keyupnewbest", imgui.Vec2{X: rightW, Y: 128}, imgui.ChildFlagsBorders, imgui.WindowFlagsNoScrollbar)
+		keyUpSpacedLabel("New personal best", keyUpLink)
+		gui.PushFont(keyUpBoldFont(18))
+		imgui.TextUnformatted(keyUpBestLabel(s.Preset, s.Facility, s.Rate) + " for " + keyUpDuration(s.RanFor))
+		gui.PopFont()
+		imgui.PushTextWrapPosV(rightW - 16)
+		imgui.TextColored(keyUpMuted, "Busier than your last best. A level counts once you hold it for at least an hour.")
+		imgui.PopTextWrapPos()
+		imgui.EndChild()
+		imgui.PopStyleColorV(2)
+	} else if s.RanFor < keyUpBestMinimum {
+		imgui.PushTextWrapPosV(imgui.CursorPosX() + rightW)
+		imgui.TextColored(keyUpMuted, "A personal best counts once you hold a traffic level for at least an hour.")
+		imgui.PopTextWrapPos()
+	}
+	imgui.EndGroup()
+	imgui.PopStyleColorV(2)
+	gui.PopFont()
+
+	// Buttons.
+	gui.PushFont(keyUpFont(16))
+	imgui.SetCursorPos(imgui.Vec2{X: w - pad - 180 - 10 - 170, Y: h - 54})
+	if keyUpButton("Return to Home", keyUpSecondary, 170, 38) {
+		keyUpSession.debrief = nil
+	}
+	imgui.SameLineV(0, 10)
+	if keyUpButton("New simulation", keyUpPrimary, 180, 38) {
+		keyUpSession.debrief = nil
+		uiShowConnectDialog(mgr, true, config, p, lg)
+	}
+	gui.PopFont()
+
+	imgui.EndChild()
+	imgui.PopStyleVar()
+	imgui.PopStyleColorV(2)
+}

@@ -130,19 +130,22 @@ func uiInit(r renderer.Renderer, p platform.Platform, config *Config, lg *log.Lo
 
 	// Do this asynchronously since it involves network traffic and may
 	// take some time (or may even time out, etc.)
-	ui.newReleaseDialogChan = make(chan *NewReleaseModalClient)
-	go checkForNewRelease(ui.newReleaseDialogChan, lg)
+	// KeyUp: vice's own startup dialogs (a new vice release, what's new in
+	// vice, the Discord opt-in, the typed-command mode) are about vice, so
+	// they are not shown (Sam, 14-12: no vice in KeyUp's screens).
+	if keyUpViceDialogs {
+		ui.newReleaseDialogChan = make(chan *NewReleaseModalClient)
+		go checkForNewRelease(ui.newReleaseDialogChan, lg)
 
-	if config.WhatsNewIndex < len(whatsNew) {
-		uiShowModalDialog(gui.NewModalDialog(&WhatsNewModalClient{config: config}, p), false)
-	}
-
-	if !config.AskedDiscordOptIn {
-		uiShowDiscordOptInDialog(p, config)
-	}
-	// KeyUp never shares data with the vice server, so there is nothing to opt in to.
-	if !config.NotifiedTargetGenMode {
-		uiShowTargetGenCommandModeDialog(p, config)
+		if config.WhatsNewIndex < len(whatsNew) {
+			uiShowModalDialog(gui.NewModalDialog(&WhatsNewModalClient{config: config}, p), false)
+		}
+		if !config.AskedDiscordOptIn {
+			uiShowDiscordOptInDialog(p, config)
+		}
+		if !config.NotifiedTargetGenMode {
+			uiShowTargetGenCommandModeDialog(p, config)
+		}
 	}
 
 	// Restore which child windows were open in the previous session.
@@ -151,7 +154,6 @@ func uiInit(r renderer.Renderer, p platform.Platform, config *Config, lg *log.Lo
 	ui.showScenarioInfo = config.ShowScenarioInfo
 	ui.showMessages = config.ShowMessages
 	ui.showFlightStrips = config.ShowFlightStrips
-	keyboardWindowVisible = config.ShowKeyboardRef
 }
 
 func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, r renderer.Renderer,
@@ -171,167 +173,13 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 	}
 
 	gui.PushFont(ui.font)
-	if imgui.BeginMainMenuBar() {
-		menuBarCursorY := imgui.CursorPosY()
-		imgui.PushStyleColorVec4(imgui.ColButton, imgui.Vec4{})
-
-		if controlClient != nil && controlClient.Connected() {
-			if controlClient.State.Paused {
-				if imgui.Button(gui.Icons.PlayCircle) {
-					controlClient.ToggleSimPause()
-				}
-				if imgui.IsItemHovered() {
-					imgui.SetTooltip("Resume simulation")
-				}
-			} else {
-				if imgui.Button(gui.Icons.PauseCircle) {
-					controlClient.ToggleSimPause()
-				}
-				if imgui.IsItemHovered() {
-					imgui.SetTooltip("Pause simulation")
-				}
-			}
-
-			if controlClient.State.Paused {
-				imgui.BeginDisabled()
-			}
-			if imgui.Button(gui.Icons.FastForward) {
-				controlClient.FastForward()
-			}
-			if imgui.IsItemHovered() {
-				imgui.SetTooltip("Advance simulation by 15 seconds")
-			}
-			if controlClient.State.Paused {
-				imgui.EndDisabled()
-			}
-		}
-
-		if imgui.Button(gui.Icons.Redo) {
-			uiShowConnectDialog(mgr, true, config, p, lg)
-		}
-		if imgui.IsItemHovered() {
-			imgui.SetTooltip("Start new simulation")
-		}
-
-		if controlClient != nil && controlClient.Connected() {
-			if imgui.Button(gui.Icons.Cog) {
-				ui.showSettings = !ui.showSettings
-			}
-			if imgui.IsItemHovered() {
-				imgui.SetTooltip("Open settings window")
-			}
-
-			if imgui.Button(gui.Icons.QuestionCircle) {
-				ui.showScenarioInfo = !ui.showScenarioInfo
-			}
-			if imgui.IsItemHovered() {
-				imgui.SetTooltip("Show information about current scenario")
-			}
-		}
-
-		if imgui.Button(gui.Icons.Keyboard) {
-			uiToggleShowKeyboardWindow()
-		}
-		if imgui.IsItemHovered() {
-			imgui.SetTooltip("Show summary of keyboard commands")
-		}
-
-		flashDep := controlClient != nil && !ui.showLaunchControl &&
-			len(controlClient.State.GetRegularReleaseDepartures()) > 0 && (time.Now().UnixMilli()/500)&1 == 1
-		if flashDep {
-			imgui.PushStyleColorVec4(imgui.ColText, imgui.Vec4{0, .8, 0, 1})
-		}
-		if imgui.Button(gui.Icons.PlaneDeparture) {
-			ui.showLaunchControl = !ui.showLaunchControl
-		}
-		if flashDep {
-			imgui.PopStyleColor()
-		}
-		if imgui.IsItemHovered() {
-			imgui.SetTooltip("Control spawning new aircraft and grant departure releases")
-		}
-
-		if controlClient != nil && controlClient.Connected() {
-			if imgui.Button(gui.Icons.Comment) {
-				ui.showMessages = !ui.showMessages
-			}
-			if imgui.IsItemHovered() {
-				imgui.SetTooltip("Toggle messages window")
-			}
-
-			keyUpCoachButton(config) // KeyUp
-
-			if imgui.Button(gui.Icons.ClipboardList) {
-				ui.showFlightStrips = !ui.showFlightStrips
-			}
-			if imgui.IsItemHovered() {
-				imgui.SetTooltip("Toggle flight strips window")
-			}
-		}
-
-		if imgui.Button(gui.Icons.Book) {
-			browser.OpenURL("https://pharr.org/vice/index.html")
-		}
-		if imgui.IsItemHovered() {
-			imgui.SetTooltip("Display online vice documentation")
-		}
-
-		// Handle PTT key for STT recording
-		uiHandlePTTKey(p, controlClient, config, lg)
-
-		// Position for right-side icons: info, discord, full screen toggle,
-		// and optionally a microphone icon during PTT recording/garbling.
-		// The 3 buttons are always at the same fixed position so they don't
-		// shift when the microphone icon appears/disappears.
-		iconWidth := imgui.CalcTextSize(gui.Icons.InfoCircle).X
-		style := imgui.CurrentStyle()
-		framePaddingX := style.FramePadding().X
-		itemSpacingX := style.ItemSpacing().X
-		buttonWidth := iconWidth + 2*framePaddingX
-		displaySize := imgui.CurrentIO().DisplaySize()
-		buttonsX := displaySize.X - 3*buttonWidth - 2*itemSpacingX - itemSpacingX
-
-		// Show microphone icon while recording (red) or garbling (yellow),
-		// positioned to the left of the 3 fixed buttons.
-		if ui.pttRecording || ui.pttGarbling {
-			// red for recording, yellow for garbling
-			micColor := util.Select(ui.pttGarbling, imgui.Vec4{1, 1, 0, 1}, imgui.Vec4{1, 0, 0, 1})
-			imgui.SetCursorPos(imgui.Vec2{X: buttonsX - float32(iconWidth) - itemSpacingX, Y: menuBarCursorY})
-			imgui.PushStyleColorVec4(imgui.ColText, micColor)
-			imgui.TextUnformatted(gui.Icons.Microphone)
-			imgui.PopStyleColor()
-		}
-
-		imgui.SetCursorPos(imgui.Vec2{X: buttonsX, Y: menuBarCursorY})
-
-		if imgui.Button(gui.Icons.InfoCircle) {
-			ui.showAboutDialog = !ui.showAboutDialog
-		}
-		if imgui.IsItemHovered() {
-			imgui.SetTooltip("Display information about vice")
-		}
-		if imgui.BeginMenu(gui.Icons.Discord) {
-			if imgui.MenuItemBool("vice development server") {
-				browser.OpenURL("https://discord.gg/y993vgQxhY")
-			}
-			if imgui.MenuItemBool("vice ATC Hub (staff-ups)") {
-				browser.OpenURL("https://discord.gg/hUqetK9xwt")
-			}
-			imgui.EndMenu()
-		}
-
-		if imgui.Button(util.Select(p.IsFullScreen(), gui.Icons.CompressAlt, gui.Icons.ExpandAlt)) {
-			p.EnableFullScreen(!p.IsFullScreen())
-		}
-		if imgui.IsItemHovered() {
-			imgui.SetTooltip(util.Select(p.IsFullScreen(), "Exit", "Enter") + " full-screen mode")
-		}
-
-		imgui.PopStyleColor()
-
-		ui.menuBarHeight = imgui.WindowSize().Y
-		imgui.EndMainMenuBar()
-	}
+	// KeyUp: no menu bar (Sam, 14-12). Pause is Ctrl+P, fast forward
+	// Ctrl+F, full screen Alt+Enter; the rest is on the pause screen, the
+	// home screen and in Settings (keyup_shell.go, keyup_pause.go).
+	uiHandlePTTKey(p, controlClient, config, lg)
+	keyUpHotkeys(controlClient, p)
+	keyUpDrawTXPill()
+	ui.menuBarHeight = 0
 
 	activeModal := hasActiveModalDialogs()
 	if controlClient != nil {
@@ -340,9 +188,16 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 			events, controlClient, p, lg)
 		keyUpCoachProcessEvents(events, controlClient) // KeyUp
 	}
+	keyUpSessionTrack(controlClient, events) // KeyUp: for the debrief
+
+	// KeyUp: the home screen (or the debrief) while no sim runs, and the
+	// settings menu over whatever is shown.
+	keyUpDrawHome(mgr, controlClient, config, p, lg)
+	if !activeModal {
+		uiDrawSettingsWindow(controlClient, config, activeRadarScope, p, lg)
+	}
 
 	if controlClient != nil && !activeModal {
-		uiDrawSettingsWindow(controlClient, config, activeRadarScope, p, lg)
 
 		if ui.showScenarioInfo {
 			ui.showScenarioInfo = drawScenarioInfoWindow(mgr, config, controlClient, activeRadarScope, p, lg)
@@ -379,8 +234,6 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 
 	drawActiveDialogBoxes()
 
-	uiDrawKeyboardWindow(controlClient, config, p)
-
 	gui.PopFont()
 
 	p.RenderImgui()
@@ -399,7 +252,7 @@ func uiResetControlClient(c *client.ControlClient, config *Config, p platform.Pl
 
 func showAboutDialog() {
 	flags := imgui.WindowFlagsAlwaysAutoResize | imgui.WindowFlagsNoSavedSettings
-	imgui.BeginV("About vice...", &ui.showAboutDialog, flags)
+	imgui.BeginV("About KeyUp", &ui.showAboutDialog, flags)
 
 	imgui.Image(*imgui.NewTextureRefTextureID(imgui.TextureID(ui.iconTextureID)), imgui.Vec2{256, 256})
 
@@ -617,7 +470,7 @@ func uiHandlePTTKey(p platform.Platform, controlClient *client.ControlClient, co
 				var hint string
 				switch runtime.GOOS {
 				case "darwin":
-					hint = "Please check System Settings -> Privacy & Security -> Microphone and ensure vice has permission."
+					hint = "Please check System Settings -> Privacy & Security -> Microphone and ensure KeyUp has permission."
 				case "windows":
 					hint = `Please check Settings -> Privacy & Security -> Microphone and ensure "Let desktop apps access your microphone" is enabled.`
 				default:

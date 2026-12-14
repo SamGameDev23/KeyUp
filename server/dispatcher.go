@@ -11,7 +11,6 @@ import (
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/math"
 	"github.com/mmp/vice/sim"
-	"github.com/mmp/vice/util"
 	"github.com/mmp/vice/videomaps"
 )
 
@@ -116,8 +115,9 @@ func (sd *dispatcher) TogglePause(token string, _ *struct{}) error {
 	}
 
 	c.session.withSim(func() {
-		action := util.Select(c.sim.TogglePause(), "paused", "unpaused")
-		c.sim.GlobalMessage(c.tcw, fmt.Sprintf("%s (%s) has %s the sim", c.tcw, c.initials, action))
+		// KeyUp: no "has paused the sim" message (Sam, 14-12); the pause
+		// screen shows it.
+		c.sim.TogglePause()
 	})
 	return nil
 }

@@ -522,7 +522,7 @@ func (c *NewSimConfiguration) DrawConfigurationUI(p platform.Platform, config *C
 	lc := &c.ScenarioSpec.LaunchConfig
 	// KeyUp: all of the traffic in one place, a line for each kind; vice's
 	// own tables below it, under "Advanced".
-	_, keyUpAdvanced := keyUpTrafficPanel(lc, c.Facility, "new "+c.Facility+"/"+c.GroupName+"/"+c.ScenarioName)
+	_, keyUpAdvanced := keyUpTrafficPanel(lc, c.Facility, "new "+c.Facility+"/"+c.GroupName+"/"+c.ScenarioName, true)
 	if keyUpAdvanced {
 		imgui.Indent()
 

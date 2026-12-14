@@ -35,35 +35,99 @@ func uiAudioInputDevices(p platform.Platform) []string {
 	return ui.micDevices
 }
 
+// KeyUp: the settings menu (Sam, 14-12, design "Settings-menu"): a window
+// in the middle of the screen with the categories on the left and their
+// settings on the right, from the pause screen and the home screen.
+var keyUpSettingsPage = "Display"
+
+var keyUpSettingsPages = []string{"Display", "Scope", "Audio", "Push-to-talk & mic", "Simulation", "Keys", "Advanced"}
+
 func uiDrawSettingsWindow(c *client.ControlClient, config *Config, activeRadarScope scope.Scope, p platform.Platform, lg *log.Logger) {
 	if !ui.showSettings {
 		return
 	}
+	vp := imgui.MainViewport()
+	pos, size := vp.WorkPos(), vp.WorkSize()
+	w, h := min(size.X-60, float32(960)), min(size.Y-60, float32(640))
+	imgui.SetNextWindowPosV(imgui.Vec2{X: pos.X + size.X/2, Y: pos.Y + size.Y/2}, imgui.CondAppearing, imgui.Vec2{X: 0.5, Y: 0.5})
+	imgui.SetNextWindowSizeV(imgui.Vec2{X: w, Y: h}, imgui.CondAppearing)
+	keyUpPushDialogStyle()
+	imgui.BeginV("Settings###keyupsettings", &ui.showSettings, imgui.WindowFlagsNoCollapse|imgui.WindowFlagsNoSavedSettings)
+	keyUpPopDialogStyle()
 
-	applyPinWindowClass("Settings", config, p)
-	imgui.BeginV("Settings", &ui.showSettings, imgui.WindowFlagsAlwaysAutoResize)
-	drawPinButton("Settings", config.UnpinnedWindows, p)
+	avail := imgui.ContentRegionAvail()
+	footer := float32(48)
 
-	if imgui.SliderFloatV("Simulation speed", &c.State.SimRate, 1, 20, "%.1f", 0) {
-		c.SetSimRate(c.State.SimRate)
+	// The categories.
+	imgui.PushStyleColorVec4(imgui.ColChildBg, imgui.Vec4{X: 0.078, Y: 0.086, Z: 0.094, W: 1})
+	imgui.BeginChildStrV("##keyupsettingspages", imgui.Vec2{X: 220, Y: avail.Y - footer}, imgui.ChildFlagsBorders, 0)
+	gui.PushFont(keyUpFont(16))
+	for _, page := range keyUpSettingsPages {
+		if page == "Advanced" {
+			imgui.Dummy(imgui.Vec2{Y: max(0, imgui.ContentRegionAvail().Y-46)})
+			imgui.Separator()
+		}
+		sel := page == keyUpSettingsPage
+		if sel {
+			imgui.PushStyleColorVec4(imgui.ColHeader, imgui.Vec4{X: 0.165, Y: 0.290, Z: 0.447, W: 1})
+		}
+		if imgui.SelectableBoolV(page, sel, 0, imgui.Vec2{Y: 32}) {
+			keyUpSettingsPage = page
+		}
+		if sel {
+			imgui.PopStyleColor()
+		}
 	}
+	gui.PopFont()
+	imgui.EndChild()
+	imgui.PopStyleColor()
 
-	update := !config.InhibitDiscordActivity
-	imgui.Checkbox("Update Discord activity status", &update)
-	config.InhibitDiscordActivity = !update
-
-	// KeyUp: no data sharing with the vice server (see main.go), so no checkbox.
-
-	imgui.Checkbox("Do not show scenario briefs at the start of scenarios", &config.NoBriefAtScenarioStart)
-
-	if imgui.Checkbox("Enable tower initiated go-arounds due to separation", &config.EnableTowerGoArounds) {
-		c.State.LaunchConfig.EnableTowerGoArounds = config.EnableTowerGoArounds
-		c.SetLaunchConfig(c.State.LaunchConfig)
+	// The settings of the category.
+	imgui.SameLineV(0, 16)
+	imgui.BeginChildStrV("##keyupsettingsbody", imgui.Vec2{X: 0, Y: avail.Y - footer}, 0, 0)
+	gui.PushFont(keyUpBoldFont(20))
+	imgui.TextUnformatted(keyUpSettingsPage)
+	gui.PopFont()
+	imgui.Spacing()
+	switch keyUpSettingsPage {
+	case "Display":
+		keyUpSettingsDisplay(config, p)
+	case "Scope":
+		sc := activeRadarScope
+		if sc == nil {
+			sc = config.ActiveRadarScope(true)
+		}
+		if draw, ok := sc.(scope.UIDrawer); ok {
+			draw.DrawUI(p, &config.Config)
+		}
+	case "Audio":
+		keyUpSettingsAudio(config, p)
+	case "Push-to-talk & mic":
+		if client.IsSTTAvailable() {
+			keyUpSettingsPTT(c, config, p, lg)
+		} else {
+			imgui.TextColored(keyUpWarn, "Speech recognition is not available on this computer.")
+		}
+	case "Simulation":
+		keyUpSettingsSimulation(c, config)
+	case "Keys":
+		keyUpDrawKeysPage(config)
+	case "Advanced":
+		keyUpSettingsAdvanced(config, p, lg)
 	}
+	imgui.EndChild()
 
-	imgui.Separator()
+	// Done.
+	imgui.SetCursorPosX(imgui.CursorPosX() + imgui.ContentRegionAvail().X - 110)
+	imgui.SetCursorPosY(imgui.CursorPosY() + 8)
+	if keyUpButton("Done", keyUpPrimary, 110, 34) {
+		ui.showSettings = false
+	}
+	imgui.End()
+}
 
-	if imgui.BeginComboV("UI Font Size", strconv.Itoa(config.UIFontSize), imgui.ComboFlagsHeightLarge) {
+func keyUpSettingsDisplay(config *Config, p platform.Platform) {
+	if imgui.BeginComboV("UI font size", strconv.Itoa(config.UIFontSize), imgui.ComboFlagsHeightLarge) {
 		sizes := gui.AvailableFontSizes(gui.Fonts.RobotoRegular)
 		for _, size := range sizes {
 			if imgui.SelectableBoolV(strconv.Itoa(size), size == config.UIFontSize, 0, imgui.Vec2{}) {
@@ -75,280 +139,280 @@ func uiDrawSettingsWindow(c *client.ControlClient, config *Config, activeRadarSc
 		imgui.EndCombo()
 	}
 
-	imgui.Separator()
-
-	if imgui.CollapsingHeaderBoolPtr("Display", nil) {
-		if imgui.Checkbox("Enable anti-aliasing", &config.EnableMSAA) {
-			uiShowModalDialog(gui.NewModalDialog(
-				&MessageModalClient{
-					title: "Alert",
-					message: "You must restart vice for changes to the anti-aliasing " +
-						"mode to take effect.",
-				}, p), true)
-		}
-
-		if imgui.Checkbox("Maintain square main window", &config.MainWindowSquare) {
-			p.SetMainWindowSquare(config.MainWindowSquare)
-		}
-
-		imgui.Checkbox("Start in full-screen", &config.StartInFullScreen)
-
-		monitorNames := p.GetAllMonitorNames()
-		if len(monitorNames) == 0 {
-			imgui.TextDisabled("Monitor information unavailable")
-		} else {
-			if config.FullScreenMonitor >= len(monitorNames) {
-				config.FullScreenMonitor = 0
-			}
-			if imgui.BeginComboV("Monitor", monitorNames[config.FullScreenMonitor], imgui.ComboFlagsHeightLarge) {
-				for index, monitor := range monitorNames {
-					label := fmt.Sprintf("%s##monitor%d", monitor, index)
-					if imgui.SelectableBoolV(label, monitor == monitorNames[config.FullScreenMonitor], 0, imgui.Vec2{}) {
-						config.FullScreenMonitor = index
-
-						p.EnableFullScreen(p.IsFullScreen())
-					}
-				}
-
-				imgui.EndCombo()
-			}
-		}
+	fs := p.IsFullScreen()
+	if imgui.Checkbox("Full screen (Alt+Enter)", &fs) {
+		p.EnableFullScreen(fs)
 	}
+	imgui.Checkbox("Start in full screen", &config.StartInFullScreen)
 
-	// KeyUp's own settings, always shown (not under Speech to Text).
-	if imgui.CollapsingHeaderBoolPtr("KeyUp", nil) {
-		// vice's facilities KeyUp is not made for (only BNA is).
-		imgui.Checkbox("Show controller list (Ctrl+L)", &config.KeyUpShowControllers)
-		if imgui.Checkbox("Show unsupported scenarios (KeyUp is made for BNA only)", &config.KeyUpShowUnsupportedScenarios) {
-			client.KeyUpShowUnsupported = config.KeyUpShowUnsupportedScenarios
+	monitorNames := p.GetAllMonitorNames()
+	if len(monitorNames) == 0 {
+		imgui.TextDisabled("Monitor information unavailable")
+	} else {
+		if config.FullScreenMonitor >= len(monitorNames) {
+			config.FullScreenMonitor = 0
 		}
-	}
-
-	// Show settings only for the windows that are actually displayed.
-	for _, sc := range []any{config.MessagesWindow, config.FlightStripWindow, activeRadarScope} {
-		if draw, ok := sc.(scope.UIDrawer); ok {
-			if imgui.CollapsingHeaderBoolPtr(draw.DisplayName(), nil) {
-				draw.DrawUI(p, &config.Config)
-			}
-		}
-	}
-
-	if imgui.CollapsingHeaderBoolPtr("Text to Speech", nil) {
-		noAudio := p.AudioPlaybackError() != nil
-		if noAudio {
-			imgui.TextColored(imgui.Vec4{1, 1, 0, 1}, "Audio playback is unavailable on this computer.")
-			imgui.BeginDisabled()
-		}
-		imgui.Checkbox("Disable", &config.DisableTextToSpeech)
-		if imgui.SliderFloatV("Playback speed", &config.TTSPlaybackSpeed, 1.0, 2.5, "%.2fx", 0) {
-			tts.SetPlaybackSpeed(config.TTSPlaybackSpeed)
-		}
-		if noAudio {
-			imgui.EndDisabled()
-		}
-	}
-
-	if client.IsSTTAvailable() && imgui.CollapsingHeaderBoolPtr("Speech to Text", nil) {
-		// Push-to-talk key
-		if config.UserPTTKey == imgui.KeyNone {
-			config.UserPTTKey = imgui.KeySemicolon
-		}
-		keyName := platform.GetImGuiKeyName(config.UserPTTKey)
-
-		imgui.Text("Push-to-Talk Key: ")
-		imgui.SameLine()
-		imgui.TextColored(imgui.Vec4{0, 1, 1, 1}, keyName)
-
-		if ui.pttCapture {
-			imgui.TextColored(imgui.Vec4{1, 1, 0, 1}, "Press any key or side mouse button for Push-to-Talk...")
-			if kb := p.GetKeyboard(); kb != nil {
-				for key := range kb.Pressed {
-					config.UserPTTKey = key
-					ui.pttCapture = false
-					break
-				}
-			}
-			// The left, right, and middle buttons are reserved for the scopes.
-			for _, b := range []imgui.Key{imgui.KeyMouseX1, imgui.KeyMouseX2} {
-				if imgui.IsKeyPressedBool(b) {
-					config.UserPTTKey = b
-					ui.pttCapture = false
-				}
-			}
-		} else {
-			imgui.SameLine()
-			if imgui.Button("Change Key") {
-				ui.pttCapture = true
-			}
-			imgui.SameLine()
-			if imgui.Button("Clear") {
-				config.UserPTTKey = imgui.KeyNone
-			}
-		}
-
-		// KeyUp: push-to-talk for the landline.
-		imgui.Text("Landline Push-to-Talk Key: ")
-		imgui.SameLine()
-		landName := "none"
-		if config.KeyUpLandlineKey != imgui.KeyNone {
-			landName = platform.GetImGuiKeyName(config.KeyUpLandlineKey)
-		}
-		imgui.TextColored(imgui.Vec4{0, 1, 1, 1}, landName)
-		if ui.keyUpLandlineCapture {
-			imgui.TextColored(imgui.Vec4{1, 1, 0, 1}, "Press any key or side mouse button for the landline...")
-			if kb := p.GetKeyboard(); kb != nil {
-				for key := range kb.Pressed {
-					config.KeyUpLandlineKey = key
-					ui.keyUpLandlineCapture = false
-					break
-				}
-			}
-			for _, b := range []imgui.Key{imgui.KeyMouseX1, imgui.KeyMouseX2} {
-				if imgui.IsKeyPressedBool(b) {
-					config.KeyUpLandlineKey = b
-					ui.keyUpLandlineCapture = false
-				}
-			}
-		} else {
-			imgui.SameLine()
-			if imgui.Button("Change Key##landline") {
-				ui.keyUpLandlineCapture = true
-			}
-			imgui.SameLine()
-			if imgui.Button("Clear##landline") {
-				config.KeyUpLandlineKey = imgui.KeyNone
-			}
-		}
-
-		// Microphone selection
-		imgui.Text("Microphone:")
-		imgui.SameLine()
-		micName := config.SelectedMicrophone
-		cleanMic := func(r rune) rune {
-			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == ' ' {
-				return r
-			}
-			return -1
-		}
-		if micName == "" {
-			micName = "Default"
-		}
-		micName = strings.Map(cleanMic, micName)
-		if imgui.BeginComboV("##microphone", micName, 0) {
-			if imgui.SelectableBoolV("Default", config.SelectedMicrophone == "", 0, imgui.Vec2{}) {
-				config.SelectedMicrophone = ""
-			}
-			for i, mic := range uiAudioInputDevices(p) {
-				micFormatted := fmt.Sprintf("%s##mic%d", strings.Map(cleanMic, mic), i)
-				if imgui.SelectableBoolV(micFormatted, mic == config.SelectedMicrophone, 0, imgui.Vec2{}) {
-					config.SelectedMicrophone = mic
+		if imgui.BeginComboV("Monitor", monitorNames[config.FullScreenMonitor], imgui.ComboFlagsHeightLarge) {
+			for index, monitor := range monitorNames {
+				label := fmt.Sprintf("%s##monitor%d", monitor, index)
+				if imgui.SelectableBoolV(label, monitor == monitorNames[config.FullScreenMonitor], 0, imgui.Vec2{}) {
+					config.FullScreenMonitor = index
+					p.EnableFullScreen(p.IsFullScreen())
 				}
 			}
 			imgui.EndCombo()
 		}
+	}
 
-		// Test PTT button
-		if ui.testPTTActive {
-			imgui.PushStyleColorVec4(imgui.ColButton, imgui.Vec4{0.8, 0.2, 0.2, 1})
+	if imgui.Checkbox("Anti-aliasing (takes effect after a restart)", &config.EnableMSAA) {
+		uiShowModalDialog(gui.NewModalDialog(&MessageModalClient{
+			title:   "Restart KeyUp",
+			message: "Restart KeyUp for the anti-aliasing change to take effect.",
+		}, p), true)
+	}
+
+	imgui.Spacing()
+	keyUpSpacedLabel("Flight strips", keyUpLabel)
+	config.FlightStripWindow.DrawUI(p, &config.Config)
+}
+
+func keyUpSettingsAudio(config *Config, p platform.Platform) {
+	keyUpSpacedLabel("Pilot voices", keyUpLabel)
+	noAudio := p.AudioPlaybackError() != nil
+	if noAudio {
+		imgui.TextColored(keyUpWarn, "Audio playback is unavailable on this computer.")
+		imgui.BeginDisabled()
+	}
+	voices := !config.DisableTextToSpeech
+	if imgui.Checkbox("Pilots speak", &voices) {
+		config.DisableTextToSpeech = !voices
+	}
+	if imgui.SliderFloatV("Speaking speed", &config.TTSPlaybackSpeed, 1.0, 2.5, "%.2fx", 0) {
+		tts.SetPlaybackSpeed(config.TTSPlaybackSpeed)
+	}
+	if noAudio {
+		imgui.EndDisabled()
+	}
+	imgui.Spacing()
+	keyUpSpacedLabel("Sounds", keyUpLabel)
+	config.MessagesWindow.DrawUI(p, &config.Config)
+}
+
+func keyUpSettingsSimulation(c *client.ControlClient, config *Config) {
+	if c != nil {
+		if imgui.SliderFloatV("Simulation speed", &c.State.SimRate, 1, 20, "%.1fx", 0) {
+			c.SetSimRate(c.State.SimRate)
 		}
-		imgui.Button("Test PTT (Hold)")
-		if ui.testPTTActive {
-			imgui.PopStyleColor()
-		}
+	}
+	if imgui.Checkbox("Tower sends aircraft around when they are too close", &config.EnableTowerGoArounds) && c != nil {
+		c.State.LaunchConfig.EnableTowerGoArounds = config.EnableTowerGoArounds
+		c.SetLaunchConfig(c.State.LaunchConfig)
+	}
+	brief := !config.NoBriefAtScenarioStart
+	if imgui.Checkbox("Show the scenario briefing when a scenario starts", &brief) {
+		config.NoBriefAtScenarioStart = !brief
+	}
+	imgui.Checkbox("Controller list (Ctrl+L)", &config.KeyUpShowControllers)
+	if imgui.Checkbox("Show scenarios KeyUp is not made for (KeyUp is made for BNA)", &config.KeyUpShowUnsupportedScenarios) {
+		client.KeyUpShowUnsupported = config.KeyUpShowUnsupportedScenarios
+	}
+}
 
-		// Handle Test PTT press (click starts, mouse-up ends)
-		if imgui.IsItemClicked() && !ui.testPTTActive && !ui.pttRecording {
-			ui.testPTTActive = true
-			ui.testPTTLevelMu.Lock()
-			ui.testPTTLevels = [6]float32{}
-			ui.testPTTLevelIdx = 0
-			ui.testPTTLevelMu.Unlock()
+func keyUpSettingsAdvanced(config *Config, p platform.Platform, lg *log.Logger) {
+	keyUpSpacedLabel("Overlay folder", keyUpLabel)
+	imgui.PushTextWrapPos()
+	imgui.TextColored(keyUpMuted, "For testing scenarios: files in the overlay folder replace or add to KeyUp's "+
+		"resource files at the same paths (scenarios/bna.json replaces KeyUp's). Restart KeyUp after changing them.")
+	imgui.PopTextWrapPos()
+	if changed, err := gui.DrawDirectoryPicker("Overlay folder", "overlay", &config.OverlayDir); err != nil {
+		lg.Errorf("Error selecting overlay directory: %v", err)
+	} else if changed {
+		mirrorOverlayDir(config.OverlayDir, p, lg)
+	}
+	imgui.Spacing()
+	keyUpSpacedLabel("Logging", keyUpLabel)
+	imgui.Checkbox("Show simulation logging in Messages", &config.DisplaySimLogs)
+}
 
-			if err := p.StartAudioRecordingWithDevice(config.SelectedMicrophone); err != nil {
-				lg.Errorf("Test PTT: failed to start recording: %v", err)
-				ui.testPTTActive = false
-			} else {
-				p.SetAudioStreamCallback(func(samples []int16) {
-					// Update level meter
-					ui.testPTTLevelMu.Lock()
-					const windowSize = 800 // ~50ms at 16kHz
-					for offset := 0; offset < len(samples); offset += windowSize {
-						end := min(offset+windowSize, len(samples))
-						window := samples[offset:end]
-						sumSq := util.ReduceSlice(window, 0, func(s int16, sum float64) float64 {
-							f := float64(s) / 32768.0
-							return sum + f*f
-						})
-						rms := float32(gomath.Sqrt(sumSq / float64(len(window))))
-						ui.testPTTLevels[ui.testPTTLevelIdx%len(ui.testPTTLevels)] = rms
-						ui.testPTTLevelIdx++
-					}
-					ui.testPTTLevelMu.Unlock()
+func keyUpSettingsPTT(c *client.ControlClient, config *Config, p platform.Platform, lg *log.Logger) {
+	// Push-to-talk key
+	if config.UserPTTKey == imgui.KeyNone {
+		config.UserPTTKey = imgui.KeySemicolon
+	}
+	keyName := platform.GetImGuiKeyName(config.UserPTTKey)
 
-					// Resample and play back in real time
-					resampled := resample16kTo44k(samples)
-					p.AppendSpeechPCM(resampled)
-				})
+	imgui.Text("Radio (pilots): ")
+	imgui.SameLine()
+	imgui.TextColored(imgui.Vec4{0, 1, 1, 1}, keyName)
+
+	if ui.pttCapture {
+		imgui.TextColored(imgui.Vec4{1, 1, 0, 1}, "Press any key or side mouse button for Push-to-Talk...")
+		if kb := p.GetKeyboard(); kb != nil {
+			for key := range kb.Pressed {
+				config.UserPTTKey = key
+				ui.pttCapture = false
+				break
 			}
 		}
+		// The left, right, and middle buttons are reserved for the scopes.
+		for _, b := range []imgui.Key{imgui.KeyMouseX1, imgui.KeyMouseX2} {
+			if imgui.IsKeyPressedBool(b) {
+				config.UserPTTKey = b
+				ui.pttCapture = false
+			}
+		}
+	} else {
+		imgui.SameLine()
+		if imgui.Button("Change") {
+			ui.pttCapture = true
+		}
+		imgui.SameLine()
+		if imgui.Button("Clear") {
+			config.UserPTTKey = imgui.KeyNone
+		}
+	}
 
-		// Handle Test PTT release (any mouse-up ends it)
-		if ui.testPTTActive && !imgui.IsMouseDown(0) {
+	// KeyUp: push-to-talk for the landline.
+	imgui.Text("Landline (tower, center): ")
+	imgui.SameLine()
+	landName := "none"
+	if config.KeyUpLandlineKey != imgui.KeyNone {
+		landName = platform.GetImGuiKeyName(config.KeyUpLandlineKey)
+	}
+	imgui.TextColored(imgui.Vec4{0, 1, 1, 1}, landName)
+	if ui.keyUpLandlineCapture {
+		imgui.TextColored(imgui.Vec4{1, 1, 0, 1}, "Press any key or side mouse button for the landline...")
+		if kb := p.GetKeyboard(); kb != nil {
+			for key := range kb.Pressed {
+				config.KeyUpLandlineKey = key
+				ui.keyUpLandlineCapture = false
+				break
+			}
+		}
+		for _, b := range []imgui.Key{imgui.KeyMouseX1, imgui.KeyMouseX2} {
+			if imgui.IsKeyPressedBool(b) {
+				config.KeyUpLandlineKey = b
+				ui.keyUpLandlineCapture = false
+			}
+		}
+	} else {
+		imgui.SameLine()
+		if imgui.Button("Change##landline") {
+			ui.keyUpLandlineCapture = true
+		}
+		imgui.SameLine()
+		if imgui.Button("Clear##landline") {
+			config.KeyUpLandlineKey = imgui.KeyNone
+		}
+	}
+
+	// Microphone selection
+	imgui.Text("Microphone:")
+	imgui.SameLine()
+	micName := config.SelectedMicrophone
+	cleanMic := func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == ' ' {
+			return r
+		}
+		return -1
+	}
+	if micName == "" {
+		micName = "Default"
+	}
+	micName = strings.Map(cleanMic, micName)
+	if imgui.BeginComboV("##microphone", micName, 0) {
+		if imgui.SelectableBoolV("Default", config.SelectedMicrophone == "", 0, imgui.Vec2{}) {
+			config.SelectedMicrophone = ""
+		}
+		for i, mic := range uiAudioInputDevices(p) {
+			micFormatted := fmt.Sprintf("%s##mic%d", strings.Map(cleanMic, mic), i)
+			if imgui.SelectableBoolV(micFormatted, mic == config.SelectedMicrophone, 0, imgui.Vec2{}) {
+				config.SelectedMicrophone = mic
+			}
+		}
+		imgui.EndCombo()
+	}
+
+	// Test PTT button
+	if ui.testPTTActive {
+		imgui.PushStyleColorVec4(imgui.ColButton, imgui.Vec4{0.8, 0.2, 0.2, 1})
+	}
+	imgui.Button("Hold to test")
+	if ui.testPTTActive {
+		imgui.PopStyleColor()
+	}
+
+	// Handle Test PTT press (click starts, mouse-up ends)
+	if imgui.IsItemClicked() && !ui.testPTTActive && !ui.pttRecording {
+		ui.testPTTActive = true
+		ui.testPTTLevelMu.Lock()
+		ui.testPTTLevels = [6]float32{}
+		ui.testPTTLevelIdx = 0
+		ui.testPTTLevelMu.Unlock()
+
+		if err := p.StartAudioRecordingWithDevice(config.SelectedMicrophone); err != nil {
+			lg.Errorf("Test PTT: failed to start recording: %v", err)
 			ui.testPTTActive = false
-			p.SetAudioStreamCallback(nil)
+		} else {
+			p.SetAudioStreamCallback(func(samples []int16) {
+				// Update level meter
+				ui.testPTTLevelMu.Lock()
+				const windowSize = 800 // ~50ms at 16kHz
+				for offset := 0; offset < len(samples); offset += windowSize {
+					end := min(offset+windowSize, len(samples))
+					window := samples[offset:end]
+					sumSq := util.ReduceSlice(window, 0, func(s int16, sum float64) float64 {
+						f := float64(s) / 32768.0
+						return sum + f*f
+					})
+					rms := float32(gomath.Sqrt(sumSq / float64(len(window))))
+					ui.testPTTLevels[ui.testPTTLevelIdx%len(ui.testPTTLevels)] = rms
+					ui.testPTTLevelIdx++
+				}
+				ui.testPTTLevelMu.Unlock()
 
-			if p.IsAudioRecording() {
-				p.StopAudioRecording()
-			}
-		}
-
-		// Sound meter and recording indicator (shown while Test PTT is held)
-		if ui.testPTTActive {
-			imgui.SameLine()
-			uiDrawAudioMeter()
-			imgui.SameLine()
-			imgui.TextColored(imgui.Vec4{1, 0, 0, 1}, "Recording...")
-		}
-
-		if client.IsSTTModelLoading() {
-			imgui.Text("Loading the speech recognition model...")
-		}
-
-		if p.IsAudioRecording() && !ui.testPTTActive {
-			imgui.TextColored(imgui.Vec4{1, 0, 0, 1}, "Recording...")
-		} else if !p.IsAudioRecording() {
-			if transcription := c.GetLastTranscription(); transcription != "" {
-				durationMs := c.GetLastSTTDurationMs()
-				imgui.Text(fmt.Sprintf("Last transcription (%dms):", durationMs))
-				imgui.TextWrapped(transcription)
-			}
-			if lastCmd := c.GetLastCommand(); lastCmd != "" {
-				imgui.Text("Last command:")
-				imgui.TextWrapped(lastCmd)
-			}
+				// Resample and play back in real time
+				resampled := resample16kTo44k(samples)
+				p.AppendSpeechPCM(resampled)
+			})
 		}
 	}
 
-	if imgui.CollapsingHeaderBoolPtr("Facility Engineering", nil) {
-		imgui.Text("For testing new scenarios, files in the overlay directory replace or add to vice's")
-		imgui.Text("resource files at the same paths; for example, its scenarios/n90.json replaces vice's.")
-		imgui.Text("Note that vice must be restarted to reload these after they are changed.")
-		imgui.Separator()
+	// Handle Test PTT release (any mouse-up ends it)
+	if ui.testPTTActive && !imgui.IsMouseDown(0) {
+		ui.testPTTActive = false
+		p.SetAudioStreamCallback(nil)
 
-		if changed, err := gui.DrawDirectoryPicker("Overlay directory", "overlay", &config.OverlayDir); err != nil {
-			lg.Errorf("Error selecting overlay directory: %v", err)
-		} else if changed {
-			mirrorOverlayDir(config.OverlayDir, p, lg)
-		}
-
-		imgui.Separator()
-		imgui.Checkbox("Display simulation logging", &config.DisplaySimLogs)
-		if imgui.IsItemHovered() {
-			imgui.SetTooltip("Show details about the current sim run in the Messages window")
+		if p.IsAudioRecording() {
+			p.StopAudioRecording()
 		}
 	}
 
-	imgui.End()
+	// Sound meter and recording indicator (shown while Test PTT is held)
+	if ui.testPTTActive {
+		imgui.SameLine()
+		uiDrawAudioMeter()
+		imgui.SameLine()
+		imgui.TextColored(imgui.Vec4{1, 0, 0, 1}, "Recording...")
+	}
+
+	if client.IsSTTModelLoading() {
+		imgui.Text("Loading the speech recognition model...")
+	}
+
+	if p.IsAudioRecording() && !ui.testPTTActive {
+		imgui.TextColored(imgui.Vec4{1, 0, 0, 1}, "Recording...")
+	} else if !p.IsAudioRecording() && c != nil {
+		if transcription := c.GetLastTranscription(); transcription != "" {
+			durationMs := c.GetLastSTTDurationMs()
+			imgui.TextColored(keyUpMuted, fmt.Sprintf("Heard (%d ms):", durationMs))
+			imgui.TextWrapped(transcription)
+		}
+		if lastCmd := c.GetLastCommand(); lastCmd != "" {
+			imgui.TextColored(keyUpMuted, "Understood as:")
+			imgui.TextWrapped(lastCmd)
+		}
+	}
 }
 
 // uiDrawAudioMeter draws a horizontal audio level meter using the current

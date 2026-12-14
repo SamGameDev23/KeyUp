@@ -71,6 +71,10 @@ type Window interface {
 	// CancelShouldStop cancels a user's request to close the window.
 	CancelShouldStop()
 
+	// KeyUpRequestStop asks for the window to close, as the KeyUp home
+	// screen's Quit button does.
+	KeyUpRequestStop()
+
 	// SetWindowTitle sets the title of the appllication window.
 	SetWindowTitle(text string)
 

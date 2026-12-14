@@ -49,6 +49,14 @@ type FixedSizeDialogClient interface {
 	FixedSize() [2]float32 // Returns [width, height] in pixels (before DPI scaling)
 }
 
+// StyledDialogClient is an optional interface for a dialog client with a
+// look of its own (KeyUp): PushStyle is called right before the dialog's
+// window is begun and PopStyle right after.
+type StyledDialogClient interface {
+	PushStyle()
+	PopStyle()
+}
+
 // NewModalDialog returns a dialog that draws the given client's contents. It is
 // not shown until something draws it, either in the application's own frame
 // or via DrawDialogFrame.
@@ -101,7 +109,16 @@ func (m *ModalDialog) Draw() {
 	// ConfigViewportsNoAutoMerge is enabled).
 	imgui.SetNextWindowViewport(mainVP.ID())
 
-	if imgui.BeginPopupModalV(title, nil, flags) {
+	// KeyUp: a client may give the dialog its own look.
+	styled, _ := m.client.(StyledDialogClient)
+	if styled != nil {
+		styled.PushStyle()
+	}
+	open := imgui.BeginPopupModalV(title, nil, flags)
+	if styled != nil {
+		styled.PopStyle()
+	}
+	if open {
 		if !m.isOpen {
 			imgui.SetKeyboardFocusHere()
 			m.client.Opening()

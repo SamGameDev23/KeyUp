@@ -70,17 +70,6 @@ func keyUpCoachProcessEvents(events []sim.Event, c *client.ControlClient) {
 	}
 }
 
-// keyUpCoachButton is the menu bar button that shows and hides the coach
-// window.
-func keyUpCoachButton(config *Config) {
-	if imgui.Button(gui.Icons.InfoCircle) {
-		config.KeyUpHideCoach = !config.KeyUpHideCoach
-	}
-	if imgui.IsItemHovered() {
-		imgui.SetTooltip("Toggle KeyUp coach window")
-	}
-}
-
 // keyUpDrawCoachWindow draws the coach window, if it is shown.
 func keyUpDrawCoachWindow(config *Config, p platform.Platform) {
 	if config.KeyUpHideCoach {

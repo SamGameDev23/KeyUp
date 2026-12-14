@@ -107,6 +107,7 @@ func (l *keyUpTrafficLine) setTotal(total float32) {
 // sim), by key: the rates it started with, and what a line was at when its
 // checkbox was cleared.
 type keyUpTrafficState struct {
+	preset    string // the preset last chosen (keyUpPreset*)
 	base      map[string][]float32
 	ff, popup int32
 	offAt     map[string]float32
@@ -190,18 +191,84 @@ func keyUpIsMain(ap av.ICAOAirportCode, facility string) bool {
 	return id == facility
 }
 
-// keyUpTrafficPanel draws the panel for the scenario or sim named key. It
-// reports whether the launch configuration changed, and whether the
-// caller should draw vice's own tables below it (they are open under
-// "Advanced").
-func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string) (changed, advanced bool) {
+// The traffic presets (Sam, 14-12: in the new-sim dialog as cards, and
+// "Custom" for rates of your own). keyUpPresetOnly is "Only " plus the
+// facility; the others are named as they are shown.
+const (
+	keyUpPresetOnly     = "Only"
+	keyUpPresetOTS      = "OTS"
+	keyUpPresetSats     = "Satellite training"
+	keyUpPresetVFR      = "Pop-up & VFR practice"
+	keyUpPresetCustom   = "Custom"
+	keyUpPresetScenario = "" // the rates the scenario (or sim) started with
+)
+
+// keyUpPresetLabel is how a preset is shown for a facility.
+func keyUpPresetLabel(preset, facility string) string {
+	switch preset {
+	case keyUpPresetOnly:
+		return "Only " + facility
+	case keyUpPresetScenario:
+		return "As the scenario has it"
+	}
+	return preset
+}
+
+// keyUpPresetInfo is the line under a preset's name.
+func keyUpPresetInfo(preset, facility string) string {
+	switch preset {
+	case keyUpPresetOnly:
+		return "IFR to and from K" + facility + " as the scenario has it. No satellites, VFR or pop-ups."
+	case keyUpPresetOTS:
+		return "As in a ZME consolidated OTS: satellites 6 IFR in, 6 IFR out and 6 VFR out an hour, 1 flight following request and 2 pop-ups."
+	case keyUpPresetSats:
+		return "Busier satellites: 10 IFR in, 10 IFR out and 10 VFR out an hour, 3 flight following requests and 3 pop-ups."
+	case keyUpPresetVFR:
+		return "Only the VFR work: 6 pop-ups, 6 flight following requests and 3 center VFRs an hour, with VFR traffic around them."
+	case keyUpPresetCustom:
+		return "Set every rate yourself."
+	}
+	return ""
+}
+
+// keyUpTrafficSetup finds (or starts) what the panel keeps of the scenario
+// or sim named key, and its lines.
+func keyUpTrafficSetup(cfg *sim.LaunchConfig, facility, key string) (*keyUpTrafficState, []*keyUpTrafficLine) {
 	st, ok := keyUpTrafficStates[key]
 	if !ok {
 		st = &keyUpTrafficState{base: map[string][]float32{}, ff: cfg.VFFRequestRate, popup: cfg.KeyUpPopupRate,
 			offAt: map[string]float32{}, offInt: map[string]int32{}}
 		keyUpTrafficStates[key] = st
 	}
-	lines := keyUpTrafficLines(cfg, facility, st)
+	return st, keyUpTrafficLines(cfg, facility, st)
+}
+
+// keyUpTrafficPreset returns the preset last chosen for key ("" if none).
+func keyUpTrafficPreset(key string) string {
+	if st, ok := keyUpTrafficStates[key]; ok {
+		return st.preset
+	}
+	return keyUpPresetScenario
+}
+
+// keyUpHasMainTraffic reports whether the scenario has IFR traffic of its
+// own at the facility's main airport (else "Only BNA" has nothing).
+func keyUpHasMainTraffic(cfg *sim.LaunchConfig, facility, key string) bool {
+	_, lines := keyUpTrafficSetup(cfg, facility, key)
+	for _, l := range lines {
+		if l.id == "bnadep" || l.id == "bnaarr" {
+			return true
+		}
+	}
+	return false
+}
+
+// keyUpApplyPreset sets the rates of a preset. The modes set aircraft an
+// hour, not multiples of the scenario's rates (Sam, 10-12: "Satellite
+// training" came to 150 an hour); the main airport's traffic stays as the
+// scenario has it. Custom changes nothing, the rates stay as they are.
+func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string) {
+	st, lines := keyUpTrafficSetup(cfg, facility, key)
 	byID := func(id string) *keyUpTrafficLine {
 		for _, l := range lines {
 			if l.id == id {
@@ -210,23 +277,6 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string) (changed, ad
 		}
 		return nil
 	}
-
-	var ifr, vfr float32
-	for _, l := range lines {
-		if l.id == "satvfr" || l.id == "centervfr" {
-			vfr += l.total()
-		} else {
-			ifr += l.total()
-		}
-	}
-	vfr += float32(cfg.VFFRequestRate)
-	ifr += float32(cfg.KeyUpPopupRate)
-	if !imgui.CollapsingHeaderTreeNodeFlagsV(fmt.Sprintf("Traffic (about %.0f IFR and %.0f VFR an hour)###keyup_traffic", ifr, vfr),
-		imgui.TreeNodeFlagsDefaultOpen) {
-		return false, false
-	}
-
-	// Presets.
 	reset := func() {
 		for _, l := range lines {
 			for i, r := range l.rates {
@@ -236,18 +286,7 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string) (changed, ad
 		cfg.VFFRequestRate, cfg.KeyUpPopupRate = st.ff, st.popup
 		clear(st.offAt)
 		clear(st.offInt)
-		changed = true
 	}
-	if imgui.Button("Reset") {
-		reset()
-	}
-	if imgui.IsItemHovered() {
-		imgui.SetTooltip("The rates this scenario (or this sim) started with")
-	}
-
-	// The modes set aircraft an hour, not multiples of the scenario's
-	// rates (Sam, 10-12: "Satellite training" came to 150 an hour). The
-	// main airport's traffic stays as the scenario has it.
 	mode := func(satDep, satArr, satVFR, center float32, ff, popup int32) {
 		reset()
 		for id, v := range map[string]float32{"satdep": satDep, "satarr": satArr, "satvfr": satVFR, "centervfr": center} {
@@ -260,40 +299,16 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string) (changed, ad
 		}
 		cfg.VFFRequestRate, cfg.KeyUpPopupRate = ff, popup
 	}
-	haveMain := byID("bnadep") != nil || byID("bnaarr") != nil
-	imgui.SameLine()
-	if !haveMain {
-		imgui.BeginDisabled()
-	}
-	if imgui.Button("Only " + facility) {
+	switch preset {
+	case keyUpPresetScenario:
+		reset()
+	case keyUpPresetOnly:
 		mode(0, 0, 0, 0, 0, 0)
-	}
-	if !haveMain {
-		imgui.EndDisabled()
-	}
-	if imgui.IsItemHoveredV(imgui.HoveredFlagsAllowWhenDisabled) {
-		imgui.SetTooltip("Only IFR traffic to and from K" + facility + ", as the scenario has it: no satellites,\n" +
-			"no VFR, no flight following, no pop-ups")
-	}
-	imgui.SameLine()
-	if imgui.Button("OTS") {
+	case keyUpPresetOTS:
 		mode(6, 6, 6, 0.5, 1, 2)
-	}
-	if imgui.IsItemHovered() {
-		imgui.SetTooltip("As in a ZME consolidated OTS: the main airport as in the scenario; satellites 6 IFR\n" +
-			"departures, 6 IFR arrivals and 6 VFR departures an hour; 1 flight following request,\n" +
-			"2 pop-ups and a center VFR every two hours")
-	}
-	imgui.SameLine()
-	if imgui.Button("Satellite training") {
+	case keyUpPresetSats:
 		mode(10, 10, 10, 1, 3, 3)
-	}
-	if imgui.IsItemHovered() {
-		imgui.SetTooltip("Busier satellites: 10 IFR departures, 10 IFR arrivals and 10 VFR departures an hour;\n" +
-			"3 flight following requests, 3 pop-ups and 1 center VFR an hour")
-	}
-	imgui.SameLine()
-	if imgui.Button("Pop-up & VFR practice") {
+	case keyUpPresetVFR:
 		// Only the VFR work (Sam, 12-12): about ten requests an hour, at
 		// least two minutes apart, and some VFR traffic around them.
 		mode(0, 0, 8, 3, 6, 6) // raised 14-12: room for more on the frequency
@@ -303,10 +318,75 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string) (changed, ad
 			}
 		}
 	}
-	if imgui.IsItemHovered() {
-		imgui.SetTooltip("Only pop-ups and VFR work: 6 pop-up IFR requests, 6 flight following requests\n" +
-			"and 3 center VFRs an hour, 8 satellite VFR departures an hour around them;\n" +
-			"no IFR departures or arrivals")
+	st.preset = preset
+}
+
+// keyUpTrafficTotal is how much traffic the launch configuration makes,
+// in aircraft an hour: what a personal best compares.
+func keyUpTrafficTotal(cfg *sim.LaunchConfig, facility, key string) float32 {
+	_, lines := keyUpTrafficSetup(cfg, facility, key)
+	total := float32(cfg.VFFRequestRate + cfg.KeyUpPopupRate)
+	for _, l := range lines {
+		total += l.total()
+	}
+	return total
+}
+
+// keyUpTrafficPanel draws the panel for the scenario or sim named key. It
+// reports whether the launch configuration changed, and whether the
+// caller should draw vice's own tables below it (they are open under
+// "Advanced"). With presets false it leaves out the header and the preset
+// buttons: the new-sim dialog shows those as cards (keyUpTrafficCards).
+func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string, presets bool) (changed, advanced bool) {
+	st, lines := keyUpTrafficSetup(cfg, facility, key)
+	presetClicked := false
+	defer func() {
+		if changed && !presetClicked {
+			st.preset = keyUpPresetCustom
+		}
+	}()
+
+	var ifr, vfr float32
+	for _, l := range lines {
+		if l.id == "satvfr" || l.id == "centervfr" {
+			vfr += l.total()
+		} else {
+			ifr += l.total()
+		}
+	}
+	vfr += float32(cfg.VFFRequestRate)
+	ifr += float32(cfg.KeyUpPopupRate)
+	if presets {
+		if !imgui.CollapsingHeaderTreeNodeFlagsV(fmt.Sprintf("Traffic (about %.0f IFR and %.0f VFR an hour)###keyup_traffic", ifr, vfr),
+			imgui.TreeNodeFlagsDefaultOpen) {
+			return false, false
+		}
+
+		button := func(preset, tip string) {
+			if imgui.Button(keyUpPresetLabel(preset, facility)) {
+				keyUpApplyPreset(cfg, facility, key, preset)
+				changed, presetClicked = true, true
+			}
+			if imgui.IsItemHovered() {
+				imgui.SetTooltip(tip)
+			}
+		}
+		button(keyUpPresetScenario, "The rates this scenario (or this sim) started with")
+		imgui.SameLine()
+		haveMain := keyUpHasMainTraffic(cfg, facility, key)
+		if !haveMain {
+			imgui.BeginDisabled()
+		}
+		button(keyUpPresetOnly, keyUpPresetInfo(keyUpPresetOnly, facility))
+		if !haveMain {
+			imgui.EndDisabled()
+		}
+		for _, p := range []string{keyUpPresetOTS, keyUpPresetSats, keyUpPresetVFR} {
+			imgui.SameLine()
+			button(p, keyUpPresetInfo(p, facility))
+		}
+	} else {
+		imgui.TextColored(keyUpMuted, fmt.Sprintf("About %.0f IFR and %.0f VFR an hour", ifr, vfr))
 	}
 
 	// The lines: a checkbox, the total an hour, what it is.
@@ -385,7 +465,7 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string) (changed, ad
 	// vice's own tables, for one airport, runway or flow at a time and for
 	// manual launches.
 	imgui.Indent()
-	advanced = imgui.CollapsingHeaderBoolPtr("Advanced: vice's own tables (per airport, runway and flow)###keyup_advanced", nil)
+	advanced = imgui.CollapsingHeaderBoolPtr("Advanced: per airport, runway and flow###keyup_advanced", nil)
 	imgui.Unindent()
 	return changed, advanced
 }

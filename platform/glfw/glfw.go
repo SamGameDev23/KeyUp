@@ -244,6 +244,10 @@ func (g *glfwPlatform) CancelShouldStop() {
 	g.window.SetShouldClose(false)
 }
 
+func (g *glfwPlatform) KeyUpRequestStop() {
+	g.window.SetShouldClose(true)
+}
+
 func (g *glfwPlatform) ProcessEvents() bool {
 	g.inputCharacters = ""
 	g.anyEvents = false

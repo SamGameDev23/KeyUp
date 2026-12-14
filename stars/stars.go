@@ -548,5 +548,6 @@ func (sp *Scope) Draw(ctx *scope.Context, cb *renderer.CommandBuffer) {
 		sp.discardTracks = false
 	}
 
-	scope.DrawPauseOverlay(ctx, cb, sp.systemFontA[3], sp.Colors.TextAlert, renderer.RGB{R: 1, G: 1, B: 1})
+	// KeyUp: no SIMULATION PAUSED banner; the KeyUp pause screen shows it
+	// (cmd/vice/keyup_pause.go).
 }

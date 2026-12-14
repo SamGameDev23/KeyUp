@@ -114,6 +114,14 @@ type Config struct {
 	// KeyUpShowUnsupportedScenarios shows vice's facilities that KeyUp is
 	// not made for (client/keyup_scenarios.go).
 	KeyUpShowUnsupportedScenarios bool
+	// KeyUpLastPreset is the traffic preset last chosen in the new-sim
+	// dialog, chosen again the next time (cmd/vice/keyup_traffic.go).
+	KeyUpLastPreset string
+	// KeyUpLastSession is what the home screen shows of the last session
+	// that was ended, and KeyUpBests the personal best per scenario
+	// (cmd/vice/keyup_shell.go).
+	KeyUpLastSession *KeyUpSessionSummary
+	KeyUpBests       map[string]KeyUpBest
 
 	UserPTTKey         imgui.Key
 	KeyUpLandlineKey   imgui.Key // KeyUp: push-to-talk for the landline
@@ -305,6 +313,11 @@ func (c *Config) SaveAtExit(platform platform.Platform, client *client.ControlCl
 
 	if err := c.Save(lg); err != nil {
 		ShowBlockingErrorDialog(platform, lg, "Error saving configuration file: %v", err)
+	}
+	// KeyUp: closed on the home screen with a saved sim not yet continued:
+	// keep it for next time.
+	if simJSON == nil && keyUpSession.saved {
+		return
 	}
 	if err := writeSavedSim(savedSimFilePath(lg), simJSON); err != nil {
 		ShowBlockingErrorDialog(platform, lg, "Error saving the simulation: %v", err)
@@ -501,7 +514,7 @@ func warnUnreadOverlayFiles(p platform.Platform, lg *log.Logger) {
 		lg.Errorf("Unable to check the overlay directory: %v", err)
 	} else if len(unread) > 0 {
 		msg := "These files in the overlay directory weren't loaded; check that their names and " +
-			"directories match the ones in vice's resources:\n\n" + strings.Join(unread, "\n")
+			"directories match the ones in KeyUp's resources:\n\n" + strings.Join(unread, "\n")
 		lg.Warn(msg)
 		uiShowModalDialog(gui.NewModalDialog(&MessageModalClient{title: "Overlay Directory", message: msg}, p), false)
 	}

@@ -422,15 +422,15 @@ func startBackgroundModelLoading(config *Config, plat platform.Platform, lg *log
 		if err := client.STTModelError(); err != nil {
 			if errors.Is(err, client.ErrWindowsARM) {
 				ShowErrorDialog(plat, lg, "Speech-to-text is unavailable on this computer.\n\n"+
-					"You appear to be running vice on a Windows ARM device (e.g., Snapdragon) "+
+					"You appear to be running KeyUp on a Windows ARM device (e.g., Snapdragon) "+
 					"using x86 emulation. The speech recognition engine requires native x86 "+
 					"instructions (AVX/AVX2) that cannot be emulated on ARM processors.\n\n"+
-					"You can still use vice, but the push-to-talk voice command feature will not work.")
+					"You can still use KeyUp, but the push-to-talk voice command feature will not work.")
 			} else if errors.Is(err, client.ErrCPUNotSupported) {
 				ShowErrorDialog(plat, lg, "Speech-to-text is unavailable on this computer.\n\n"+
 					"Your CPU does not support the instruction sets required by the "+
 					"speech recognition engine (AVX2, FMA, BMI2, F16C). You can still "+
-					"use vice, but the push-to-talk voice command feature will not work.\n\n"+
+					"use KeyUp, but the push-to-talk voice command feature will not work.\n\n"+
 					"CPUs from Intel Haswell (2013) / AMD Excavator (2015) and later "+
 					"typically support these instructions.")
 			}
@@ -708,10 +708,19 @@ func runGUI(config *Config, configErr error, lg *log.Logger) error {
 	// before the prior run's crash report reaches the server.
 	startBackgroundModelLoading(config, plat, lg, uploadDone)
 
-	// Restore previously-saved simulation if available.
-	if c, arp := loadSavedSim(mgr, config, plat, lg); c != nil {
-		controlClient = c
-		activeRadarScope = arp
+	// KeyUp: start on the home screen; a sim saved when KeyUp was closed is
+	// offered there as "Continue" (keyup_shell.go) instead of starting it
+	// at once.
+	keyUpNoteSavedSim(lg)
+	keyUpSession.resume = func() {
+		if c, arp := loadSavedSim(mgr, config, plat, lg); c != nil {
+			controlClient = c
+			activeRadarScope = arp
+			keyUpSession.saved = false
+		} else {
+			keyUpSession.saved = false
+			ShowErrorDialog(plat, lg, "The saved simulation could not be loaded.")
+		}
 	}
 
 	if *starsRandoms {
@@ -722,9 +731,8 @@ func runGUI(config *Config, configErr error, lg *log.Logger) error {
 		}
 	}
 
-	if !mgr.Connected() && !*starsRandoms {
-		uiShowConnectDialog(mgr, false, config, plat, lg)
-	}
+	// KeyUp: no New Simulation dialog at startup; the home screen has
+	// "Start simulation".
 
 	///////////////////////////////////////////////////////////////////////////
 	// Main event / rendering loop
@@ -736,19 +744,7 @@ func runGUI(config *Config, configErr error, lg *log.Logger) error {
 	for {
 		plat.SetWindowTitle("KeyUp: " + controlClient.Status())
 
-		if controlClient == nil {
-			SetDiscordStatus(DiscordStatus{Start: mgr.ConnectionStartTime()}, config, lg)
-		} else {
-			pos := controlClient.State.GetPositionsForTCW(controlClient.State.UserTCW)
-			posStr := strings.Join(util.MapSlice(pos, func(p sim.ControlPosition) string { return string(p) }), ", ")
-			stats := controlClient.SessionStats
-			SetDiscordStatus(DiscordStatus{
-				TotalDepartures: stats.Departures + stats.IntraFacility,
-				TotalArrivals:   stats.Arrivals + stats.IntraFacility,
-				Position:        posStr,
-				Start:           mgr.ConnectionStartTime(),
-			}, config, lg)
-		}
+		// KeyUp: no Discord activity status (Sam, 14-12).
 
 		mgr.Update(plat, lg)
 
@@ -781,7 +777,6 @@ func runGUI(config *Config, configErr error, lg *log.Logger) error {
 		config.ShowScenarioInfo = ui.showScenarioInfo
 		config.ShowMessages = ui.showMessages
 		config.ShowFlightStrips = ui.showFlightStrips
-		config.ShowKeyboardRef = keyboardWindowVisible
 
 		// Inform imgui about input events from the user.
 		plat.ProcessEvents()

@@ -62,14 +62,8 @@ func (sp *Scope) DrawUI(p platform.Platform, config *platform.Config) {
 	imgui.Checkbox("Display error when owned aircraft are outside of your airspace",
 		&sp.DisplayOutsideAirspaceWarning)
 
-	if imgui.BeginComboV("TGT GEN Key", string(sp.TgtGenKey), imgui.ComboFlagsHeightLarge) {
-		for _, key := range []byte{';', ','} {
-			if imgui.SelectableBoolV(string(key), key == sp.TgtGenKey, 0, imgui.Vec2{}) {
-				sp.TgtGenKey = key
-			}
-		}
-		imgui.EndCombo()
-	}
+	// KeyUp: no TGT GEN key choice; typed aircraft commands are not
+	// supported (Sam, 14-12).
 
 	if sp.prefSet != nil { // Hacky workaround to crash if DrawUI runs with no active STARS Scope.
 		imgui.Separator()

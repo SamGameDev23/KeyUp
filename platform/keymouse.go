@@ -86,8 +86,10 @@ func NewKeyboardState(input string, heldFKeys map[imgui.Key]any) *KeyboardState 
 		keyboard.Pressed[imgui.KeyEnd] = nil
 	}
 
-	if imgui.IsKeyPressedBool(imgui.KeyEnter) ||
-		imgui.IsKeyPressedBool(imgui.KeyKeypadEnter) {
+	// KeyUp: Alt+Enter switches full screen (cmd/vice/keyup_shell.go), so
+	// it is no Enter for the scope.
+	if (imgui.IsKeyPressedBool(imgui.KeyEnter) ||
+		imgui.IsKeyPressedBool(imgui.KeyKeypadEnter)) && !imgui.CurrentIO().KeyAlt() {
 		keyboard.Pressed[imgui.KeyEnter] = nil
 	}
 	if imgui.IsKeyPressedBool(imgui.KeyDownArrow) {

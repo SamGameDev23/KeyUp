@@ -4,13 +4,14 @@
 
 package main
 
-// The KeyUp pause screen (Sam, 14-12, design "variant B" in vice's own
-// colors): while the sim is paused, a see-through screen over the scope
-// with PAUSED large on the left, Resume / New simulation / Home under it
-// (Home does nothing yet), and this session's numbers on the right. A
-// button at the top right folds it up out of sight; it stays there, its
-// arrow turned down, with a PAUSED tag beside it, and brings the screen
-// back down from the top. Speech stops when the sim pauses
+// The KeyUp pause screen (Sam, 14-12, design "Pauzescherm v2"): while the
+// sim is paused, a see-through screen over the scope with PAUSED large on
+// the left, Resume / New simulation / End session under it, and this
+// session's numbers on the right. In the corners: Settings at the top left,
+// the fold button at the top right (it folds the screen up out of sight and
+// stays there, its arrow turned down, with a PAUSED tag beside it), the
+// windows to show at the bottom left, and Scenario briefing and Launch
+// control at the bottom right. Speech stops when the sim pauses
 // (client/transmissions.go).
 
 import (
@@ -29,6 +30,9 @@ var keyUpPause struct {
 	folded bool
 	// shown is how far the screen is down, 0 (out of sight) to 1.
 	shown float32
+	// raised is set once the screen was put in front of the other windows
+	// this time it came down; windows opened after that stay in front of it.
+	raised bool
 }
 
 func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient, config *Config, p platform.Platform,
@@ -36,7 +40,7 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 	ps := &keyUpPause
 	paused := c != nil && c.Connected() && c.State.Paused
 	if !paused {
-		ps.folded, ps.shown = false, 0
+		ps.folded, ps.shown, ps.raised = false, 0, false
 		return
 	}
 
@@ -55,15 +59,12 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 
 	vp := imgui.MainViewport()
 	pos, size := vp.WorkPos(), vp.WorkSize()
-	accent := *imgui.StyleColorVec4(imgui.ColCheckMark)
-	muted := imgui.Vec4{X: 0.62, Y: 0.66, Z: 0.70, W: 1}
 
 	if ps.shown > 0 {
-		bg := *imgui.StyleColorVec4(imgui.ColWindowBg)
-		bg.W = 0.86
-		// The window itself never reaches above the work area, so it cannot
-		// cover the menu bar while it slides: it grows down from the top
-		// and its contents are shifted up by what is not shown yet.
+		bg := imgui.Vec4{X: 0.055, Y: 0.059, Z: 0.063, W: 0.86}
+		// The window itself never reaches above the work area: it grows down
+		// from the top and its contents are shifted up by what is not shown
+		// yet.
 		dy := -(1 - ease) * size.Y
 		imgui.SetNextWindowPos(pos)
 		imgui.SetNextWindowSize(imgui.Vec2{X: size.X, Y: max(1, ease*size.Y)})
@@ -71,12 +72,13 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 		imgui.PushStyleVarFloat(imgui.StyleVarWindowRounding, 0)
 		imgui.PushStyleVarFloat(imgui.StyleVarWindowBorderSize, 0)
 		imgui.BeginV("##keyuppause", nil, imgui.WindowFlagsNoDecoration|imgui.WindowFlagsNoMove|
-			imgui.WindowFlagsNoSavedSettings|imgui.WindowFlagsNoNav|imgui.WindowFlagsNoScrollWithMouse)
+			imgui.WindowFlagsNoSavedSettings|imgui.WindowFlagsNoNav|imgui.WindowFlagsNoScrollWithMouse|
+			imgui.WindowFlagsNoBringToFrontOnFocus)
+		if !ps.raised {
+			imgui.InternalBringWindowToDisplayFront(imgui.InternalCurrentWindow())
+			ps.raised = true
+		}
 
-		big := gui.GetFont(gui.Fonts.RobotoRegular, 96)
-		body := gui.GetFont(gui.Fonts.RobotoRegular, 16)
-		label := gui.GetFont(gui.Fonts.RobotoRegular, 13)
-		button := gui.GetFont(gui.Fonts.RobotoRegular, 17)
 		card := float32(340)
 		left := size.X * 0.09
 		colW := size.X - 2*left - card - 80
@@ -86,109 +88,113 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 		imgui.SetCursorPos(imgui.Vec2{X: left, Y: top})
 		dl := imgui.WindowDrawList()
 		cur := imgui.CursorScreenPos()
-		dl.AddRectFilled(imgui.Vec2{X: cur.X, Y: cur.Y + 8}, imgui.Vec2{X: cur.X + 36, Y: cur.Y + 10},
-			imgui.ColorConvertFloat4ToU32(accent))
-		imgui.SetCursorPos(imgui.Vec2{X: left + 48, Y: top})
-		gui.PushFont(label)
-		imgui.TextColored(accent, "S I M U L A T I O N   P A U S E D")
-		gui.PopFont()
+		dl.AddRectFilled(imgui.Vec2{X: cur.X, Y: cur.Y + 7}, imgui.Vec2{X: cur.X + 40, Y: cur.Y + 9}, keyUpU32(keyUpAccent))
+		imgui.SetCursorPos(imgui.Vec2{X: left + 52, Y: top})
+		keyUpSpacedLabel("Simulation paused", keyUpAccent)
 
-		imgui.SetCursorPos(imgui.Vec2{X: left - 4, Y: top + 26})
-		gui.PushFont(big)
-		cur = imgui.CursorScreenPos()
-		white := imgui.ColorConvertFloat4ToU32(imgui.Vec4{X: 1, Y: 1, Z: 1, W: 1})
-		// Drawn twice, a pixel apart: bold.
-		dl.AddTextVec2(imgui.Vec2{X: cur.X + 1.5, Y: cur.Y}, white, "PAUSED")
+		imgui.SetCursorPos(imgui.Vec2{X: left - 6, Y: top + 24})
+		gui.PushFont(keyUpBoldFont(120))
 		imgui.TextUnformatted("PAUSED")
 		bigH := imgui.ItemRectSize().Y
 		gui.PopFont()
 
-		gui.PushFont(body)
-		imgui.SetCursorPos(imgui.Vec2{X: left, Y: top + 34 + bigH})
+		gui.PushFont(keyUpFont(18))
+		imgui.SetCursorPos(imgui.Vec2{X: left, Y: top + 30 + bigH})
 		imgui.PushTextWrapPosV(left + min(colW, 560))
-		imgui.TextColored(muted, "Traffic, pilots and the landline are on hold. Nothing moves until you resume.")
+		imgui.TextColored(keyUpMuted, "Traffic, pilots and the landline are on hold. Press Ctrl+P or Resume to go on.")
 		imgui.PopTextWrapPos()
 		gui.PopFont()
 
 		// The buttons.
-		gui.PushFont(button)
-		imgui.SetCursorPos(imgui.Vec2{X: left, Y: top + 34 + bigH + 64})
-		imgui.PushStyleVarVec2(imgui.StyleVarFramePadding, imgui.Vec2{X: 22, Y: 14})
-		imgui.PushStyleVarFloat(imgui.StyleVarFrameRounding, 6)
-		imgui.PushStyleColorVec4(imgui.ColButton, *imgui.StyleColorVec4(imgui.ColButtonActive))
-		if imgui.Button(gui.Icons.PlayCircle + "  Resume") {
+		imgui.SetCursorPos(imgui.Vec2{X: left, Y: top + 30 + bigH + 64})
+		gui.PushFont(keyUpBoldFont(17))
+		if keyUpButton(gui.Icons.PlayCircle+"  Resume", keyUpPrimary, 0, 52) {
 			c.ToggleSimPause()
 		}
-		imgui.PopStyleColor()
+		gui.PopFont()
+		gui.PushFont(keyUpFont(16))
 		imgui.SameLineV(0, 12)
-		if imgui.Button(gui.Icons.Redo + "  New simulation") {
+		if keyUpButton("New simulation", keyUpSecondary, 0, 52) {
 			uiShowConnectDialog(mgr, true, config, p, lg)
 		}
 		imgui.SameLineV(0, 12)
-		imgui.BeginDisabled()
-		imgui.Button(gui.Icons.Home + "  Home")
-		imgui.EndDisabled()
-		if imgui.IsItemHoveredV(imgui.HoveredFlagsAllowWhenDisabled) {
-			imgui.SetTooltip("Coming later")
+		if keyUpButton("End session", keyUpDanger, 0, 52) {
+			keyUpEndSession(mgr, c, config, p, lg)
 		}
-		imgui.PopStyleVarV(2)
 		gui.PopFont()
 
 		// This session.
 		imgui.SetCursorPos(imgui.Vec2{X: size.X - left - card, Y: top + 10})
-		imgui.PushStyleColorVec4(imgui.ColChildBg, imgui.Vec4{X: 0, Y: 0, Z: 0, W: 0.35})
-		imgui.PushStyleVarFloat(imgui.StyleVarChildRounding, 8)
-		gui.PushFont(body)
-		rows := keyUpPauseRows(c)
-		rowH := imgui.TextLineHeightWithSpacing() + 12
-		imgui.BeginChildStrV("##keyupsession", imgui.Vec2{X: card, Y: 52 + rowH*float32(len(rows))},
-			imgui.ChildFlagsBorders, imgui.WindowFlagsNoScrollbar)
-		imgui.SetCursorPos(imgui.Vec2{X: 20, Y: 18})
-		gui.PushFont(label)
-		imgui.TextColored(muted, "T H I S   S E S S I O N")
-		gui.PopFont()
-		y := float32(52)
-		for _, r := range rows {
-			cdl := imgui.WindowDrawList()
-			wp := imgui.WindowPos()
-			cdl.AddLine(imgui.Vec2{X: wp.X + 1, Y: wp.Y + y - 6}, imgui.Vec2{X: wp.X + card - 1, Y: wp.Y + y - 6},
-				imgui.ColorConvertFloat4ToU32(imgui.Vec4{X: 1, Y: 1, Z: 1, W: 0.08}))
-			imgui.SetCursorPos(imgui.Vec2{X: 20, Y: y})
-			imgui.TextColored(muted, r[0])
-			w := imgui.CalcTextSize(r[1]).X
-			imgui.SetCursorPos(imgui.Vec2{X: card - 20 - w, Y: y})
-			imgui.TextUnformatted(r[1])
-			y += rowH
+		keyUpRowsCard("##keyupsession", "This session", keyUpPauseRows(c), card)
+
+		// Top left: Settings.
+		gui.PushFont(keyUpFont(15))
+		imgui.SetCursorPos(imgui.Vec2{X: 20, Y: 20 + dy})
+		if keyUpButton(gui.Icons.Cog+"  Settings", keyUpSecondary, 0, 44) {
+			ui.showSettings = true
 		}
-		imgui.EndChild()
+
+		// Bottom left: the windows to show.
+		imgui.SetCursorPos(imgui.Vec2{X: 20, Y: size.Y - 20 - 34 - 26 + dy})
+		keyUpSpacedLabel("Windows", keyUpLabel)
+		imgui.SetCursorPos(imgui.Vec2{X: 20, Y: size.Y - 20 - 34 + dy})
+		coach := !config.KeyUpHideCoach
+		for i, w := range []struct {
+			label string
+			on    *bool
+		}{
+			{"Messages", &ui.showMessages},
+			{"Coach", &coach},
+			{"Controllers", &config.KeyUpShowControllers},
+			{"Flight strips", &ui.showFlightStrips},
+		} {
+			if i > 0 {
+				imgui.SameLineV(0, 8)
+			}
+			if keyUpChip(w.label, *w.on) {
+				*w.on = !*w.on
+			}
+		}
+		config.KeyUpHideCoach = !coach
+
+		// Bottom right: the scenario briefing and launch control.
+		bw := imgui.CalcTextSize("Scenario briefing").X + 32
+		lw := imgui.CalcTextSize("Launch control").X + 32
+		imgui.SetCursorPos(imgui.Vec2{X: size.X - 20 - lw - 10 - bw, Y: size.Y - 20 - 38 + dy})
+		if keyUpButton("Scenario briefing", keyUpQuiet, bw, 38) {
+			ui.showScenarioInfo = true
+		}
+		imgui.SameLineV(0, 10)
+		if keyUpButton("Launch control", keyUpQuiet, lw, 38) {
+			ui.showLaunchControl = true
+		}
 		gui.PopFont()
-		imgui.PopStyleVar()
-		imgui.PopStyleColor()
 
 		imgui.End()
 		imgui.PopStyleVarV(2)
 		imgui.PopStyleColor()
+	} else {
+		ps.raised = false
 	}
 
 	// The fold button, top right, with PAUSED beside it while folded.
-	imgui.SetNextWindowPosV(imgui.Vec2{X: pos.X + size.X - 16, Y: pos.Y + 16}, imgui.CondAlways, imgui.Vec2{X: 1, Y: 0})
+	imgui.SetNextWindowPosV(imgui.Vec2{X: pos.X + size.X - 20, Y: pos.Y + 20}, imgui.CondAlways, imgui.Vec2{X: 1, Y: 0})
 	imgui.PushStyleColorVec4(imgui.ColWindowBg, imgui.Vec4{})
 	imgui.BeginV("##keyuppausefold", nil, imgui.WindowFlagsNoDecoration|imgui.WindowFlagsNoMove|
 		imgui.WindowFlagsNoSavedSettings|imgui.WindowFlagsAlwaysAutoResize|imgui.WindowFlagsNoFocusOnAppearing|
 		imgui.WindowFlagsNoNav)
 	// Kept in front of the pause screen every frame: when that screen comes
-	// back down, or is clicked, imgui brings it to the front, and the button
-	// ended up behind it where it could not be clicked.
+	// back down, or is clicked, it could otherwise end up behind it.
 	imgui.InternalBringWindowToDisplayFront(imgui.InternalCurrentWindow())
-	gui.PushFont(gui.GetFont(gui.Fonts.RobotoRegular, 16))
-	imgui.PushStyleVarVec2(imgui.StyleVarFramePadding, imgui.Vec2{X: 14, Y: 10})
-	imgui.PushStyleVarFloat(imgui.StyleVarFrameRounding, 6)
+	gui.PushFont(keyUpFont(16))
 	if ps.folded {
-		imgui.PushStyleColorVec4(imgui.ColButton, imgui.Vec4{X: accent.X, Y: accent.Y, Z: accent.Z, W: 0.18})
-		imgui.PushStyleColorVec4(imgui.ColButtonHovered, imgui.Vec4{X: accent.X, Y: accent.Y, Z: accent.Z, W: 0.18})
-		imgui.PushStyleColorVec4(imgui.ColButtonActive, imgui.Vec4{X: accent.X, Y: accent.Y, Z: accent.Z, W: 0.18})
-		imgui.PushStyleColorVec4(imgui.ColText, accent)
-		imgui.Button(gui.Icons.PauseCircle + " PAUSED")
+		imgui.PushStyleColorVec4(imgui.ColButton, keyUpAlpha(keyUpAccent, 0.18))
+		imgui.PushStyleColorVec4(imgui.ColButtonHovered, keyUpAlpha(keyUpAccent, 0.18))
+		imgui.PushStyleColorVec4(imgui.ColButtonActive, keyUpAlpha(keyUpAccent, 0.18))
+		imgui.PushStyleColorVec4(imgui.ColText, keyUpLink)
+		imgui.PushStyleVarFloat(imgui.StyleVarFrameRounding, 6)
+		imgui.ButtonV(gui.Icons.PauseCircle+" PAUSED", imgui.Vec2{Y: 44})
+		imgui.PopStyleVar()
 		imgui.PopStyleColorV(4)
 		imgui.SameLineV(0, 8)
 	}
@@ -197,28 +203,46 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 	if ps.folded {
 		arrow, tip = gui.Icons.ArrowDown, "Show the pause screen"
 	}
-	if imgui.Button(arrow + "##keyupfold") {
+	if keyUpButton(arrow+"##keyupfold", keyUpSecondary, 44, 44) {
 		ps.folded = !ps.folded
 	}
 	if imgui.IsItemHovered() {
 		imgui.SetTooltip(tip)
 	}
-	imgui.PopStyleVarV(2)
 	gui.PopFont()
 	imgui.End()
 	imgui.PopStyleColor()
 }
 
+// keyUpChip is a round on/off button, as for the windows on the pause
+// screen.
+func keyUpChip(label string, on bool) bool {
+	bg, border, text := imgui.Vec4{}, keyUpEdge, keyUpMuted
+	if on {
+		bg, border, text = keyUpAlpha(keyUpAccent, 0.18), keyUpAccent, imgui.Vec4{X: 0.812, Y: 0.886, Z: 0.98, W: 1}
+	}
+	imgui.PushStyleColorVec4(imgui.ColButton, bg)
+	imgui.PushStyleColorVec4(imgui.ColButtonHovered, keyUpAlpha(keyUpAccent, 0.28))
+	imgui.PushStyleColorVec4(imgui.ColButtonActive, keyUpAlpha(keyUpAccent, 0.28))
+	imgui.PushStyleColorVec4(imgui.ColText, text)
+	imgui.PushStyleColorVec4(imgui.ColBorder, border)
+	imgui.PushStyleVarFloat(imgui.StyleVarFrameRounding, 17)
+	imgui.PushStyleVarFloat(imgui.StyleVarFrameBorderSize, 1)
+	pressed := imgui.ButtonV(label, imgui.Vec2{X: imgui.CalcTextSize(label).X + 28, Y: 34})
+	imgui.PopStyleVarV(2)
+	imgui.PopStyleColorV(5)
+	return pressed
+}
+
 // keyUpPauseRows are the session's numbers for the pause screen.
-func keyUpPauseRows(c *client.ControlClient) [][2]string {
+func keyUpPauseRows(c *client.ControlClient) []keyUpRow {
 	now := c.State.SimTime.Time()
-	rows := [][2]string{
-		{"Scenario", c.State.ScenarioName},
-		{"Sim time", now.UTC().Format("1504") + "z"},
+	rows := []keyUpRow{
+		{label: "Scenario", value: c.State.ScenarioName},
+		{label: "Sim time", value: now.UTC().Format("1504") + "z"},
 	}
 	if start := c.SessionStats.SignOnTime; !start.IsZero() && now.After(start) {
-		d := now.Sub(start).Round(time.Minute)
-		rows = append(rows, [2]string{"Running for", fmt.Sprintf("%d:%02d", int(d.Hours()), int(d.Minutes())%60)})
+		rows = append(rows, keyUpRow{label: "Running for", value: keyUpDuration(now.Sub(start).Round(time.Minute))})
 	}
 	mine := 0
 	for _, trk := range c.State.Tracks {
@@ -226,7 +250,8 @@ func keyUpPauseRows(c *client.ControlClient) [][2]string {
 			mine++
 		}
 	}
-	rows = append(rows, [2]string{"Your aircraft", fmt.Sprint(mine)})
-	rows = append(rows, [2]string{"Coach hints", fmt.Sprint(len(keyUpCoachMessages))})
+	rows = append(rows, keyUpRow{label: "Your aircraft", value: fmt.Sprint(mine)})
+	n := len(keyUpCoachMessages)
+	rows = append(rows, keyUpRow{label: "Coach hints", value: fmt.Sprint(n), color: util2(n > 0, keyUpWarn, keyUpText)})
 	return rows
 }

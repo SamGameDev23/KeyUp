@@ -97,7 +97,7 @@ type ScenarioSelectionModalClient struct {
 	config      *Config
 }
 
-func (c *ScenarioSelectionModalClient) Title() string { return "New Simulation" }
+func (c *ScenarioSelectionModalClient) Title() string { return "New simulation" }
 
 func (c *ScenarioSelectionModalClient) Opening() {
 	if c.simConfig == nil {
@@ -139,7 +139,7 @@ func (c *ScenarioSelectionModalClient) Buttons() []gui.DialogButton {
 }
 
 func (c *ScenarioSelectionModalClient) Draw() int {
-	if enter := c.simConfig.DrawScenarioSelectionUI(c.platform, c.config); enter {
+	if enter := keyUpDrawScenarioStep(c.simConfig); enter { // KeyUp
 		return util.Select(c.allowCancel, 1, 0)
 	}
 	return -1
@@ -156,7 +156,7 @@ type ConfigurationModalClient struct {
 }
 
 func (c *ConfigurationModalClient) Title() string {
-	return c.simConfig.Facility + " - " + c.simConfig.ScenarioName
+	return "New simulation · " + c.simConfig.ScenarioName
 }
 
 func (c *ConfigurationModalClient) Opening() {}
@@ -166,7 +166,7 @@ func (c *ConfigurationModalClient) Buttons() []gui.DialogButton {
 
 	// Previous button - go back to scenario selection
 	prev := gui.DialogButton{
-		Text: "Previous",
+		Text: "Back",
 		Action: func() bool {
 			client := &ScenarioSelectionModalClient{
 				mgr:         c.mgr,
@@ -188,9 +188,10 @@ func (c *ConfigurationModalClient) Buttons() []gui.DialogButton {
 
 	// Create button
 	create := gui.DialogButton{
-		Text:     "Create",
+		Text:     "Start",
 		Disabled: c.simConfig.ConfigurationDisabled(c.config),
 		Action: func() bool {
+			keyUpNoteNewSim(c.simConfig) // KeyUp: for the debrief
 			c.simConfig.displayError = c.simConfig.Start(c.config)
 			return c.simConfig.displayError == nil
 		},
@@ -201,9 +202,7 @@ func (c *ConfigurationModalClient) Buttons() []gui.DialogButton {
 }
 
 func (c *ConfigurationModalClient) Draw() int {
-	if enter := c.simConfig.DrawConfigurationUI(c.platform, c.config); enter {
-		return util.Select(c.allowCancel, 2, 1)
-	}
+	keyUpDrawSetupStep(c.simConfig, c.platform, c.config) // KeyUp
 	return -1
 }
 
@@ -449,7 +448,7 @@ type ErrorModalClient struct {
 	message string
 }
 
-func (e *ErrorModalClient) Title() string { return "Vice Error" }
+func (e *ErrorModalClient) Title() string { return "KeyUp error" }
 func (e *ErrorModalClient) Opening()      {}
 
 func (e *ErrorModalClient) Buttons() []gui.DialogButton {
@@ -530,7 +529,7 @@ func (c *disableOverlayModalClient) Buttons() []gui.DialogButton {
 func ShowFatalErrorOverlayDialog(r renderer.Renderer, p platform.Platform, config *Config, lg *log.Logger, s string, args ...any) {
 	msg := fmt.Sprintf(s, args...) +
 		"\n\nAn overlay directory is selected in the settings window; " +
-		"its files may be the cause of these errors. You can disable it and then relaunch vice."
+		"its files may be the cause of these errors. You can disable it and then start KeyUp again."
 
 	mc := &disableOverlayModalClient{ErrorModalClient: ErrorModalClient{message: msg}}
 	d := gui.NewModalDialog(mc, p)
