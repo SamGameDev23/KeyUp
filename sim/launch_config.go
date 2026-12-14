@@ -99,7 +99,10 @@ type LaunchConfig struct {
 	VFRAirportRates       map[av.ICAOAirportCode]float32 // name -> VFRRateSum()
 	VFFRequestRate        int32
 	// KeyUpPopupRate is the pop-up IFR requests per hour (keyup_popup.go).
-	KeyUpPopupRate          int32
+	KeyUpPopupRate int32
+	// KeyUpAutoControl has the sim work the human positions itself: the
+	// live background of KeyUp's home screen (keyup_autocontrol.go).
+	KeyUpAutoControl        bool
 	HaveVFRReportingRegions bool
 
 	// inbound flow -> airport / "overflights" -> rate

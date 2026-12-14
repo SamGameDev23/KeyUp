@@ -52,6 +52,10 @@ type NewSimConfiguration struct {
 	// New UI state for improved flow
 	filterText string // search/filter for scenario selection
 
+	// keyUpAllFacilities offers the facilities KeyUp is not made for too
+	// (the home screen's background, keyup_background.go).
+	keyUpAllFacilities bool
+
 	// Weather filter UI state
 	weatherFilter      wx.WeatherFilter
 	weatherFilterError string
@@ -119,6 +123,9 @@ func MakeNewSimConfiguration(mgr *client.ConnectionManager, defaultFacility *str
 func (c *NewSimConfiguration) SetFacility(name string) {
 	var ok bool
 	catalogs := c.selectedServer.GetScenarioCatalogs()
+	if c.keyUpAllFacilities { // KeyUp: the home screen's background
+		catalogs = c.selectedServer.KeyUpAllScenarioCatalogs()
+	}
 	if c.selectedFacilityCatalogs, ok = catalogs[name]; !ok {
 		if name != "" {
 			c.lg.Errorf("%s: TRACON not found!", name)

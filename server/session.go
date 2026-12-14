@@ -20,6 +20,11 @@ import (
 // Types and Constructors
 
 type simSession struct {
+	// keyUpDone is set when the last controller leaves a KeyUp background
+	// sim (the home screen's, worked by the sim itself): unlike other
+	// local sims, it ends then.
+	keyUpDone atomic.Bool
+
 	name          string
 	scenarioGroup string
 	scenario      string

@@ -49,6 +49,12 @@ type FixedSizeDialogClient interface {
 	FixedSize() [2]float32 // Returns [width, height] in pixels (before DPI scaling)
 }
 
+// CenteredDialogClient is an optional interface for a dialog client that
+// wants its dialog in the middle of the window, not near the top (KeyUp).
+type CenteredDialogClient interface {
+	Centered() bool
+}
+
 // StyledDialogClient is an optional interface for a dialog client with a
 // look of its own (KeyUp): PushStyle is called right before the dialog's
 // window is begun and PopStyle right after.
@@ -100,9 +106,14 @@ func (m *ModalDialog) Draw() {
 		imgui.SetNextWindowSizeConstraints(imgui.Vec2{dpiScale * 850, dpiScale * 100}, imgui.Vec2{-1, maxHeight})
 	}
 
-	// Center the dialog on the main viewport, near the top.
-	topMargin := vpSize.Y * 0.05
-	imgui.SetNextWindowPosV(imgui.Vec2{vpPos.X + vpSize.X/2, vpPos.Y + topMargin}, imgui.CondAlways, imgui.Vec2{0.5, 0})
+	// Center the dialog on the main viewport, near the top (KeyUp: or in
+	// the middle, for a client that asks for it).
+	if cd, ok := m.client.(CenteredDialogClient); ok && cd.Centered() {
+		imgui.SetNextWindowPosV(imgui.Vec2{vpPos.X + vpSize.X/2, vpPos.Y + vpSize.Y/2}, imgui.CondAlways, imgui.Vec2{0.5, 0.5})
+	} else {
+		topMargin := vpSize.Y * 0.05
+		imgui.SetNextWindowPosV(imgui.Vec2{vpPos.X + vpSize.X/2, vpPos.Y + topMargin}, imgui.CondAlways, imgui.Vec2{0.5, 0})
+	}
 
 	// Force the modal into the main viewport so it doesn't become a
 	// separate OS window (which can end up behind the main window when

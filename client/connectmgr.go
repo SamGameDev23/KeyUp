@@ -442,6 +442,30 @@ func (s *Server) GetScenarioCatalogs() map[string]map[string]*scenario.Catalog {
 	return keyUpFilterCatalogs(s.catalogs) // KeyUp: only the supported facilities
 }
 
+// KeyUpAllScenarioCatalogs is every facility's scenarios, those KeyUp is
+// not made for too: the home screen's background shows Memphis and
+// Huntsville as well.
+func (s *Server) KeyUpAllScenarioCatalogs() map[string]map[string]*scenario.Catalog {
+	return s.catalogs
+}
+
+// KeyUpBackgroundSim starts a sim on the local server for the home
+// screen's background (cmd/vice/keyup_background.go), with a client of its
+// own that the connection manager does not keep: it speaks nothing and
+// reports nothing. It blocks while the sim is made.
+func (cm *ConnectionManager) KeyUpBackgroundSim(req server.NewSimRequest, lg *log.Logger) (*ControlClient, error) {
+	if cm.LocalServer == nil {
+		return nil, errors.New("no local server")
+	}
+	var result server.NewSimResult
+	if err := cm.LocalServer.CallWithTimeout(server.NewSimRPC, req, &result); err != nil {
+		return nil, TryDecodeError(err)
+	}
+	never := func() bool { return false }
+	return NewControlClient(*result.SimState, result.ControllerToken, never, never, "", req.Initials,
+		cm.LocalServer.RPCClient, lg), nil
+}
+
 func (s *Server) setRunningSims(rs map[string]*server.RunningSim) {
 	s.runningSims = rs
 }

@@ -14,6 +14,7 @@ package main
 
 import (
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -25,13 +26,20 @@ import (
 	"github.com/AllenDang/cimgui-go/imgui"
 )
 
-// The size of both steps' window.
-var keyUpNewSimSize = [2]float32{1040, 660}
+// keyUpNewSimSize is the size of both steps' window: most of the screen,
+// up to 1500 by 860 (before the dialog scales it for the screen).
+func keyUpNewSimSize(p platform.Platform) [2]float32 {
+	vp := imgui.MainViewport().Size()
+	dpi := util.Select(runtime.GOOS == "windows", p.DPIScale(), float32(1))
+	return [2]float32{max(900, min(vp.X*0.8, 1500*dpi)/dpi), max(600, min(vp.Y*0.82, 860*dpi)/dpi)}
+}
 
-func (c *ScenarioSelectionModalClient) FixedSize() [2]float32 { return keyUpNewSimSize }
+func (c *ScenarioSelectionModalClient) FixedSize() [2]float32 { return keyUpNewSimSize(c.platform) }
+func (c *ScenarioSelectionModalClient) Centered() bool        { return true }
 func (c *ScenarioSelectionModalClient) PushStyle()            { keyUpPushDialogStyle() }
 func (c *ScenarioSelectionModalClient) PopStyle()             { keyUpPopDialogStyle() }
-func (c *ConfigurationModalClient) FixedSize() [2]float32     { return keyUpNewSimSize }
+func (c *ConfigurationModalClient) FixedSize() [2]float32     { return keyUpNewSimSize(c.platform) }
+func (c *ConfigurationModalClient) Centered() bool            { return true }
 func (c *ConfigurationModalClient) PushStyle()                { keyUpPushDialogStyle() }
 func (c *ConfigurationModalClient) PopStyle()                 { keyUpPopDialogStyle() }
 
@@ -52,31 +60,33 @@ func keyUpBodyHeight() float32 {
 	return imgui.ContentRegionAvail().Y - 84
 }
 
-// keyUpColumnHeader draws the grey header of a column.
+// keyUpColumnHeader draws the grey header across the top of a column,
+// and leaves the cursor under it.
 func keyUpColumnHeader(text string) {
-	w := imgui.ContentRegionAvail().X
-	cur := imgui.CursorScreenPos()
+	wp, ws := imgui.WindowPos(), imgui.WindowSize()
 	h := imgui.TextLineHeight() + 14
-	imgui.WindowDrawList().AddRectFilled(cur, imgui.Vec2{X: cur.X + w, Y: cur.Y + h},
-		keyUpU32(imgui.Vec4{X: 0.141, Y: 0.161, Z: 0.180, W: 1}))
-	imgui.SetCursorScreenPos(imgui.Vec2{X: cur.X + 12, Y: cur.Y + 7})
+	imgui.WindowDrawList().AddRectFilledV(wp, imgui.Vec2{X: wp.X + ws.X, Y: wp.Y + h},
+		keyUpU32(imgui.Vec4{X: 0.141, Y: 0.161, Z: 0.180, W: 1}), 6, imgui.DrawFlagsRoundCornersTop)
+	imgui.SetCursorPos(imgui.Vec2{X: 14, Y: 7})
 	imgui.TextColored(imgui.Vec4{X: 0.788, Y: 0.816, Z: 0.835, W: 1}, text)
-	imgui.SetCursorScreenPos(imgui.Vec2{X: cur.X, Y: cur.Y + h + 4})
+	imgui.SetCursorPos(imgui.Vec2{X: 8, Y: h + 6})
 }
 
-// keyUpBeginColumn begins a bordered column of a step.
+// keyUpBeginColumn begins a bordered column of a step: its rows are inset
+// from the border, and their text is in the middle of them.
 func keyUpBeginColumn(id string, w, h float32) {
 	imgui.PushStyleColorVec4(imgui.ColChildBg, imgui.Vec4{X: 0.086, Y: 0.094, Z: 0.098, W: 1})
 	imgui.PushStyleColorVec4(imgui.ColBorder, imgui.Vec4{X: 0.173, Y: 0.196, Z: 0.220, W: 1})
 	imgui.PushStyleVarFloat(imgui.StyleVarChildRounding, 6)
-	imgui.PushStyleVarVec2(imgui.StyleVarWindowPadding, imgui.Vec2{})
+	imgui.PushStyleVarVec2(imgui.StyleVarWindowPadding, imgui.Vec2{X: 8, Y: 0})
+	imgui.PushStyleVarVec2(imgui.StyleVarSelectableTextAlign, imgui.Vec2{X: 0, Y: 0.5})
 	imgui.BeginChildStrV(id, imgui.Vec2{X: w, Y: h}, imgui.ChildFlagsBorders, 0)
 	imgui.PopStyleVar()
 }
 
 func keyUpEndColumn() {
 	imgui.EndChild()
-	imgui.PopStyleVar()
+	imgui.PopStyleVarV(2)
 	imgui.PopStyleColorV(2)
 }
 
@@ -110,11 +120,12 @@ func keyUpDrawScenarioStep(c *NewSimConfiguration) (enter bool) {
 	}
 
 	// The facilities.
-	keyUpBeginColumn("##keyupfacilities", 220, h)
+	avail := imgui.ContentRegionAvail().X
+	keyUpBeginColumn("##keyupfacilities", avail*0.2, h)
 	keyUpColumnHeader("Facility")
 	for _, facility := range util.SortedMapKeys(matches) {
 		label := formatFacilityLabel(facility)
-		if imgui.SelectableBoolV("  "+label+"##fac"+facility, facility == c.Facility, 0, imgui.Vec2{Y: 30}) &&
+		if imgui.SelectableBoolV("  "+label+"##fac"+facility, facility == c.Facility, 0, imgui.Vec2{Y: 32}) &&
 			facility != c.Facility {
 			c.SetFacility(facility)
 		}
@@ -123,7 +134,7 @@ func keyUpDrawScenarioStep(c *NewSimConfiguration) (enter bool) {
 
 	// The facility's scenarios, grouped.
 	imgui.SameLineV(0, 14)
-	keyUpBeginColumn("##keyupscenarios", 320, h)
+	keyUpBeginColumn("##keyupscenarios", avail*0.3, h)
 	keyUpColumnHeader("Scenario")
 	type entry struct {
 		group, name string
@@ -149,16 +160,18 @@ func keyUpDrawScenarioStep(c *NewSimConfiguration) (enter bool) {
 	lastKind := -1
 	for _, e := range entries {
 		if e.kind != lastKind {
+			if lastKind != -1 {
+				imgui.Spacing()
+			}
 			lastKind = e.kind
-			imgui.SetCursorPosX(12)
-			imgui.Spacing()
+			imgui.SetCursorPosX(14)
 			gui.PushFont(keyUpFont(12))
 			imgui.TextColored(keyUpLabel, strings.ToUpper(e.kindName))
 			gui.PopFont()
 		}
 		sel := e.group == c.GroupName && e.name == c.ScenarioName
 		if imgui.SelectableBoolV("  "+e.name+"##scn"+e.group+"/"+e.name, sel, imgui.SelectableFlagsAllowDoubleClick,
-			imgui.Vec2{Y: 26}) {
+			imgui.Vec2{Y: 30}) {
 			if !sel {
 				c.SetScenario(e.group, e.name)
 			}
@@ -222,11 +235,14 @@ func keyUpDrawScenarioStep(c *NewSimConfiguration) (enter bool) {
 func keyUpPresetCard(id, title, info, badge string, selected bool) bool {
 	w := imgui.ContentRegionAvail().X
 	start := imgui.CursorScreenPos()
-	gui.PushFont(keyUpFont(14))
-	infoH := imgui.CalcTextSizeV(info, false, w-28).Y
-	gui.PopFont()
+	var infoH float32
+	if info != "" {
+		gui.PushFont(keyUpFont(14))
+		infoH = imgui.CalcTextSizeV(info, false, w-28).Y + 4
+		gui.PopFont()
+	}
 	titleH := float32(20)
-	h := 12 + titleH + 4 + infoH + 12
+	h := 12 + titleH + infoH + 12
 
 	clicked := imgui.InvisibleButton(id, imgui.Vec2{X: w, Y: h})
 	hovered := imgui.IsItemHovered()
@@ -252,12 +268,14 @@ func keyUpPresetCard(id, title, info, badge string, selected bool) bool {
 		imgui.TextColored(keyUpLink, badge)
 		gui.PopFont()
 	}
-	imgui.SetCursorScreenPos(imgui.Vec2{X: start.X + 14, Y: start.Y + 12 + titleH + 4})
-	gui.PushFont(keyUpFont(14))
-	imgui.PushTextWrapPosV(imgui.CursorPosX() + w - 28)
-	imgui.TextColored(keyUpMuted, info)
-	imgui.PopTextWrapPos()
-	gui.PopFont()
+	if info != "" {
+		imgui.SetCursorScreenPos(imgui.Vec2{X: start.X + 14, Y: start.Y + 12 + titleH + 4})
+		gui.PushFont(keyUpFont(14))
+		imgui.PushTextWrapPosV(imgui.CursorPosX() + w - 28)
+		imgui.TextColored(keyUpMuted, info)
+		imgui.PopTextWrapPos()
+		gui.PopFont()
+	}
 
 	imgui.SetCursorScreenPos(imgui.Vec2{X: start.X, Y: end.Y + 8})
 	imgui.Dummy(imgui.Vec2{})
@@ -304,8 +322,12 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 		if haveBest && best.Preset == pre {
 			badge = "YOUR BEST"
 		}
-		if keyUpPresetCard("##preset"+pre, keyUpPresetLabel(pre, c.Facility), keyUpPresetInfo(pre, c.Facility), badge,
-			current == pre) {
+		// With Custom chosen the cards are short, so its rates show.
+		info := keyUpPresetInfo(pre, c.Facility)
+		if current == keyUpPresetCustom && pre != keyUpPresetCustom {
+			info = ""
+		}
+		if keyUpPresetCard("##preset"+pre, keyUpPresetLabel(pre, c.Facility), info, badge, current == pre) {
 			keyUpApplyPreset(lc, c.Facility, key, pre)
 			config.KeyUpLastPreset = pre
 		}

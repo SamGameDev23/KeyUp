@@ -103,6 +103,24 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-15: The home screen's live background (new files
+  cmd/vice/keyup_background.go, scope/keyup_background.go,
+  stars/keyup_background.go, sim/keyup_autocontrol.go): a dimmed STARS scope
+  of a sim worked by the sim itself (LaunchConfig.KeyUpAutoControl: it takes
+  handoffs and calls, clears arrivals for an approach after their STAR,
+  spaces them, sends them to tower, climbs departures and hands them to
+  center), with calm traffic to and from the main airport only
+  (sim.KeyUpBackgroundTraffic). Scenes of BNA, Memphis and Huntsville, two
+  views each, fade from one to the next; the next is made and run ten
+  minutes ahead meanwhile (client/connectmgr.go KeyUpBackgroundSim; the
+  server ends such a sim when its viewer leaves, server/manager.go and
+  session.go). Home in the new design (logo, a menu of text lines, the last
+  session at the top right, credits at the bottom left) with small
+  animations. The New simulation window is wider and in the middle
+  (gui/dialog.go CenteredDialogClient), with inset columns; the Custom
+  traffic shows its rates at once. The pause screen is more opaque, its
+  buttons wider, and windows turned on from it stay behind it; pin icons
+  are drawn on their window (cmd/vice/ui.go).
 - 2026-12-14 (night): KeyUp's own screens (Sam, 14-12; new files
   cmd/vice/keyup_shell.go and cmd/vice/keyup_newsim.go). No menu bar: pause
   is Ctrl+P, fast forward Ctrl+F, full screen Alt+Enter, and a TX tag shows

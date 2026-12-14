@@ -30,9 +30,6 @@ var keyUpPause struct {
 	folded bool
 	// shown is how far the screen is down, 0 (out of sight) to 1.
 	shown float32
-	// raised is set once the screen was put in front of the other windows
-	// this time it came down; windows opened after that stay in front of it.
-	raised bool
 }
 
 func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient, config *Config, p platform.Platform,
@@ -40,7 +37,7 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 	ps := &keyUpPause
 	paused := c != nil && c.Connected() && c.State.Paused
 	if !paused {
-		ps.folded, ps.shown, ps.raised = false, 0, false
+		ps.folded, ps.shown = false, 0
 		return
 	}
 
@@ -61,7 +58,7 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 	pos, size := vp.WorkPos(), vp.WorkSize()
 
 	if ps.shown > 0 {
-		bg := imgui.Vec4{X: 0.055, Y: 0.059, Z: 0.063, W: 0.86}
+		bg := imgui.Vec4{X: 0.055, Y: 0.059, Z: 0.063, W: 0.93}
 		// The window itself never reaches above the work area: it grows down
 		// from the top and its contents are shifted up by what is not shown
 		// yet.
@@ -74,9 +71,14 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 		imgui.BeginV("##keyuppause", nil, imgui.WindowFlagsNoDecoration|imgui.WindowFlagsNoMove|
 			imgui.WindowFlagsNoSavedSettings|imgui.WindowFlagsNoNav|imgui.WindowFlagsNoScrollWithMouse|
 			imgui.WindowFlagsNoBringToFrontOnFocus)
-		if !ps.raised {
-			imgui.InternalBringWindowToDisplayFront(imgui.InternalCurrentWindow())
-			ps.raised = true
+		// In front of the windows (those turned on here stay behind it until
+		// the sim goes on), except the ones opened from it: Settings, the
+		// scenario briefing and launch control.
+		imgui.InternalBringWindowToDisplayFront(imgui.InternalCurrentWindow())
+		for _, name := range []string{"Settings###keyupsettings", "###ScenarioInfo", "Launch Control"} {
+			if w := imgui.InternalFindWindowByName(name); w != nil && w.CData != nil {
+				imgui.InternalBringWindowToDisplayFront(w)
+			}
 		}
 
 		card := float32(340)
@@ -108,17 +110,17 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 		// The buttons.
 		imgui.SetCursorPos(imgui.Vec2{X: left, Y: top + 30 + bigH + 64})
 		gui.PushFont(keyUpBoldFont(17))
-		if keyUpButton(gui.Icons.PlayCircle+"  Resume", keyUpPrimary, 0, 52) {
+		if keyUpButton(gui.Icons.PlayCircle+"  Resume", keyUpPrimary, 200, 52) {
 			c.ToggleSimPause()
 		}
 		gui.PopFont()
 		gui.PushFont(keyUpFont(16))
 		imgui.SameLineV(0, 12)
-		if keyUpButton("New simulation", keyUpSecondary, 0, 52) {
+		if keyUpButton("New simulation", keyUpSecondary, 200, 52) {
 			uiShowConnectDialog(mgr, true, config, p, lg)
 		}
 		imgui.SameLineV(0, 12)
-		if keyUpButton("End session", keyUpDanger, 0, 52) {
+		if keyUpButton("End session", keyUpDanger, 200, 52) {
 			keyUpEndSession(mgr, c, config, p, lg)
 		}
 		gui.PopFont()
@@ -173,8 +175,6 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 		imgui.End()
 		imgui.PopStyleVarV(2)
 		imgui.PopStyleColor()
-	} else {
-		ps.raised = false
 	}
 
 	// The fold button, top right, with PAUSED beside it while folded.

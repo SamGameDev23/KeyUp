@@ -95,6 +95,10 @@ type Sim struct {
 	// out: a pop-up or a flight following request (Sam, 10-12: they came
 	// too close together).
 	KeyUpLastRequest Time
+	// keyUpAuto is what the background controller keeps of each aircraft
+	// (keyup_autocontrol.go); keyUpAutoNext is when it looks again.
+	keyUpAuto     map[av.ADSBCallsign]*keyUpAutoAircraft
+	keyUpAutoNext Time
 
 	Handoffs map[ACID]Handoff
 

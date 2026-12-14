@@ -26,6 +26,7 @@ import (
 	"github.com/mmp/vice/client"
 	"github.com/mmp/vice/gui"
 	"github.com/mmp/vice/log"
+	"github.com/mmp/vice/math"
 	"github.com/mmp/vice/platform"
 	"github.com/mmp/vice/sim"
 
@@ -525,8 +526,9 @@ func keyUpNoteSavedSim(lg *log.Logger) {
 ///////////////////////////////////////////////////////////////////////////
 // The home screen and the debrief
 
-// keyUpDrawPlaceholderBackground is the background until the live STARS
-// one is made: a dark scope with faint range rings.
+// keyUpDrawPlaceholderBackground is the background while the live one
+// (keyup_background.go) is not there yet: a dark scope with faint range
+// rings.
 func keyUpDrawPlaceholderBackground(dl *imgui.DrawList, pos, size imgui.Vec2) {
 	dl.AddRectFilled(pos, imgui.Vec2{X: pos.X + size.X, Y: pos.Y + size.Y}, keyUpU32(imgui.Vec4{W: 1}))
 	center := imgui.Vec2{X: pos.X + size.X*0.62, Y: pos.Y + size.Y*0.52}
@@ -534,134 +536,278 @@ func keyUpDrawPlaceholderBackground(dl *imgui.DrawList, pos, size imgui.Vec2) {
 	for i := 1; i <= 8; i++ {
 		dl.AddCircleV(center, step*float32(i), keyUpU32(imgui.Vec4{X: 0.08, Y: 0.086, Z: 0.094, W: 1}), 128, 1)
 	}
-	dark := keyUpU32(imgui.Vec4{X: 0.04, Y: 0.043, Z: 0.047, W: 0.93})
-	light := keyUpU32(imgui.Vec4{X: 0.04, Y: 0.043, Z: 0.047, W: 0.45})
-	dl.AddRectFilledMultiColor(pos, imgui.Vec2{X: pos.X + size.X, Y: pos.Y + size.Y}, dark, light, light, dark)
+}
+
+// keyUpDrawBackdrop draws what goes behind KeyUp's screens: the live
+// background (or the placeholder), darkened toward the left where the
+// menu is, and black while the background changes scene.
+func keyUpDrawBackdrop(dl *imgui.DrawList, pos, size imgui.Vec2, left, right float32) {
+	if !keyUpBackgroundShowing() {
+		keyUpDrawPlaceholderBackground(dl, pos, size)
+	}
+	end := imgui.Vec2{X: pos.X + size.X, Y: pos.Y + size.Y}
+	dark := func(a float32) uint32 { return keyUpU32(imgui.Vec4{X: 0.024, Y: 0.027, Z: 0.031, W: a}) }
+	mid := imgui.Vec2{X: pos.X + size.X*0.45, Y: end.Y}
+	dl.AddRectFilledMultiColor(pos, mid, dark(left), dark((left+right)/2), dark((left+right)/2), dark(left))
+	dl.AddRectFilledMultiColor(imgui.Vec2{X: mid.X, Y: pos.Y}, end, dark((left+right)/2), dark(right), dark(right), dark((left+right)/2))
+	if f := keyUpBackgroundFade(); f > 0 {
+		dl.AddRectFilled(pos, end, keyUpU32(imgui.Vec4{W: f}))
+	}
+}
+
+// keyUpHomeAnim holds the home screen's small animations: how far each
+// menu item is lit (0 to 1), and how far the screen has come in.
+var keyUpHomeAnim struct {
+	items  map[string]float32
+	appear float32
+}
+
+// keyUpAnimate moves v toward target, a full step taking secs.
+func keyUpAnimate(v *float32, target, secs float32) {
+	step := imgui.CurrentIO().DeltaTime() / secs
+	if *v < target {
+		*v = min(target, *v+step)
+	} else {
+		*v = max(target, *v-step)
+	}
+}
+
+// keyUpMenuItem draws a line of the home menu: text that lights up, with a
+// blue bar sliding in at its left, when the mouse is on it (or it is the
+// first line and the mouse is on none). sub, if given, is a small line
+// under it.
+func keyUpMenuItem(label, sub string, x, y, scale float32, first bool, alpha float32) bool {
+	a := &keyUpHomeAnim
+	if a.items == nil {
+		a.items = map[string]float32{}
+	}
+	font := keyUpBoldFont(int(26 * scale))
+	gui.PushFont(font)
+	ts := imgui.CalcTextSize(label)
+	gui.PopFont()
+	h := ts.Y + 16*scale
+	if sub != "" {
+		h += 20 * scale
+	}
+	w := float32(400) * scale
+
+	imgui.SetCursorPos(imgui.Vec2{X: x, Y: y})
+	clicked := imgui.InvisibleButton("##home"+label, imgui.Vec2{X: w, Y: h})
+	hovered := imgui.IsItemHovered()
+	if hovered {
+		imgui.SetMouseCursor(imgui.MouseCursorHand)
+	}
+	lit := a.items[label]
+	keyUpAnimate(&lit, util5(hovered || (first && !keyUpHomeAnyHovered), 1, 0), 0.15)
+	a.items[label] = lit
+
+	dl := imgui.WindowDrawList()
+	wp := imgui.WindowPos()
+	top := imgui.Vec2{X: wp.X + x, Y: wp.Y + y}
+	bar := keyUpAlpha(keyUpAccent, lit*alpha)
+	dl.AddRectFilled(imgui.Vec2{X: top.X, Y: top.Y + 6*scale}, imgui.Vec2{X: top.X + 3*scale, Y: top.Y + h - 6*scale}, keyUpU32(bar))
+
+	grey := imgui.Vec4{X: 0.68, Y: 0.71, Z: 0.74, W: alpha}
+	white := imgui.Vec4{X: 1, Y: 1, Z: 1, W: alpha}
+	col := imgui.Vec4{X: grey.X + (white.X-grey.X)*lit, Y: grey.Y + (white.Y-grey.Y)*lit, Z: grey.Z + (white.Z-grey.Z)*lit, W: alpha}
+	tx := top.X + (18+6*lit)*scale
+	gui.PushFont(font)
+	dl.AddTextVec2(imgui.Vec2{X: tx, Y: top.Y + 8*scale}, keyUpU32(col), label)
+	gui.PopFont()
+	if sub != "" {
+		gui.PushFont(gui.GetFont(gui.Fonts.RobotoMono, int(13*scale)))
+		dl.AddTextVec2(imgui.Vec2{X: tx, Y: top.Y + 8*scale + ts.Y + 4*scale},
+			keyUpU32(imgui.Vec4{X: 0.56, Y: 0.63, Z: 0.67, W: alpha}), sub)
+		gui.PopFont()
+	}
+	if hovered {
+		keyUpHomeAnyHoveredNext = true
+	}
+	return clicked
+}
+
+// Whether the mouse is on any menu item, as of the last frame (so that the
+// first item lights up only when the mouse is on none).
+var keyUpHomeAnyHovered, keyUpHomeAnyHoveredNext bool
+
+func util5(b bool, x, y float32) float32 {
+	if b {
+		return x
+	}
+	return y
 }
 
 // keyUpDrawHome draws the home screen, or the debrief after End session,
-// whenever no sim is running.
+// whenever no sim is running (design "Home v2").
 func keyUpDrawHome(mgr *client.ConnectionManager, c *client.ControlClient, config *Config, p platform.Platform,
 	lg *log.Logger) {
+	a := &keyUpHomeAnim
 	if c != nil && c.Connected() {
+		a.appear = 0
 		return
 	}
 	vp := imgui.MainViewport()
 	pos, size := vp.Pos(), vp.Size()
-	keyUpPanel("##keyuphome", pos, size, imgui.Vec4{W: 1})
+	keyUpPanel("##keyuphome", pos, size, imgui.Vec4{})
 	defer keyUpEndPanel()
-	keyUpDrawPlaceholderBackground(imgui.WindowDrawList(), pos, size)
+	dl := imgui.WindowDrawList()
 
 	if keyUpSession.debrief != nil {
+		keyUpDrawBackdrop(dl, pos, size, 0.82, 0.62)
 		keyUpDrawDebrief(mgr, config, p, lg, size)
 		return
 	}
+	keyUpDrawBackdrop(dl, pos, size, 0.9, 0.3)
 
-	left := size.X * 0.09
-	rightW := float32(360)
-	top := size.Y*0.5 - 230
+	scale := math.Clamp(size.Y/1000, 0.75, 1.25)
+	margin := 64 * scale
 
-	imgui.SetCursorPos(imgui.Vec2{X: left, Y: top})
-	cur := imgui.CursorScreenPos()
-	imgui.WindowDrawList().AddRectFilled(imgui.Vec2{X: cur.X, Y: cur.Y + 7}, imgui.Vec2{X: cur.X + 40, Y: cur.Y + 9}, keyUpU32(keyUpAccent))
-	imgui.SetCursorPos(imgui.Vec2{X: left + 52, Y: top})
-	keyUpSpacedLabel("Voice-only ATC trainer", keyUpAccent)
-
-	imgui.SetCursorPos(imgui.Vec2{X: left - 6, Y: top + 24})
-	gui.PushFont(keyUpBoldFont(140))
-	imgui.TextUnformatted("KEYUP")
-	bigH := imgui.ItemRectSize().Y
-	gui.PopFont()
-
-	gui.PushFont(keyUpFont(18))
-	imgui.SetCursorPos(imgui.Vec2{X: left, Y: top + 30 + bigH})
-	imgui.PushTextWrapPosV(left + 520)
-	imgui.TextColored(keyUpMuted, "Work STARS traffic by voice, with pilots, tower and center that answer back.")
-	imgui.PopTextWrapPos()
-	gui.PopFont()
-
-	y := top + 30 + bigH + 70
-	bw := float32(420)
-	gui.PushFont(keyUpBoldFont(18))
-	if keyUpSession.saved && keyUpSession.resume != nil {
-		imgui.SetCursorPos(imgui.Vec2{X: left, Y: y})
-		if keyUpButton(fmt.Sprintf("%s  Continue: %s##keyupcontinue", gui.Icons.PlayCircle, keyUpSession.savedScenario),
-			keyUpPrimary, bw, 64) {
-			keyUpSession.resume()
-		}
-		if imgui.IsItemHovered() {
-			imgui.SetTooltip("Pick up the sim where you left it (" + keyUpSession.savedTime + ")")
-		}
-		y += 76
-	}
-	gui.PopFont()
-	gui.PushFont(keyUpFont(17))
-	imgui.SetCursorPos(imgui.Vec2{X: left, Y: y})
-	if keyUpButton(gui.Icons.PlaneDeparture+"  Start simulation", util4(keyUpSession.saved, keyUpSecondary, keyUpPrimary), bw, 52) {
-		uiShowConnectDialog(mgr, true, config, p, lg)
-	}
-	y += 64
-	imgui.SetCursorPos(imgui.Vec2{X: left, Y: y})
-	if keyUpButton(gui.Icons.Cog+"  Settings", keyUpSecondary, bw-132, 52) {
-		ui.showSettings = true
-	}
-	imgui.SameLineV(0, 12)
-	if keyUpButton("Quit", keyUpQuiet, 120, 52) {
-		p.KeyUpRequestStop()
-	}
-	gui.PopFont()
-
-	// The last session and the personal best.
-	x := size.X - left - rightW
-	cy := top + 40
-	if s := config.KeyUpLastSession; s != nil {
-		imgui.SetCursorPos(imgui.Vec2{X: x, Y: cy})
-		h := keyUpRowsCard("##keyuplast", "Last session", []keyUpRow{
-			{label: "Scenario", value: s.Scenario},
-			{label: "Ran for", value: keyUpDuration(s.RanFor)},
-			{label: "Aircraft worked", value: fmt.Sprint(s.Aircraft)},
-			{label: "Coach hints", value: fmt.Sprint(s.CoachHints), color: util2(s.CoachHints > 0, keyUpWarn, keyUpText)},
-		}, rightW)
-		imgui.SetCursorPos(imgui.Vec2{X: x + 20, Y: cy + h + 8})
-		gui.PushFont(keyUpFont(16))
-		imgui.TextColored(keyUpLink, "Open debrief")
-		if imgui.IsItemHovered() {
-			imgui.SetMouseCursor(imgui.MouseCursorHand)
-		}
-		if imgui.IsItemClicked() {
-			keyUpSession.debrief = s
-		}
-		gui.PopFont()
-		cy += h + 44
-	}
-	scen := keyUpSession.savedScenario
-	if scen == "" && config.KeyUpLastSession != nil {
-		scen = config.KeyUpLastSession.Scenario
-	}
-	if b, ok := config.KeyUpBests[scen]; ok {
-		imgui.SetCursorPos(imgui.Vec2{X: x, Y: cy})
-		facility := ""
-		if config.KeyUpLastSession != nil {
-			facility = config.KeyUpLastSession.Facility
-		}
-		keyUpRowsCard("##keyupbest", "Personal best", []keyUpRow{
-			{label: "Scenario", value: scen},
-			{label: "Traffic", value: keyUpBestLabel(b.Preset, facility, b.Rate)},
-			{label: "Held for", value: keyUpDuration(b.RanFor) + " on " + b.Date.Format("2 Jan")},
-		}, rightW)
-	}
-
-	// Credits.
-	gui.PushFont(keyUpFont(14))
-	imgui.SetCursorPos(imgui.Vec2{X: left, Y: size.Y - 40})
-	imgui.TextColored(keyUpLabel, "KeyUp · based on vice by Matt Pharr and the vice contributors ·")
+	// The bottom corners: the credits and where the background looks.
+	gui.PushFont(keyUpFont(int(13 * scale)))
+	imgui.SetCursorPos(imgui.Vec2{X: 20, Y: size.Y - 20 - imgui.TextLineHeight()})
+	imgui.TextColored(imgui.Vec4{X: 0.40, Y: 0.44, Z: 0.47, W: 1}, "KeyUp · based on vice by Matt Pharr and the vice contributors ·")
 	imgui.SameLine()
-	imgui.TextColored(keyUpLink, "About")
+	imgui.TextColored(imgui.Vec4{X: 0.56, Y: 0.63, Z: 0.67, W: 1}, "About")
 	if imgui.IsItemHovered() {
 		imgui.SetMouseCursor(imgui.MouseCursorHand)
 	}
 	if imgui.IsItemClicked() {
 		ui.showAboutDialog = true
+	}
+	gui.PopFont()
+	if label := keyUpBackgroundLabel(); label != "" {
+		gui.PushFont(gui.GetFont(gui.Fonts.RobotoMono, int(12*scale)))
+		w := imgui.CalcTextSize(label).X
+		imgui.SetCursorPos(imgui.Vec2{X: size.X - 20 - w, Y: size.Y - 20 - imgui.TextLineHeight()})
+		imgui.TextColored(imgui.Vec4{X: 0.40, Y: 0.44, Z: 0.47, W: 1}, label)
+		gui.PopFont()
+	}
+
+	// While a dialog is up (New simulation), only the background shows.
+	if hasActiveModalDialogs() {
+		a.appear = 0
+		return
+	}
+	keyUpAnimate(&a.appear, 1, 0.45)
+	alpha := a.appear
+	rise := (1 - alpha) * 12 * scale
+
+	// Top left: the logo and the name.
+	logo := 56 * scale
+	imgui.SetCursorPos(imgui.Vec2{X: margin, Y: 56*scale + rise})
+	imgui.ImageWithBgV(*imgui.NewTextureRefTextureID(imgui.TextureID(ui.iconTextureID)), imgui.Vec2{X: logo, Y: logo},
+		imgui.Vec2{}, imgui.Vec2{X: 1, Y: 1}, imgui.Vec4{}, imgui.Vec4{X: 1, Y: 1, Z: 1, W: alpha})
+	gui.PushFont(keyUpBoldFont(int(34 * scale)))
+	imgui.SetCursorPos(imgui.Vec2{X: margin + logo + 16*scale, Y: 56*scale + rise + 4*scale})
+	imgui.TextColored(imgui.Vec4{X: 1, Y: 1, Z: 1, W: alpha}, "KEYUP")
+	nameH := imgui.ItemRectSize().Y
+	gui.PopFont()
+	gui.PushFont(gui.GetFont(gui.Fonts.RobotoMono, int(12*scale)))
+	imgui.SetCursorPos(imgui.Vec2{X: margin + logo + 18*scale, Y: 56*scale + rise + 4*scale + nameH})
+	imgui.TextColored(imgui.Vec4{X: 0.49, Y: 0.54, Z: 0.58, W: alpha}, "ATC TRAINER · ZME")
+	gui.PopFont()
+
+	// The menu.
+	keyUpHomeAnyHovered, keyUpHomeAnyHoveredNext = keyUpHomeAnyHoveredNext, false
+	y := size.Y*0.36 + rise
+	first := true
+	item := func(label, sub string) bool {
+		clicked := keyUpMenuItem(label, sub, margin, y, scale, first, alpha)
+		first = false
+		y += imgui.ItemRectSize().Y + 6*scale
+		return clicked
+	}
+	if keyUpSession.saved && keyUpSession.resume != nil {
+		if item("Continue", keyUpSession.savedScenario+" · "+keyUpSession.savedTime) {
+			keyUpSession.resume()
+		}
+	}
+	if item("New simulation", "") {
+		uiShowConnectDialog(mgr, true, config, p, lg)
+	}
+	if item("Settings", "") {
+		ui.showSettings = true
+	}
+	if item("Quit", "") {
+		p.KeyUpRequestStop()
+	}
+
+	// Top right: the last session.
+	if s := config.KeyUpLastSession; s != nil {
+		keyUpDrawLastSession(s, config, size.X-margin-300*scale, 64*scale+rise, scale, alpha)
+	}
+}
+
+// keyUpDrawLastSession draws the small panel of the last session at the
+// top right of the home screen.
+func keyUpDrawLastSession(s *KeyUpSessionSummary, config *Config, x, y, scale, alpha float32) {
+	w := 300 * scale
+	dl := imgui.WindowDrawList()
+	wp := imgui.WindowPos()
+	mono := gui.GetFont(gui.Fonts.RobotoMono, int(12*scale))
+	monoBig := gui.GetFont(gui.Fonts.RobotoMono, int(18*scale))
+	label := imgui.Vec4{X: 0.49, Y: 0.54, Z: 0.58, W: alpha}
+	line := keyUpU32(keyUpAlpha(keyUpLine, alpha))
+
+	best, haveBest := config.KeyUpBests[s.Scenario]
+	h := 186 * scale
+	if haveBest {
+		h += 36 * scale
+	}
+	top := imgui.Vec2{X: wp.X + x, Y: wp.Y + y}
+	dl.AddRectFilled(top, imgui.Vec2{X: top.X + w, Y: top.Y + h}, keyUpU32(imgui.Vec4{X: 0.04, Y: 0.047, Z: 0.055, W: 0.8 * alpha}))
+	dl.AddRectFilled(top, imgui.Vec2{X: top.X + w, Y: top.Y + 2*scale}, keyUpU32(keyUpAlpha(keyUpAccent, alpha)))
+
+	pad := 16 * scale
+	gui.PushFont(mono)
+	imgui.SetCursorPos(imgui.Vec2{X: x + pad, Y: y + 12*scale})
+	imgui.TextColored(label, "LAST SESSION")
+	gui.PopFont()
+	gui.PushFont(keyUpBoldFont(int(18 * scale)))
+	imgui.SetCursorPos(imgui.Vec2{X: x + pad, Y: y + 32*scale})
+	imgui.TextColored(imgui.Vec4{X: 1, Y: 1, Z: 1, W: alpha}, s.Scenario)
+	gui.PopFont()
+
+	gy := y + 66*scale
+	dl.AddLine(imgui.Vec2{X: top.X, Y: wp.Y + gy}, imgui.Vec2{X: top.X + w, Y: wp.Y + gy}, line)
+	cells := []struct {
+		v, l string
+		c    imgui.Vec4
+	}{
+		{keyUpDuration(s.RanFor), "ran for", keyUpText},
+		{fmt.Sprint(s.Aircraft), "aircraft", keyUpText},
+		{fmt.Sprint(s.CoachHints), "hints", util2(s.CoachHints > 0, keyUpWarn, keyUpText)},
+	}
+	for i, cell := range cells {
+		cx := x + pad + float32(i)*(w-2*pad)/3
+		gui.PushFont(monoBig)
+		imgui.SetCursorPos(imgui.Vec2{X: cx, Y: gy + 10*scale})
+		imgui.TextColored(keyUpAlpha(cell.c, alpha), cell.v)
+		gui.PopFont()
+		gui.PushFont(keyUpFont(int(12 * scale)))
+		imgui.SetCursorPos(imgui.Vec2{X: cx, Y: gy + 36*scale})
+		imgui.TextColored(label, cell.l)
+		gui.PopFont()
+	}
+	ly := gy + 62*scale
+	if haveBest {
+		dl.AddLine(imgui.Vec2{X: top.X, Y: wp.Y + ly}, imgui.Vec2{X: top.X + w, Y: wp.Y + ly}, line)
+		gui.PushFont(keyUpFont(int(13 * scale)))
+		imgui.SetCursorPos(imgui.Vec2{X: x + pad, Y: ly + 10*scale})
+		imgui.TextColored(imgui.Vec4{X: 0.56, Y: 0.63, Z: 0.67, W: alpha},
+			"Best: "+keyUpBestLabel(best.Preset, s.Facility, best.Rate)+", "+keyUpDuration(best.RanFor))
+		gui.PopFont()
+		ly += 36 * scale
+	}
+	dl.AddLine(imgui.Vec2{X: top.X, Y: wp.Y + ly}, imgui.Vec2{X: top.X + w, Y: wp.Y + ly}, line)
+	gui.PushFont(keyUpFont(int(14 * scale)))
+	imgui.SetCursorPos(imgui.Vec2{X: x + pad, Y: ly + 12*scale})
+	imgui.TextColored(imgui.Vec4{X: 0.9, Y: 0.91, Z: 0.93, W: alpha}, "Open debrief  ›")
+	if imgui.IsItemHovered() {
+		imgui.SetMouseCursor(imgui.MouseCursorHand)
+	}
+	if imgui.IsItemClicked() {
+		keyUpSession.debrief = s
 	}
 	gui.PopFont()
 }
@@ -677,10 +823,6 @@ func keyUpDrawDebrief(mgr *client.ConnectionManager, config *Config, p platform.
 	s := keyUpSession.debrief
 	w, h := min(size.X-80, float32(1040)), min(size.Y-80, float32(660))
 	x0, y0 := (size.X-w)/2, (size.Y-h)/2
-	dl := imgui.WindowDrawList()
-	wp := imgui.WindowPos()
-	dl.AddRectFilled(wp, imgui.Vec2{X: wp.X + size.X, Y: wp.Y + size.Y}, keyUpU32(imgui.Vec4{X: 0.03, Y: 0.035, Z: 0.04, W: 0.6}))
-
 	imgui.SetCursorPos(imgui.Vec2{X: x0, Y: y0})
 	imgui.PushStyleColorVec4(imgui.ColChildBg, imgui.Vec4{X: 0.106, Y: 0.114, Z: 0.122, W: 1})
 	imgui.PushStyleColorVec4(imgui.ColBorder, imgui.Vec4{X: 0.227, Y: 0.255, Z: 0.282, W: 1})

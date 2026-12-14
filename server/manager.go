@@ -449,6 +449,9 @@ func (sm *SimManager) runSimUpdateLoop(session *simSession) {
 		if !sm.local && idle >= simIdleLimit {
 			break
 		}
+		if session.keyUpDone.Load() {
+			break
+		}
 
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -535,6 +538,10 @@ func (sm *SimManager) SignOff(token string) error {
 
 		// Update pause state - may pause sim if no humans remain
 		session.sim.SetPausedByServer(!hasHumans)
+		// KeyUp: a background sim ends when its viewer leaves.
+		if !hasHumans && session.sim.State.LaunchConfig.KeyUpAutoControl {
+			session.keyUpDone.Store(true)
+		}
 
 		// If this was the last user at the TCW, post messages and clear privileges
 		if result.UsersAtTCW == 0 {

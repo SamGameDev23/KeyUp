@@ -354,8 +354,13 @@ func drawPinButton(windowTitle string, unpinnedWindows map[string]struct{}, p pl
 		color = imgui.Vec4{X: 0.5, Y: 0.5, Z: 0.5, W: 1}
 	}
 
-	dl := imgui.ForegroundDrawListViewportPtr()
+	// KeyUp: drawn on the window itself (with its title bar inside the
+	// clip), so that a window behind KeyUp's pause screen is dimmed with
+	// it; vice drew it on top of everything.
+	dl := imgui.WindowDrawList()
+	dl.PushClipRectV(windowPos, imgui.Vec2{X: windowPos.X + windowW, Y: windowPos.Y + imgui.WindowHeight()}, false)
 	dl.AddTextVec2(imgui.Vec2{X: btnX, Y: btnY}, imgui.ColorU32Vec4(color), icon)
+	dl.PopClipRect()
 
 	// Hit-test for click and tooltip.
 	pad := float32(2)
@@ -363,7 +368,8 @@ func drawPinButton(windowTitle string, unpinnedWindows map[string]struct{}, p pl
 	btnMax := imgui.Vec2{X: btnX + iconSize.X + pad, Y: btnY + iconSize.Y + pad}
 	mouse := imgui.MousePos()
 	if mouse.X >= btnMin.X && mouse.X <= btnMax.X &&
-		mouse.Y >= btnMin.Y && mouse.Y <= btnMax.Y {
+		mouse.Y >= btnMin.Y && mouse.Y <= btnMax.Y &&
+		imgui.IsWindowHoveredV(imgui.HoveredFlagsRootAndChildWindows) { // KeyUp: not through a window over it
 		if imgui.IsMouseClickedBool(0) && !imgui.IsPopupOpenStr("") {
 			if pinned {
 				unpinnedWindows[windowTitle] = struct{}{}

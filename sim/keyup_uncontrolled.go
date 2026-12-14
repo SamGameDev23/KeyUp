@@ -504,6 +504,7 @@ func (s *Sim) keyUpHoldLanded(ac *Aircraft) bool {
 // takes landed aircraft off the airport once they have.
 func (s *Sim) keyUpUpdate() {
 	now := s.State.SimTime
+	s.keyUpAutoControl()
 	s.keyUpPopupSpawn()
 	s.keyUpRubricUpdate()
 	for _, callsign := range util.SortedMapKeys(s.Aircraft) {

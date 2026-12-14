@@ -786,9 +786,17 @@ func runGUI(config *Config, configErr error, lg *log.Logger) error {
 		plat.NewFrame()
 		imgui.NewFrame()
 
-		// Generate and render vice draw lists
-		stats.drawWindows = scope.DrawScope(activeRadarScope, plat, render, controlClient,
-			ui.menuBarHeight, frameEvents, lg)
+		// Generate and render vice draw lists. KeyUp: with no sim of the
+		// user's, the home screen's live background (keyup_background.go).
+		if fuzzController == nil {
+			keyUpBackgroundUpdate(mgr, controlClient, plat, render, lg)
+		}
+		if controlClient == nil && keyUpBackgroundShowing() {
+			stats.drawWindows = keyUpBackgroundDraw(render, lg)
+		} else {
+			stats.drawWindows = scope.DrawScope(activeRadarScope, plat, render, controlClient,
+				ui.menuBarHeight, frameEvents, lg)
+		}
 
 		// Execute fuzz commands if in fuzz testing mode
 		if fuzzController != nil && controlClient != nil {
