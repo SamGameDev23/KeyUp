@@ -118,6 +118,7 @@ func uiDrawSettingsWindow(c *client.ControlClient, config *Config, activeRadarSc
 	// KeyUp's own settings, always shown (not under Speech to Text).
 	if imgui.CollapsingHeaderBoolPtr("KeyUp", nil) {
 		// vice's facilities KeyUp is not made for (only BNA is).
+		imgui.Checkbox("Show controller list (Ctrl+L)", &config.KeyUpShowControllers)
 		if imgui.Checkbox("Show unsupported scenarios (KeyUp is made for BNA only)", &config.KeyUpShowUnsupportedScenarios) {
 			client.KeyUpShowUnsupported = config.KeyUpShowUnsupportedScenarios
 		}

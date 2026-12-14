@@ -68,6 +68,10 @@ type CommonState struct {
 
 	ConfigurationId string // Short identifier for the configuration (from scenario's "configuration" field)
 
+	// KeyUpVirtualOnline are the virtual controllers of the scenario, for
+	// the KeyUp controller list (cmd/vice/keyup_controllers.go).
+	KeyUpVirtualOnline []ControlPosition
+
 	// ListedPositions maps the positions that the scenario info window lists
 	// besides the human ones to descriptions of their roles; nil lists them all.
 	ListedPositions map[ControlPosition]string
@@ -241,6 +245,8 @@ func makeDerivedState(s *Sim) DerivedState {
 			KeyUpGround:               ac.keyUpOnGroundForClearance() || (ac.KeyUp.Landed && !ac.KeyUp.IFRCancelled),
 			KeyUpPopup:                ac.KeyUp.Popup.Planned || ac.KeyUp.Popup.Requested,
 			KeyUpTowerRequest:         ac.KeyUp.Dep.TowerRequested && !ac.Released && !ac.IsAirborne(),
+			KeyUpTowerUnanswered: ac.KeyUp.Dep.TowerRequested && !ac.Released && !ac.IsAirborne() &&
+				ac.KeyUp.Dep.TowerReply == keyUpTowerRequest,
 			VirtuallyControlled: ac.FlightPlan != nil &&
 				s.isVirtualController(ac.FlightPlan.TrackingController),
 		}
@@ -581,8 +587,11 @@ type Track struct {
 	KeyUpPopup bool
 	// KeyUpTowerRequest is set while the tower of a satellite waits for an
 	// answer to its release request on the landline.
-	KeyUpTowerRequest   bool
-	VirtuallyControlled bool // tracked by a virtual controller rather than a human one
+	KeyUpTowerRequest bool
+	// KeyUpTowerUnanswered is set while that request has had no answer
+	// at all ("released" or "hold for release").
+	KeyUpTowerUnanswered bool
+	VirtuallyControlled  bool // tracked by a virtual controller rather than a human one
 }
 
 func (t *Track) IsAssociated() bool {

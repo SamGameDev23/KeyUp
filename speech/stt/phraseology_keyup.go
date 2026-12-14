@@ -23,6 +23,21 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("expect further [clearance] [at] [time] {efc_time} [zulu]", efc)
 	p.command("further clearance [at] [time] {efc_time} [zulu]", efc)
 	p.command("efc [at] {efc_time} [zulu]", efc)
+	// Low altitude alert (7110.65 2-1-6), noted by the coach; "traffic
+	// alert" vice knows already (IMMEDIATE), and the coach reads it.
+	p.command("low altitude alert [check] [your] [altitude] [immediately]", func(captured) string { return "LAA" })
+	p.command("low altitude [check] [your] altitude [immediately]", func(captured) string { return "LAA" })
+	// "The MVA in your area is 3,000": information, not an altitude to fly.
+	p.remark(kindInformational, "[the] mva|m v a [in] [your] [the] area is {altitude}")
+	p.remark(kindInformational, "[the] minimum vectoring altitude [in] [your] [the] area is {altitude}")
+	p.remark(kindInformational, "[the] mva|m v a is {altitude}")
+	// In minutes from now (Sam, 12-12: "expect further clearance in 10
+	// minutes").
+	efcIn := func(c captured) string { return fmt.Sprintf("EFC+%d", c.int(0)) }
+	p.command("expect further clearance [time] in {minutes} minute|minutes", efcIn)
+	p.command("expect further [clearance] [time] in {minutes} minute|minutes", efcIn)
+	p.command("further clearance [time] in {minutes} minute|minutes", efcIn)
+	p.command("efc in {minutes} minute|minutes", efcIn)
 
 	advisory := func(captured) string { return "ADV" }
 	p.command("change to advisory [frequency] [approved]", advisory).in(categoryContact)
@@ -35,6 +50,17 @@ func (p *phraseology) defineKeyUpRules() {
 	rst := func(captured) string { return "RST" }
 	p.command("radar service|services [are] terminated|terminate|terminal|terminating", rst)
 	p.command("radar [service|services] terminated", rst)
+	// How speech recognition hears it (Sam, 12-12: "radio stern", "res
+	// your terminal", "rate zero stream", "radar service two minutes").
+	p.command("radar service|services", rst)
+	p.command("radio|radar|rate|raider|rater|ray|rest stern|stream|terminal|terminated", rst)
+	p.command("rate zero stream|stern", rst)
+	p.command("res|rest|race your|yer terminal|terminated", rst)
+	p.command("radio service|services [terminated|terminal]", rst)
+	// "Frequency change approved" misheard.
+	p.command("for|four|free|fresh exchange approved", advisory).in(categoryContact)
+	p.command("frequency exchange approved", advisory).in(categoryContact)
+	p.command("for|fresh change approved", advisory).in(categoryContact)
 
 	atFix := func(c captured) string { return "A" + c.str(0) + "/ADV" }
 	p.command("change to advisory [frequency] [approved] at {contact_fix}", atFix).in(categoryContact)
@@ -255,6 +281,11 @@ func (p *phraseology) defineKeyUpRules() {
 	altimeter := func(captured) string { return "ALTM" }
 	p.command("[the] [{facility_word}] altimeter [for] [{airport}] [is] {altimeter}", altimeter)
 	p.command("[the] altimeter [setting] [is] {altimeter_setting}", altimeter)
+	// "Nashville two niner niner seven" with "altimeter" lost, the name
+	// misheard too ("national"; Sam, 12-12): not a direct to Nashville.
+	p.command("[the] {facility_word} {altimeter_setting}", altimeter)
+	p.command("[the] {airport} [airport] {altimeter_setting}", altimeter)
+	p.command("{misheard_words} [altimeter] {altimeter_setting}", altimeter)
 
 	// "Nashville Approach" heard as another word: "departing approach",
 	// "national approach".

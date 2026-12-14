@@ -138,7 +138,8 @@ type Sim struct {
 	// calls already sent back once for being out of date (radio.go).
 	keyUpOffered             map[uint64]Time
 	keyUpRefreshed           map[uint64]bool
-	keyUpCenterOIs           string // KeyUp: center's operating initials (keyup_center.go)
+	keyUpCenterOIs           string                // KeyUp: center's operating initials (keyup_center.go)
+	keyUpPairs               map[string]*keyUpPair // KeyUp: rubric checks of two aircraft (keyup_rubric.go)
 	prespawnUncontrolledOnly bool
 	prespawnPatternEligible  bool
 
@@ -386,6 +387,9 @@ func NewSim(config NewSimConfiguration, lg *log.Logger) *Sim {
 	s.State = newCommonState(config, config.StartTime.UTC(), s.wxModel, s.METAR, s.Rand, lg)
 	s.ScenarioDefaultConsolidation = config.ControllerConfiguration.DefaultConsolidation
 	s.State.ArrivalHoldFixes = s.findArrivalHoldFixes()
+	for _, tcp := range s.VirtualControllers { // KeyUp: the controller list
+		s.State.KeyUpVirtualOnline = append(s.State.KeyUpVirtualOnline, ControlPosition(tcp))
+	}
 
 	return s
 }

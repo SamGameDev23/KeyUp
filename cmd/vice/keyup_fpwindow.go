@@ -373,7 +373,9 @@ func keyUpLimitAltitude(s string) string {
 	case n == 4:
 		return "VFR/" + digits(s[4:])
 	case n == 3 && digits(s[3:]) != "":
-		return "VFR/" + digits(s[3:])
+		// No "/" put in for the controller: the cursor would jump (Sam,
+		// 12-12). "VFR070" is read as VFR/070.
+		return "VFR" + digits(s[3:])
 	default:
 		return s[:n] + digits(s[n:]) // V, VF, VFR: on the way to VFR/
 	}
@@ -529,7 +531,7 @@ func keyUpDrawFlightPlanWindow(c *client.ControlClient, config *Config, p platfo
 	em := imgui.FontSize() * keyUpFPLayoutSize / keyUpFPFontSize
 	cw := func(n float32) float32 { return float32(int(n * em)) }
 	gap := float32(int(0.57 * em))
-	cols := []float32{cw(4.4), cw(2.0), cw(2.7), cw(3.3), cw(1.3), cw(3.3), cw(3.3), cw(3.3), cw(4.2)}
+	cols := []float32{cw(4.4), cw(2.0), cw(2.7), cw(3.3), cw(1.3), cw(3.3), cw(3.3), cw(3.3), cw(5.2)} // KeyUp: ALT fits "VFR/070" while typing
 	names := []string{"AID", "CID", "BCN", "TYP", "EQ", "DEP", "DEST", "SPD", "ALT"}
 	labelW := float32(int(imgui.CalcTextSize("RMK").X + 8))
 	minButtonW := cw(4.75)

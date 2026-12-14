@@ -18,10 +18,10 @@ package sim
 //	C: "N123AB point out approved, (initials)" / unable
 //
 // The client (client/keyup_landline.go) turns what is said on the landline
-// into the commands ZLCALL, ZLAPREQ[/C110][/DSYI], ZLPO and ZLSAY. A point
-// out with STARS to center is accepted (or rarely refused) by center as by
-// any virtual controller; see keyUpCenterPointOut. Center speaks in its own
-// voice, like the towers.
+// into the commands ZLCALL, ZLAPREQ[/C110][/DSYI][/PRNAV.36], ZLPO and
+// ZLSAY. A point out with STARS to center is refused, as in CRC: STARS
+// point outs go only to controllers in the same STARS system
+// (sim/handoff.go). Center speaks in its own voice, like the towers.
 
 import (
 	"fmt"
@@ -137,6 +137,13 @@ func (s *Sim) keyUpCenterCommand(tcw TCW, callsign av.ADSBCallsign, command stri
 		}
 		tcp = TCP(ac.ControllerFrequency)
 	}
+	// What center had still to say is moot now that the controller spoke
+	// again (Sam, 12-12: a late "Razorback" to an earlier call).
+	for tcp, pcs := range s.PendingContacts {
+		s.PendingContacts[tcp] = slices.DeleteFunc(pcs, func(pc PendingContact) bool {
+			return pc.Type == PendingTransmissionCenterLine
+		})
+	}
 	cs := speech.CallsignArg{Callsign: callsign}
 	ois := s.keyUpCenterInitials()
 	c := &s.Aircraft[callsign].KeyUp.Center
@@ -176,6 +183,7 @@ func (s *Sim) keyUpCenterCommand(tcw TCW, callsign av.ADSBCallsign, command stri
 			break
 		}
 		if s.Rand.Float32() < 0.92 {
+			s.Aircraft[callsign].KeyUp.Rubric.PointedOut = true
 			s.keyUpCenterSay(ac, tcp, "[{callsign} point out approved|point out approved {callsign}|"+
 				"{callsign}, point out approved], "+ois, cs)
 		} else {
@@ -208,7 +216,8 @@ func (s *Sim) keyUpLandlineCarrier(tcw TCW) *Aircraft {
 }
 
 // keyUpCenterRequest is the request of a ZLAPREQ command restated:
-// ZLAPREQ/C110/DSYI is "climb to 11,000, direct SYI".
+// ZLAPREQ/C110/DSYI is "climb to 11,000, direct SYI", ZLAPREQ/PRNAV.36
+// "RNAV runway three six approach".
 func keyUpCenterRequest(command string) (string, []any) {
 	var parts []string
 	var args []any
@@ -227,6 +236,32 @@ func keyUpCenterRequest(command string) (string, []any) {
 		case 'D':
 			parts = append(parts, "direct {fix}")
 			args = append(args, f[1:])
+		case 'P':
+			// An approach: PRNAV.36, PILS.20L.
+			typ, rwy, ok := strings.Cut(f[1:], ".")
+			if !ok || rwy == "" {
+				continue
+			}
+			words := []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "niner"}
+			var said []string
+			for _, r := range rwy {
+				switch {
+				case r >= '0' && r <= '9':
+					said = append(said, words[r-'0'])
+				case r == 'L':
+					said = append(said, "left")
+				case r == 'R':
+					said = append(said, "right")
+				case r == 'C':
+					said = append(said, "center")
+				}
+			}
+			if typ == "LOCALIZER" {
+				typ = "localizer"
+			} else if typ == "VISUAL" {
+				typ = "visual"
+			}
+			parts = append(parts, typ+" runway "+strings.Join(said, " ")+" approach")
 		}
 	}
 	return strings.Join(parts, ", "), args
@@ -282,33 +317,6 @@ func (s *Sim) keyUpCenterUpdate(ac *Aircraft) {
 				"and switch him to their frequency", ac.ADSBCallsign, s.keyUpCenterName()))
 		}
 	}
-}
-
-// keyUpCenterPointOut is center taking a point out made with STARS; it
-// reports whether to keep it (accepted is false when center refuses it).
-// An APREQ waiting for the point out gets its answer.
-func (s *Sim) keyUpCenterPointOut(fp *FlightPlan, po PointOut) (handled, accepted bool) {
-	if !s.keyUpIsCenter(po.ToController) {
-		return false, false
-	}
-	ac := s.keyUpAircraftForFP(fp)
-	if ac != nil && ac.KeyUp.Center.Phase == centerWaitPointOut {
-		if tcp := TCP(ac.ControllerFrequency); !s.isVirtualController(tcp) {
-			s.keyUpCenterApproved(ac, tcp, ac.ADSBCallsign, "")
-		}
-		return true, true
-	}
-	return true, s.Rand.Float32() >= 0.05 // center refuses one in twenty
-}
-
-// keyUpAircraftForFP is the aircraft with the flight plan fp.
-func (s *Sim) keyUpAircraftForFP(fp *FlightPlan) *Aircraft {
-	for _, ac := range util.SortedMap(s.Aircraft) {
-		if ac.FlightPlan == fp || ac.FlightPlan != nil && ac.FlightPlan.ACID == fp.ACID {
-			return ac
-		}
-	}
-	return nil
 }
 
 // keyUpLandlineOnly reports whether a transmission was only said to center

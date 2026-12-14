@@ -43,7 +43,7 @@ var keyUpDigitWords = map[string]string{"zero": "0", "one": "1", "two": "2", "th
 func (c *ControlClient) keyUpHandleLandline(text, timing string, lg *log.Logger) {
 	c.transmissions.Unhold()
 	said := strings.ToLower(text)
-	if keyUpForCenter(said) {
+	if c.keyUpLandlineForCenter(said) {
 		c.keyUpCenterLandline(text, timing, lg)
 		return
 	}
@@ -126,7 +126,7 @@ func keyUpCompact(s string) string {
 // recognition may write it.
 func keyUpSaysAPREQ(said string) bool {
 	c := keyUpCompact(said)
-	for _, w := range []string{"apreq", "aprec", "aprek", "appreq", "apprec", "approvalrequest", "apeq", "aprick", "apric", "april"} {
+	for _, w := range []string{"apreq", "aprec", "aprek", "appreq", "apprec", "approvalrequest", "apeq", "aprick", "apric", "april", "airbreak", "ahbreak", "ibreak", "abreak"} {
 		if strings.Contains(c, w) {
 			return true
 		}
@@ -138,12 +138,40 @@ func keyUpSaysPointOut(said string) bool {
 	return strings.Contains(keyUpCompact(said), "pointout")
 }
 
-// keyUpForCenter reports whether what was said on the landline is for
+// keyUpForCenter reports whether what was said on the landline names
 // center: its name, "APREQ" or "point out".
 func keyUpForCenter(said string) bool {
 	c := keyUpCompact(said)
 	return strings.Contains(c, "razorback") || strings.Contains(c, "center") || strings.Contains(c, "memphis") ||
 		keyUpSaysAPREQ(said) || keyUpSaysPointOut(said)
+}
+
+// keyUpLandlineForCenter reports whether what was said on the landline
+// goes to center (Sam, 12-12): what names center always does; "released",
+// "hold" or a tower's name go to a tower that asked for a release; while a
+// tower's request has had no answer, what is said answers it; anything
+// else is the controller calling, and that is center.
+func (c *ControlClient) keyUpLandlineForCenter(said string) bool {
+	if keyUpForCenter(said) {
+		return true
+	}
+	var waiting, unanswered bool
+	for _, trk := range c.State.Tracks {
+		waiting = waiting || trk.KeyUpTowerRequest
+		unanswered = unanswered || trk.KeyUpTowerUnanswered
+	}
+	if !waiting {
+		return true
+	}
+	for _, w := range []string{"releas", "hold", "tower", "smyrna", "tune", "rolling"} {
+		if strings.Contains(said, w) {
+			return false
+		}
+	}
+	if strings.Contains(said, "approach") {
+		return true // "(Razorback), Nashville Approach": the controller calls
+	}
+	return !unanswered
 }
 
 // keyUpDigits is the digits in what was said, words and numerals both:
@@ -176,7 +204,7 @@ var (
 // "/C110" (climb to 11,000), "/E080" (descend), "/A110" (an altitude),
 // "/DSYI" (direct SYI, when written as a fix: all capitals).
 func keyUpAPREQRequest(text string) string {
-	said := strings.ToLower(text)
+	said := keyUpNumberWords(strings.ToLower(text))
 	req := ""
 	alt := 0
 	if m := keyUpFLRe.FindStringSubmatch(said); m != nil {
@@ -203,7 +231,40 @@ func keyUpAPREQRequest(text string) string {
 	if m := keyUpDirectRe.FindStringSubmatch(text); m != nil && m[1] == strings.ToUpper(m[1]) {
 		req += "/D" + m[1]
 	}
+	if m := keyUpApproachRe.FindStringSubmatch(said); m != nil {
+		rwy := m[2]
+		if len(rwy) == 1 {
+			rwy = "0" + rwy
+		}
+		req += "/P" + strings.ToUpper(m[1]) + "." + rwy + strings.ToUpper(m[3][:min(1, len(m[3]))])
+	}
 	return req
+}
+
+var keyUpApproachRe = regexp.MustCompile(`\b(rnav|gps|ils|vor|loc|localizer|visual)\b(?: [yz])?(?: approach)?(?: (?:to |for )?runway)? (\d{1,2})(?: (left|right|center))?`)
+
+// keyUpNumberWords writes digits said as words as numerals, joined: "climb
+// to one six thousand" → "climb to 16 thousand", "runway three six" →
+// "runway 36".
+func keyUpNumberWords(said string) string {
+	var out []string
+	digits := ""
+	for _, w := range strings.Fields(said) {
+		t := strings.Trim(w, ".,;:!?")
+		if d, ok := keyUpDigitWords[t]; ok {
+			digits += d
+			continue
+		}
+		if digits != "" {
+			out = append(out, digits)
+			digits = ""
+		}
+		out = append(out, w)
+	}
+	if digits != "" {
+		out = append(out, digits)
+	}
+	return strings.Join(out, " ")
 }
 
 // keyUpCenterLandline sends what was said to center: the call ("Razorback,
@@ -240,11 +301,13 @@ func (c *ControlClient) keyUpCenterLandline(text, timing string, lg *log.Logger)
 		command = "ZLPO"
 	case callsign != "":
 		command = "ZLAPREQ" + keyUpAPREQRequest(text)
-	case digits != "" && (keyUpSaysAPREQ(text) || keyUpSaysPointOut(text)) && len(mine) > 0:
+	case len(mine) == 0:
+	case digits != "" && (keyUpSaysAPREQ(text) || keyUpSaysPointOut(text) || strings.Contains(strings.ToLower(text), "request")):
 		// A callsign was said, but not one of the controller's.
 		command, callsign = "ZLSAY", mine[0]
-	case len(mine) > 0:
-		// The call: center answers "go for Razorback". The answer goes out
+	case strings.Contains(strings.ToLower(text), "approach") || keyUpForCenter(strings.ToLower(text)):
+		// The call ("Razorback, Nashville Approach", however the name was
+		// heard): center answers "go for Razorback". The answer goes out
 		// with one of the controller's aircraft; it does not name it.
 		command, callsign = "ZLCALL", mine[0]
 	}

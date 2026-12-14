@@ -108,6 +108,9 @@ type Config struct {
 	KeyUpFlightPlanWindowSize [2]float32
 	// KeyUpHideCoach is set when the KeyUp coach window is closed.
 	KeyUpHideCoach bool
+	// KeyUpShowControllers is set while the KeyUp controller list is open
+	// (Ctrl+L, cmd/vice/keyup_controllers.go).
+	KeyUpShowControllers bool
 	// KeyUpShowUnsupportedScenarios shows vice's facilities that KeyUp is
 	// not made for (client/keyup_scenarios.go).
 	KeyUpShowUnsupportedScenarios bool

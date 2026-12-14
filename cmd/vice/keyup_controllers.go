@@ -1,0 +1,251 @@
+// cmd/vice/keyup_controllers.go
+// Copyright(c) KeyUp contributors, licensed under the GNU Public License, Version 3.
+// SPDX: GPL-3.0-only
+
+package main
+
+// The KeyUp controller list, as CRC's "Controllers" window (Sam, 12-12):
+// the controllers online, virtual ones included, grouped by facility under
+// a cyan heading ("BNA - Nashville TRACON") that folds; on each line the
+// handoff ID, the position name, a dotted line and the frequency. The
+// user's own positions are blue. Ctrl+L shows and hides it, as in CRC.
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	av "github.com/mmp/vice/aviation"
+	"github.com/mmp/vice/client"
+	"github.com/mmp/vice/gui"
+	"github.com/mmp/vice/platform"
+	"github.com/mmp/vice/sim"
+
+	"github.com/AllenDang/cimgui-go/imgui"
+)
+
+const keyUpControllersTitle = "Controllers"
+
+// keyUpPositionNames are the vNAS position names of the facility's
+// positions, by callsign (data-api.vnas.vatsim.net, ZME).
+var keyUpPositionNames = map[string]string{
+	"BNA_X_DEP": "Departure Radar West",
+	"BNA_Y_DEP": "Departure Radar East",
+	"BNA_E_APP": "Arrival Radar East",
+	"BNA_W_APP": "Arrival Radar West",
+	"BNA_F_APP": "Final Radar East",
+	"BNA_B_APP": "Final Radar West",
+	"BNA_S_APP": "Satellite Radar East",
+	"BNA_G_APP": "Satellite Radar West",
+	"BNA_TWR":   "Local 1",
+	"BNA_1_TWR": "Local 1",
+	"BNA_2_TWR": "Local 2",
+	"BNA_GND":   "Ground",
+	"BNA_DEL":   "Clearance",
+}
+
+// keyUpFacilityNames are the names of the facilities as CRC heads them.
+var keyUpFacilityNames = map[string]string{
+	"BNA": "Nashville TRACON",
+	"ZME": "Memphis ARTCC",
+	"HOP": "Campbell RAPCON",
+	"MQY": "Smyrna ATCT",
+	"JWN": "John Tune ATCT",
+	"MEM": "Memphis TRACON",
+}
+
+// keyUpTowerLines are the towers on the landline (KeyUp's own, not vice
+// controllers), shown when their airport is in the scenario.
+var keyUpTowerLines = []struct {
+	airport  av.ICAOAirportCode
+	facility string
+	freq     string
+}{
+	{"KMQY", "MQY", "118.500"},
+	{"KJWN", "JWN", "119.450"},
+}
+
+type keyUpControllerLine struct {
+	id, name, freq, tooltip string
+	mine, secondary         bool
+}
+
+var keyUpControllersFolded = map[string]bool{}
+
+// keyUpControllerFacility is the facility a controller belongs to: the
+// first part of its callsign ("BNA_X_DEP", "ZME 22 Razorback").
+func keyUpControllerFacility(ctrl *av.Controller, facility string) string {
+	f := strings.FieldsFunc(ctrl.Callsign, func(r rune) bool { return r == '_' || r == ' ' })
+	if len(f) > 0 && len(f[0]) == 3 {
+		return strings.ToUpper(f[0])
+	}
+	if ctrl.ERAMFacility {
+		return "ZME"
+	}
+	return facility
+}
+
+// keyUpControllerName is the position name: the vNAS name for the
+// facility's positions, the sector name for center ("Razorback").
+func keyUpControllerName(ctrl *av.Controller) string {
+	if n, ok := keyUpPositionNames[ctrl.Callsign]; ok {
+		return n
+	}
+	if f := strings.Fields(ctrl.Callsign); ctrl.ERAMFacility && len(f) >= 3 {
+		return strings.Join(f[2:], " ")
+	}
+	if ctrl.RadioName != "" {
+		return ctrl.RadioName
+	}
+	return ctrl.Callsign
+}
+
+func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform.Platform) {
+	io := imgui.CurrentIO()
+	if io.KeyCtrl() && !io.KeyShift() && imgui.IsKeyPressedBool(imgui.KeyL) {
+		config.KeyUpShowControllers = !config.KeyUpShowControllers
+	}
+	if !config.KeyUpShowControllers || c == nil {
+		return
+	}
+
+	// The lines, by facility.
+	groups := map[string][]keyUpControllerLine{}
+	var order []string
+	add := func(fac string, l keyUpControllerLine) {
+		if _, ok := groups[fac]; !ok {
+			order = append(order, fac)
+		}
+		groups[fac] = append(groups[fac], l)
+	}
+	primary := c.State.PrimaryPositionForTCW(c.State.UserTCW)
+	var positions []sim.ControlPosition
+	for pos := range c.State.Controllers {
+		if c.State.UserControlsPosition(pos) || slices.Contains(c.State.KeyUpVirtualOnline, pos) {
+			positions = append(positions, pos)
+		}
+	}
+	slices.Sort(positions)
+	// The user's primary position first.
+	if i := slices.Index(positions, primary); i > 0 {
+		positions = append([]sim.ControlPosition{primary}, slices.Delete(positions, i, i+1)...)
+	}
+	for _, pos := range positions {
+		ctrl := c.State.Controllers[pos]
+		if ctrl == nil || ctrl.Frequency == 0 {
+			continue
+		}
+		mine := c.State.UserControlsPosition(pos)
+		add(keyUpControllerFacility(ctrl, c.State.Facility), keyUpControllerLine{
+			id:        ctrl.ERAMID(),
+			name:      keyUpControllerName(ctrl),
+			freq:      fmt.Sprintf("%.3f", float32(ctrl.Frequency)/1000),
+			tooltip:   ctrl.Callsign + " (" + ctrl.RadioName + ")",
+			mine:      mine,
+			secondary: mine && pos != primary,
+		})
+	}
+	for _, t := range keyUpTowerLines {
+		if _, ok := c.State.Airports[t.airport]; ok {
+			add(t.facility, keyUpControllerLine{name: "Local", freq: t.freq, tooltip: t.facility + "_TWR"})
+		}
+	}
+	// The user's facility first, then center, then the rest.
+	rank := func(f string) int {
+		switch {
+		case len(groups[f]) > 0 && groups[f][0].mine:
+			return 0
+		case f == "ZME":
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(order, func(a, b string) int { return rank(a) - rank(b) })
+
+	applyPinWindowClass(keyUpControllersTitle, config, p)
+	imgui.SetNextWindowSizeV(imgui.Vec2{X: 330, Y: 300}, imgui.CondFirstUseEver)
+	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: 220, Y: 80}, imgui.Vec2{X: 4096, Y: 4096})
+	if font := config.MessagesWindow.font; font != nil {
+		gui.PushFont(font)
+		defer gui.PopFont()
+	}
+	imgui.PushStyleColorVec4(imgui.ColWindowBg, imgui.Vec4{X: 0, Y: 0, Z: 0, W: 1})
+	defer imgui.PopStyleColor()
+	show := true
+	imgui.BeginV(keyUpControllersTitle, &show, 0)
+	drawPinButton(keyUpControllersTitle, config.UnpinnedWindows, p)
+
+	cyan := imgui.Vec4{X: 0.20, Y: 0.85, Z: 0.95, W: 1}
+	white := imgui.Vec4{X: 0.92, Y: 0.92, Z: 0.92, W: 1}
+	blue := imgui.Vec4{X: 0.35, Y: 0.65, Z: 1.0, W: 1}
+	gray := imgui.Vec4{X: 0.45, Y: 0.45, Z: 0.45, W: 1}
+	dl := imgui.WindowDrawList()
+	for gi, fac := range order {
+		if gi > 0 {
+			imgui.Spacing()
+		}
+		folded := keyUpControllersFolded[fac]
+		head := "    " + fac
+		if n, ok := keyUpFacilityNames[fac]; ok {
+			head += " - " + n
+		}
+		if folded {
+			head += fmt.Sprintf(" (%d)", len(groups[fac]))
+		}
+		imgui.PushStyleColorVec4(imgui.ColText, cyan)
+		if imgui.SelectableBool(head + "##ctl" + fac) {
+			keyUpControllersFolded[fac] = !folded
+		}
+		imgui.PopStyleColor()
+		// The arrow: up while open, down while folded, as in CRC.
+		{
+			mn, mx := imgui.ItemRectMin(), imgui.ItemRectMax()
+			h := mx.Y - mn.Y
+			cx, cy, r := mn.X+h*0.45, mn.Y+h/2, h*0.22
+			col := imgui.ColorConvertFloat4ToU32(cyan)
+			if folded {
+				dl.AddTriangleFilled(imgui.Vec2{X: cx - r, Y: cy - r*0.6}, imgui.Vec2{X: cx + r, Y: cy - r*0.6}, imgui.Vec2{X: cx, Y: cy + r*0.8}, col)
+			} else {
+				dl.AddTriangleFilled(imgui.Vec2{X: cx - r, Y: cy + r*0.6}, imgui.Vec2{X: cx, Y: cy - r*0.8}, imgui.Vec2{X: cx + r, Y: cy + r*0.6}, col)
+			}
+		}
+		if folded {
+			continue
+		}
+		for _, l := range groups[fac] {
+			col := white
+			if l.mine {
+				col = blue
+			}
+			if l.secondary {
+				col.W = 0.7
+			}
+			rowMin := imgui.CursorScreenPos()
+			right := rowMin.X + imgui.ContentRegionAvail().X
+			imgui.PushStyleColorVec4(imgui.ColText, col)
+			imgui.Indent()
+			imgui.TextUnformatted(fmt.Sprintf("%-4s", l.id))
+			imgui.SameLineV(0, 6)
+			imgui.TextUnformatted(l.name)
+			nameEnd := imgui.ItemRectMax().X
+			freqW := imgui.CalcTextSize(l.freq).X
+			imgui.SameLineV(0, 0)
+			imgui.SetCursorScreenPos(imgui.Vec2{X: right - freqW, Y: imgui.CursorScreenPos().Y})
+			imgui.TextUnformatted(l.freq)
+			y := imgui.ItemRectMax().Y - 3
+			imgui.Unindent()
+			imgui.PopStyleColor()
+			// The dotted line between the name and the frequency.
+			for x := nameEnd + 6; x < right-freqW-6; x += 4 {
+				dl.AddRectFilled(imgui.Vec2{X: x, Y: y}, imgui.Vec2{X: x + 1, Y: y + 1}, imgui.ColorConvertFloat4ToU32(gray))
+			}
+			if l.tooltip != "" && imgui.IsMouseHoveringRect(rowMin, imgui.Vec2{X: right, Y: y + 3}) {
+				imgui.SetTooltip(l.tooltip)
+			}
+		}
+	}
+	imgui.End()
+	if !show {
+		config.KeyUpShowControllers = false
+	}
+}

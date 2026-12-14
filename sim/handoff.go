@@ -506,6 +506,11 @@ func (s *Sim) PointOut(fromTCW TCW, acid ACID, toTCP TCP) error {
 			} else if octrl.IsExternal() && (fp.PlanType == LocalNonEnroute || fp.PlanType == RemoteNonEnroute) {
 				// Can't point out a local flight plan to an external facility.
 				return ErrIllegalTrackLocalFP
+			} else if fc := s.State.Controllers[s.State.PrimaryPositionForTCW(fromTCW)]; octrl.ERAMFacility && fc != nil && !fc.ERAMFacility {
+				// KeyUp: as in CRC, a STARS point out only goes to a
+				// controller in the same STARS system; center gets a point
+				// out on the landline (Sam, 12-12).
+				return av.ErrInvalidController
 			} else if s.State.TCWControlsPosition(fromTCW, toTCP) {
 				// Can't point out to ourself (including consolidated positions)
 				return av.ErrInvalidController

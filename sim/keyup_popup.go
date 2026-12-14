@@ -33,6 +33,7 @@ package sim
 // following himself later.
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -130,6 +131,9 @@ func (s *Sim) keyUpPopupSpawn() {
 	p.CallAt = now.Add(s.Rand.DurationRange(2*time.Minute, 5*time.Minute))
 	s.KeyUpNextPopup = now.Add(randomWait(rate, false, s.Rand))
 }
+
+// keyUpPopupLowShare is the share of pop-ups that fly below the MVA.
+const keyUpPopupLowShare = 0.33
 
 // keyUpRecentSatelliteDeparture finds a VFR aircraft that just took off
 // from one of the facility's airports to be a pop-up.
@@ -276,6 +280,15 @@ func (s *Sim) keyUpSpawnPopupAircraft() *Aircraft {
 	alt := alts[s.Rand.Intn(len(alts))]
 	if float32(alt) > perf.Ceiling {
 		alt = alts[0]
+	}
+	// KeyUp: one in three flies under the MVA, low below the clouds, and
+	// asks there: the controller asks about terrain and obstruction
+	// clearance first (7110.65 4-2-8; Sam, 12-12).
+	if s.Rand.Float32() < keyUpPopupLowShare {
+		mid := math.Point2LL{(entry[0] + destAP.Location[0]) / 2, (entry[1] + destAP.Location[1]) / 2}
+		if mva := min(s.keyUpMVA(entry), s.keyUpMVA(mid)); mva >= 2500 {
+			alt = max((mva-500)/500*500, 2000)
+		}
 	}
 	speed := min(perf.Speed.CruiseTAS*0.9, 230)
 	if speed <= 0 {
@@ -530,15 +543,7 @@ func (s *Sim) keyUpPopupCommand(ac *Aircraft, command string) (intent speech.Com
 	case command == "CXLR" && p.LayerCalled && !p.LayerAcked:
 		// "IFR cancellation received": VFR again, still on flight
 		// following unless the controller ends it.
-		p.LayerAcked = true
-		ac.FlightRules = av.FlightRulesVFR
-		if ac.FlightPlan != nil {
-			ac.FlightPlan.Rules = av.FlightRulesVFR
-		}
-		// No IFR arrival any more: it flies to its field VFR, and KeyUp
-		// brings it down there once it is off the frequency.
-		ac.TypeOfFlight = av.FlightTypeOverflight
-		ac.RequestedFlightFollowing = true
+		keyUpLayerCancel(ac)
 		return say("[roger|roger, thanks]"), true, nil
 
 	case strings.HasPrefix(command, "RVF?") && p.Requested && ac.IsAirborne():
@@ -728,9 +733,51 @@ func (ac *Aircraft) keyUpVFRToAirport() bool {
 	return ac.FlightRules == av.FlightRulesVFR && ac.ArrivalAirport != "" && ac.IsAirborne()
 }
 
+// keyUpLayerCancelTaken: a pop-up that cancelled IFR on top and is
+// answered with "squawk VFR", "radar service terminated", a frequency
+// change or "roger" before "IFR cancellation received" was understood has
+// its cancellation taken all the same, with a coach hint, so that the
+// rest of the transmission is for a VFR aircraft (Sam, 12-12: N4FU said
+// "unable, we haven't been given an approach").
+func (s *Sim) keyUpLayerCancelTaken(tcw TCW, callsign av.ADSBCallsign, commands []string) []string {
+	ac, ok := s.Aircraft[callsign]
+	if !ok {
+		return commands
+	}
+	p := &ac.KeyUp.Popup
+	if !p.LayerCalled || p.LayerAcked || ac.FlightRules != av.FlightRulesIFR || slices.Contains(commands, "CXLR") {
+		return commands
+	}
+	if !slices.ContainsFunc(commands, func(c string) bool {
+		return c == "SQ1200" || c == "RST" || c == "ADV" || c == "FC" || c == "ROGER"
+	}) {
+		return commands
+	}
+	if tcp, ok := s.keyUpWithHuman(ac); ok {
+		s.keyUpCoachHint(tcp, string(ac.ADSBCallsign)+": answer the cancellation with \"IFR cancellation received\" "+
+			"first (7110.65 4-2-10); it was taken as cancelled")
+	}
+	keyUpLayerCancel(ac)
+	return slices.DeleteFunc(commands, func(c string) bool { return c == "ROGER" })
+}
+
+// keyUpLayerCancel makes a pop-up that cancelled IFR on top VFR again,
+// still on flight following unless the controller ends it.
+func keyUpLayerCancel(ac *Aircraft) {
+	ac.KeyUp.Popup.LayerAcked = true
+	ac.FlightRules = av.FlightRulesVFR
+	if ac.FlightPlan != nil {
+		ac.FlightPlan.Rules = av.FlightRulesVFR
+	}
+	// No IFR arrival any more: it flies to its field VFR, and KeyUp
+	// brings it down there once it is off the frequency.
+	ac.TypeOfFlight = av.FlightTypeOverflight
+	ac.RequestedFlightFollowing = true
+}
+
 // keyUpVFRTermination: to a VFR aircraft on flight following, "squawk
-// VFR, frequency change approved" ends the service even when "radar
-// service terminated" was not understood; it is run as "radar service
+// VFR" (with "frequency change approved" or without) ends the service even
+// when "radar service terminated" was not understood; it is run as "radar service
 // terminated", which sets the code and lets the pilot go.
 func (s *Sim) keyUpVFRTermination(callsign av.ADSBCallsign, commands []string) []string {
 	ac, ok := s.Aircraft[callsign]
@@ -745,7 +792,10 @@ func (s *Sim) keyUpVFRTermination(callsign av.ADSBCallsign, commands []string) [
 		}
 		return false
 	}
-	terminating := has("SQ1200") && (has("ADV") || has("FC"))
+	// "Squawk VFR" alone ends the service too (Sam, 12-12: "radar service
+	// terminated" is often misheard, and the rest of the transmission with
+	// it).
+	terminating := has("SQ1200")
 	if !terminating && !has("RST") {
 		return commands
 	}

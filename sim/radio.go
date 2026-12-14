@@ -459,6 +459,11 @@ func (s *Sim) nextContact(positions []TCP) *PendingContact {
 	// would be unrealistic for a third party to key up in the middle of an
 	// exchange the controller just initiated. Prefer a ready response, then
 	// fall back to initial check-ins.
+	// KeyUp: center and the towers on the landline first: they answer
+	// the controller, who is waiting for them (Sam, 12-12).
+	if pc := s.readyMatching(positions, PendingTransmissionType.keyUpTower); pc != nil {
+		return pc
+	}
 	if pc := s.readyMatching(positions, func(t PendingTransmissionType) bool { return !t.isInitialCheckIn() }); pc != nil {
 		return pc
 	}

@@ -9,7 +9,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	av "github.com/mmp/vice/aviation"
@@ -181,17 +180,6 @@ type vfrPositionReference struct {
 	Location    math.Point2LL
 }
 
-// isReferenceAirport reports whether a database airport is one a pilot might
-// name in a position report: it must come from the CIFP, which is what gives
-// it runways, and not be a heliport or a minor strip.
-func isReferenceAirport(ap db.Airport) bool {
-	if ap.Name == "" || len(ap.Runways) == 0 {
-		return false
-	}
-	return !slices.ContainsFunc([]string{"Airstrip", "Airpark", "Balloonport", "Base", "Field", "Heliport", "Helistop", "Helipad", "Strip"},
-		func(s string) bool { return strings.HasSuffix(ap.Name, s) })
-}
-
 // vfrPositionReference chooses the point a VFR pilot reports their position
 // relative to. A point the controller knows well beats a nearer obscure
 // one: the departure airport, the scenario's reporting points, and then the
@@ -247,14 +235,10 @@ func (s *Sim) vfrPositionReference(ac *Aircraft) vfrPositionReference {
 		return ref
 	}
 
-	database := func(yield func(vfrPositionReference) bool) {
-		for icao, ap := range db.DB.Airports {
-			if isReferenceAirport(ap) && !yield(vfrPositionReference{Airport: icao, Location: ap.Location}) {
-				return
-			}
-		}
-	}
-	if ref, _, ok := closest(database); ok {
+	// KeyUp: farther out, the nearest of the scenario's airports, never
+	// an airport outside the TRACON the controller does not know (Sam,
+	// 12-12: "14 miles South of 0KY1").
+	if ref, _, ok := closest(scenario); ok {
 		return ref
 	}
 	return dep

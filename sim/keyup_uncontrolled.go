@@ -87,6 +87,8 @@ type KeyUpArrival struct {
 	EFC string
 	// Center is the aircraft's APREQ with center (keyup_center.go).
 	Center KeyUpCenter
+	// Rubric is what the OTS rubric checks keep (keyup_rubric.go).
+	Rubric KeyUpRubric
 
 	// AdvisoryApproved is set once the controller approved the change to
 	// the advisory frequency.
@@ -210,6 +212,26 @@ func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (i
 		}
 	}
 	switch {
+	case command == "LAA" || command == "TAL":
+		// "Low altitude alert, check your altitude immediately" / "traffic
+		// alert": the coach notes it (keyup_rubric.go); the pilot acts on
+		// the instructions with it.
+		ac, ok := s.Aircraft[callsign]
+		if !ok {
+			return nil, true, av.ErrNoAircraftForCallsign
+		}
+		if command == "LAA" {
+			ac.KeyUp.Rubric.LowAltSaidAt = s.State.SimTime
+			return keyUpSayIntent{Text: "[checking our altitude|checking altitude now|roger, checking]"}, true, nil
+		}
+		ac.KeyUp.Rubric.TrafficAlertSaidAt, ac.KeyUp.Rubric.TrafficCalledAt = s.State.SimTime, s.State.SimTime
+		return nil, true, nil
+
+	case strings.HasPrefix(command, "EFC+"):
+		// "Expect further clearance in 10 minutes".
+		intent, err = s.keyUpEFCIn(tcw, callsign, command[4:])
+		return intent, true, err
+
 	case strings.HasPrefix(command, "EFC") && len(command) == 7:
 		// "Expect further clearance 1530" (7110.65 4-6-4): the pilot
 		// reads it back.
@@ -483,6 +505,7 @@ func (s *Sim) keyUpHoldLanded(ac *Aircraft) bool {
 func (s *Sim) keyUpUpdate() {
 	now := s.State.SimTime
 	s.keyUpPopupSpawn()
+	s.keyUpRubricUpdate()
 	for _, callsign := range util.SortedMapKeys(s.Aircraft) {
 		ac, ok := s.Aircraft[callsign]
 		if !ok {

@@ -367,6 +367,7 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 
 		keyUpDrawFlightPlanWindow(controlClient, config, p) // KeyUp
 		keyUpDrawCoachWindow(config, p)                     // KeyUp
+		keyUpDrawControllerList(controlClient, config, p)   // KeyUp
 	}
 
 	for _, event := range events {

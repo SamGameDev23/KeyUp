@@ -103,6 +103,32 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-12 (afternoon): Fixes after testing build C, and checks from
+  Sam's OTS rubric. New files sim/keyup_rubric.go (coach checks: safety
+  alerts, an altitude below the MVA, a vector off a procedure without an
+  altitude, loss of separation, traffic not called, traffic at an airport
+  without a tower with an approach clearance, leaving the airspace without
+  a handoff, switching before the handoff was accepted) and
+  cmd/vice/keyup_controllers.go (a controller list as CRC's, Ctrl+L, with
+  the vNAS position names). One pop-up in three flies below the MVA
+  (sim/keyup_popup.go). The landline goes to a tower that is waiting for
+  an answer or is told "released"/"hold", and otherwise to center; center's
+  name and "APREQ" are understood as speech recognition hears them, an
+  altitude in words and an approach are restated, center's answers come
+  before pilot calls and an old one is dropped (client/keyup_landline.go,
+  sim/keyup_center.go, sim/radio.go, sim/state.go). A STARS point out to
+  center is refused, as in CRC (sim/handoff.go). "Radar service
+  terminated" and "frequency change approved" as they are misheard, "squawk
+  VFR" alone ends flight following, "expect further clearance in 10
+  minutes", "low altitude alert", an altimeter setting without the word
+  "altimeter" (speech/stt/phraseology_keyup.go, sim/keyup_coach.go,
+  sim/command_run.go); a pop-up that cancelled IFR on top and is answered
+  without "IFR cancellation received" is taken as cancelled, with a hint;
+  "VFR070" is VFR/070 in the flight plan window and ALT is wider
+  (cmd/vice/keyup_fpwindow.go); a flight following request names only
+  airports of the scenario (sim/vfr.go). Changes to sim/sim.go,
+  sim/update.go, sim/keyup_uncontrolled.go, cmd/vice/ui.go,
+  cmd/vice/config.go and cmd/vice/settings.go hook these in.
 - 2026-12-12: Build C, part 1: holds (7110.65 4-6-4). "Expect further
   clearance 1530" (also "EFC 1530") is understood and read back
   (speech/stt/phraseology_keyup.go, sim/keyup_coach.go,

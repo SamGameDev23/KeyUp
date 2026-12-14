@@ -138,7 +138,9 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 		}
 	}
 
-	commands = s.keyUpVFRTermination(callsign, commands) // KeyUp
+	commands = s.keyUpLayerCancelTaken(tcw, callsign, commands) // KeyUp
+	commands = s.keyUpVFRTermination(callsign, commands)        // KeyUp
+	commands = keyUpMVAStated(commands, transcript)             // KeyUp
 
 	// The readback and the record of the transmission keep the spoken
 	// order, whatever order the commands run in.

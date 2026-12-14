@@ -24,7 +24,9 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/rand"
@@ -71,6 +73,9 @@ type keyUpCoachState struct {
 	// associated is set when the aircraft had a track (flight
 	// following).
 	associated bool
+	// onVia is set when it was flying its procedure's altitudes (climb
+	// via, descend via) with no altitude assigned.
+	onVia bool
 }
 
 var keyUpVectorRe = regexp.MustCompile(`^(H[0-9]{0,3}|[LR][0-9]{1,3}D?)$`)
@@ -96,6 +101,7 @@ func (s *Sim) keyUpCoachBefore(tcw TCW, callsign av.ADSBCallsign, transcript str
 		tcp:          tcp,
 		altitude:     ac.Altitude(),
 		associated:   ac.IsAssociated(),
+		onVia:        ac.Nav.Altitude.Assigned == nil && ac.Nav.Altitude.Cleared != nil,
 	}
 }
 
@@ -146,6 +152,7 @@ func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, execu
 	s.keyUpPopupCoach(ac, before.tcp, executed, before.altitude)
 	s.keyUpFlightFollowingCoach(ac, before, executed)
 	s.keyUpHoldCoach(ac, before.tcp, executed, said)
+	s.keyUpRubricCoach(ac, before, executed, said)
 
 	// The purpose of the first vector off the route (5-6-2).
 	clearance := slices.ContainsFunc(executed, func(c string) bool { return strings.HasPrefix(c, "CLRT") })
@@ -290,6 +297,24 @@ func (s *Sim) keyUpEFC(tcw TCW, callsign av.ADSBCallsign, hhmm string) (speech.C
 				spoken = append(spoken, words[d-'0'])
 			}
 			return keyUpSayIntent{Text: "[expect further clearance|EFC|further clearance] " + strings.Join(spoken, " ")}
+		})
+}
+
+// keyUpEFCIn is "expect further clearance in 10 minutes": the pilot
+// reads the minutes back; the EFC kept is the clock time it comes to.
+func (s *Sim) keyUpEFCIn(tcw TCW, callsign av.ADSBCallsign, minutes string) (speech.CommandIntent, error) {
+	n, err := strconv.Atoi(minutes)
+	if err != nil || n <= 0 || n > 120 {
+		return nil, ErrInvalidCommandSyntax
+	}
+	return s.dispatchControlledAircraftCommand(tcw, callsign,
+		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
+			ac.KeyUp.EFC = s.State.SimTime.Add(time.Duration(n) * time.Minute).Time().UTC().Format("1504")
+			unit := "minutes"
+			if n == 1 {
+				unit = "minute"
+			}
+			return keyUpSayIntent{Text: "[expect further clearance|EFC|further clearance] in " + strconv.Itoa(n) + " " + unit}
 		})
 }
 
