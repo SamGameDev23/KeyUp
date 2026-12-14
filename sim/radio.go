@@ -540,6 +540,7 @@ func (s *Sim) TakePilotTransmission(tcw TCW, pt PilotTransmission) bool {
 	if s.keyUpCallOutOfDate(*pc, pt) {
 		return false // the client gets it again, as the pilot would say it now
 	}
+	s.keyUpRequestSaid(pc.Type) // KeyUp
 	s.deliverContact(*pc, pt)
 	return true
 }

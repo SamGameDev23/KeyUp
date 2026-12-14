@@ -109,7 +109,7 @@ func (s *Sim) keyUpPopupSpawn() {
 		return
 	}
 	if s.KeyUpNextPopup.IsZero() {
-		s.KeyUpNextPopup = now.Add(randomInitialWait(rate, s.Rand))
+		s.KeyUpNextPopup = now.Add(s.keyUpFirstRequestWait(rate))
 		return
 	}
 	if now.Before(s.KeyUpNextPopup) {
@@ -487,11 +487,12 @@ func (s *Sim) keyUpPopupCommand(ac *Aircraft, command string) (intent speech.Com
 		s.enqueuePilotTransmission(ac.ADSBCallsign, TCP(ac.ControllerFrequency), PendingTransmissionPopupDetails)
 		return nil, true, nil
 
-	case strings.HasPrefix(command, "TOC") && p.Requested && !p.Cleared:
+	case strings.HasPrefix(command, "TOC") && p.Requested:
 		// "Are you able to maintain your own terrain and obstruction
-		// clearance until reaching 3,000?" — three in four can.
+		// clearance until reaching 3,000?" — three in four can. Asked after
+		// the clearance (Sam, 14-12), it can: it took the clearance.
 		p.TerrainAsked = true
-		p.Able = s.Rand.Float32() < 0.75
+		p.Able = p.Cleared || s.Rand.Float32() < 0.75
 		if p.Able {
 			return say("[affirmative|yes, we can do that|able|affirmative, we can maintain our own terrain clearance]"), true, nil
 		}

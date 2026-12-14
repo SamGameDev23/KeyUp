@@ -187,6 +187,7 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 		}
 	}
 	intents = slices.DeleteFunc(intents, func(intent speech.CommandIntent) bool { return intent == nil })
+	keyUpHoldSideReadback(intents, transcript) // KeyUp
 	var executed []string
 	for i, command := range commands {
 		if ran[i] {

@@ -19,9 +19,10 @@ package sim
 //
 // The client (client/keyup_landline.go) turns what is said on the landline
 // into the commands ZLCALL, ZLAPREQ[/C110][/DSYI][/PRNAV.36], ZLPO and
-// ZLSAY. A point out with STARS to center is refused, as in CRC: STARS
-// point outs go only to controllers in the same STARS system
-// (sim/handoff.go). Center speaks in its own voice, like the towers.
+// ZLSAY. A point out with STARS goes to a center that is online (in the
+// BNA overlay only Razorback, C22) and is accepted, or one in twenty
+// refused; see keyUpCenterPointOut. Center speaks in its own voice, like
+// the towers.
 
 import (
 	"fmt"
@@ -317,6 +318,40 @@ func (s *Sim) keyUpCenterUpdate(ac *Aircraft) {
 				"and switch him to their frequency", ac.ADSBCallsign, s.keyUpCenterName()))
 		}
 	}
+}
+
+// keyUpCenterPointOut is center taking a point out made with STARS; it
+// reports whether center keeps it (accepted is false when center refuses
+// it, one in twenty). An APREQ waiting for the point out gets its answer.
+func (s *Sim) keyUpCenterPointOut(fp *FlightPlan, po PointOut) (handled, accepted bool) {
+	if !s.keyUpIsCenter(po.ToController) {
+		return false, false
+	}
+	ac := s.keyUpAircraftForFP(fp)
+	if ac != nil && ac.KeyUp.Center.Phase == centerWaitPointOut {
+		if tcp := TCP(ac.ControllerFrequency); !s.isVirtualController(tcp) {
+			s.keyUpCenterApproved(ac, tcp, ac.ADSBCallsign, "")
+		}
+		ac.KeyUp.Rubric.PointedOut = true
+		return true, true
+	}
+	if s.Rand.Float32() < 0.05 {
+		return true, false
+	}
+	if ac != nil {
+		ac.KeyUp.Rubric.PointedOut = true
+	}
+	return true, true
+}
+
+// keyUpAircraftForFP is the aircraft with the flight plan fp.
+func (s *Sim) keyUpAircraftForFP(fp *FlightPlan) *Aircraft {
+	for _, ac := range util.SortedMap(s.Aircraft) {
+		if ac.FlightPlan == fp || ac.FlightPlan != nil && ac.FlightPlan.ACID == fp.ACID {
+			return ac
+		}
+	}
+	return nil
 }
 
 // keyUpLandlineOnly reports whether a transmission was only said to center

@@ -140,8 +140,8 @@ func (s *Sim) possiblyRequestFlightFollowing() {
 	if s.prespawn || s.State.SimTime.Before(s.NextVFFRequest) {
 		return
 	}
-	if !s.KeyUpLastRequest.IsZero() && s.State.SimTime.Sub(s.KeyUpLastRequest) < keyUpRequestSpacing {
-		// KeyUp: not right after another request.
+	if !s.KeyUpLastRequest.IsZero() && s.State.SimTime.Sub(s.KeyUpLastRequest) < keyUpRequestSpacing || s.keyUpRequestWaiting() {
+		// KeyUp: not right after another request, nor while one waits.
 		s.NextVFFRequest = s.KeyUpLastRequest.Add(keyUpRequestSpacing)
 		return
 	}

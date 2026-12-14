@@ -283,9 +283,10 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("[the] altimeter [setting] [is] {altimeter_setting}", altimeter)
 	// "Nashville two niner niner seven" with "altimeter" lost, the name
 	// misheard too ("national"; Sam, 12-12): not a direct to Nashville.
-	p.command("[the] {facility_word} {altimeter_setting}", altimeter)
-	p.command("[the] {airport} [airport] {altimeter_setting}", altimeter)
-	p.command("{misheard_words} [altimeter] {altimeter_setting}", altimeter)
+	// A rule needs a word to anchor on; slots alone are never read (Sam,
+	// 14-12: "nashville ah three zero one four" gave nothing).
+	p.command("nashville|national|nash|nashfield|natal|nato [ah|uh|um] [altimeter] {altimeter_setting}", altimeter)
+	p.command("altimeters|altimeter's|meter|setting [ah|uh|um] {altimeter_setting}", altimeter)
 
 	// "Nashville Approach" heard as another word: "departing approach",
 	// "national approach".

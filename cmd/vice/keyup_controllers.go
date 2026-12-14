@@ -46,7 +46,7 @@ var keyUpPositionNames = map[string]string{
 
 // keyUpFacilityNames are the names of the facilities as CRC heads them.
 var keyUpFacilityNames = map[string]string{
-	"BNA": "Nashville TRACON",
+	"BNA": "Nashville TRACON/ATCT",
 	"ZME": "Memphis ARTCC",
 	"HOP": "Campbell RAPCON",
 	"MQY": "Smyrna ATCT",
@@ -59,10 +59,12 @@ var keyUpFacilityNames = map[string]string{
 var keyUpTowerLines = []struct {
 	airport  av.ICAOAirportCode
 	facility string
+	id, name string
 	freq     string
 }{
-	{"KMQY", "MQY", "118.500"},
-	{"KJWN", "JWN", "119.450"},
+	{"KBNA", "BNA", "1T", "Local 1", "118.600"}, // in the BNA group, below the TRACON
+	{"KMQY", "MQY", "", "Local", "118.500"},
+	{"KJWN", "JWN", "", "Local", "119.450"},
 }
 
 type keyUpControllerLine struct {
@@ -70,7 +72,10 @@ type keyUpControllerLine struct {
 	mine, secondary         bool
 }
 
-var keyUpControllersFolded = map[string]bool{}
+var (
+	keyUpControllersFolded = map[string]bool{}
+	keyUpControllersFont   *gui.Font
+)
 
 // keyUpControllerFacility is the facility a controller belongs to: the
 // first part of its callsign ("BNA_X_DEP", "ZME 22 Razorback").
@@ -146,16 +151,21 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 		})
 	}
 	for _, t := range keyUpTowerLines {
-		if _, ok := c.State.Airports[t.airport]; ok {
-			add(t.facility, keyUpControllerLine{name: "Local", freq: t.freq, tooltip: t.facility + "_TWR"})
+		if _, ok := c.State.Airports[t.airport]; !ok {
+			continue
 		}
+		if t.id != "" && slices.ContainsFunc(groups[t.facility], func(l keyUpControllerLine) bool { return l.id == t.id }) {
+			continue
+		}
+		add(t.facility, keyUpControllerLine{id: t.id, name: t.name, freq: t.freq, tooltip: t.facility + "_TWR"})
 	}
-	// The user's facility first, then center, then the rest.
+	// Center first, then the user's facility, then the towers (Sam,
+	// 14-12).
 	rank := func(f string) int {
 		switch {
-		case len(groups[f]) > 0 && groups[f][0].mine:
-			return 0
 		case f == "ZME":
+			return 0
+		case len(groups[f]) > 0 && groups[f][0].mine:
 			return 1
 		}
 		return 2
@@ -163,10 +173,16 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 	slices.SortStableFunc(order, func(a, b string) int { return rank(a) - rank(b) })
 
 	applyPinWindowClass(keyUpControllersTitle, config, p)
-	imgui.SetNextWindowSizeV(imgui.Vec2{X: 330, Y: 300}, imgui.CondFirstUseEver)
-	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: 220, Y: 80}, imgui.Vec2{X: 4096, Y: 4096})
-	if font := config.MessagesWindow.font; font != nil {
-		gui.PushFont(font)
+	imgui.SetNextWindowSizeV(imgui.Vec2{X: 280, Y: 260}, imgui.CondFirstUseEver)
+	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: 200, Y: 60}, imgui.Vec2{X: 4096, Y: 4096})
+	// Small, as in CRC, so that more fits (Sam, 14-12).
+	if keyUpControllersFont == nil {
+		if keyUpControllersFont = gui.GetFont(gui.KeyUpUIFont, 12); keyUpControllersFont == nil {
+			keyUpControllersFont = gui.GetFont(gui.Fonts.RobotoRegular, 12)
+		}
+	}
+	if keyUpControllersFont != nil {
+		gui.PushFont(keyUpControllersFont)
 		defer gui.PopFont()
 	}
 	imgui.PushStyleColorVec4(imgui.ColWindowBg, imgui.Vec4{X: 0, Y: 0, Z: 0, W: 1})
@@ -220,25 +236,35 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 			if l.secondary {
 				col.W = 0.7
 			}
+			// The row is drawn, not laid out, so that a narrow window cuts
+			// the name instead of pushing the frequency over it (Sam,
+			// 14-12).
 			rowMin := imgui.CursorScreenPos()
 			right := rowMin.X + imgui.ContentRegionAvail().X
-			imgui.PushStyleColorVec4(imgui.ColText, col)
-			imgui.Indent()
-			imgui.TextUnformatted(fmt.Sprintf("%-4s", l.id))
-			imgui.SameLineV(0, 6)
-			imgui.TextUnformatted(l.name)
-			nameEnd := imgui.ItemRectMax().X
+			lineH := imgui.TextLineHeight()
+			ccol := imgui.ColorConvertFloat4ToU32(col)
+			x := rowMin.X + 14
+			dl.AddTextVec2(imgui.Vec2{X: x, Y: rowMin.Y}, ccol, l.id)
+			x += imgui.CalcTextSize("WWW").X
 			freqW := imgui.CalcTextSize(l.freq).X
-			imgui.SameLineV(0, 0)
-			imgui.SetCursorScreenPos(imgui.Vec2{X: right - freqW, Y: imgui.CursorScreenPos().Y})
-			imgui.TextUnformatted(l.freq)
-			y := imgui.ItemRectMax().Y - 3
-			imgui.Unindent()
-			imgui.PopStyleColor()
-			// The dotted line between the name and the frequency.
-			for x := nameEnd + 6; x < right-freqW-6; x += 4 {
-				dl.AddRectFilled(imgui.Vec2{X: x, Y: y}, imgui.Vec2{X: x + 1, Y: y + 1}, imgui.ColorConvertFloat4ToU32(gray))
+			dl.AddTextVec2(imgui.Vec2{X: right - freqW, Y: rowMin.Y}, ccol, l.freq)
+			name := l.name
+			room := right - freqW - 8 - x
+			for name != "" && imgui.CalcTextSize(name).X > room {
+				name = strings.TrimSuffix(name[:len(name)-1], " ")
+				if name != "" && imgui.CalcTextSize(name+"...").X <= room {
+					name += "..."
+					break
+				}
 			}
+			dl.AddTextVec2(imgui.Vec2{X: x, Y: rowMin.Y}, ccol, name)
+			nameEnd := x + imgui.CalcTextSize(name).X
+			y := rowMin.Y + lineH - 3
+			// The dotted line between the name and the frequency.
+			for dx := nameEnd + 5; dx < right-freqW-5; dx += 3 {
+				dl.AddRectFilled(imgui.Vec2{X: dx, Y: y}, imgui.Vec2{X: dx + 1, Y: y + 1}, imgui.ColorConvertFloat4ToU32(gray))
+			}
+			imgui.Dummy(imgui.Vec2{X: 1, Y: lineH})
 			if l.tooltip != "" && imgui.IsMouseHoveringRect(rowMin, imgui.Vec2{X: right, Y: y + 3}) {
 				imgui.SetTooltip(l.tooltip)
 			}

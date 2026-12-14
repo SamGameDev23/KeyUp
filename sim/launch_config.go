@@ -553,10 +553,10 @@ func (s *Sim) SetLaunchConfig(tcw TCW, lc LaunchConfig, published []traffic.Flig
 	}
 
 	if lc.KeyUpPopupRate != old.KeyUpPopupRate {
-		s.KeyUpNextPopup = s.State.SimTime.Add(randomInitialWait(float32(lc.KeyUpPopupRate), s.Rand))
+		s.KeyUpNextPopup = s.State.SimTime.Add(s.keyUpFirstRequestWait(float32(lc.KeyUpPopupRate)))
 	}
 	if lc.VFFRequestRate != old.VFFRequestRate {
-		s.NextVFFRequest = s.State.SimTime.Add(randomInitialWait(float32(lc.VFFRequestRate), s.Rand))
+		s.NextVFFRequest = s.State.SimTime.Add(s.keyUpFirstRequestWait(float32(lc.VFFRequestRate)))
 	}
 
 	if lc.EmergencyAircraftRate != old.EmergencyAircraftRate {

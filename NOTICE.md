@@ -103,6 +103,24 @@ the GNU Public License, Version 3."
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-14: Fixes after testing. One center: in the BNA overlay every
+  handoff, point out and landline call goes to Razorback (C22), and a STARS
+  point out goes to a center that is online (sim/handoff.go), accepted or
+  one in twenty refused, answering an APREQ that waited for it
+  (sim/update.go, sim/keyup_center.go). No "altitude until established"
+  question or coach hint for a visual approach, nor for KeyUp's commands
+  that start with C (sim/keyup_coach.go); no low altitude alert on a
+  visual approach (sim/aircraft.go, sim/keyup_rubric.go). The pilot reads
+  a hold back with the direction the controller said (sim/command_run.go).
+  A pop-up answers the terrain question after its clearance too
+  (sim/keyup_popup.go). "Nashville (ah) 3014" is an altimeter setting
+  (speech/stt/phraseology_keyup.go). The first pop-up or flight following
+  request comes within two minutes, and the spacing between requests runs
+  from when one is said; none is queued while another waits
+  (sim/keyup_centervfr.go, sim/vfr.go, sim/spawn.go, sim/launch_config.go,
+  sim/radio.go). The controller list has a smaller font, names cut short
+  rather than running into the frequency, center first and the BNA tower
+  (cmd/vice/keyup_controllers.go).
 - 2026-12-12 (afternoon): Fixes after testing build C, and checks from
   Sam's OTS rubric. New files sim/keyup_rubric.go (coach checks: safety
   alerts, an altitude below the MVA, a vector off a procedure without an

@@ -83,6 +83,13 @@ func (s *Sim) keyUpAhead(ac *Aircraft, secs float32) (math.Point2LL, float32) {
 	return p, ac.Altitude() + ac.Nav.FlightState.AltitudeRate*secs/60
 }
 
+// keyUpOnApproach reports whether ac is on an approach: cleared for one,
+// a visual included, or with a visual assigned (Sam, 14-12: a low
+// altitude alert on a visual approach).
+func keyUpOnApproach(ac *Aircraft) bool {
+	return ac.Nav.Approach.Cleared || strings.HasPrefix(ac.Nav.Approach.AssignedId, "_VIS")
+}
+
 // keyUpNearField reports whether ac is taking off or landing: low near its
 // departure or arrival airport.
 func keyUpNearField(ac *Aircraft) bool {
@@ -237,7 +244,7 @@ func (s *Sim) keyUpLowAltitudeCheck(ac *Aircraft, tcp TCP) {
 	now := s.State.SimTime
 	alert := false
 	mva := s.keyUpMVA(ac.Position())
-	if ac.FlightRules == av.FlightRulesIFR && !ac.Nav.Approach.Cleared && !keyUpNearField(ac) && ac.Mode == av.TransponderModeAltitude {
+	if ac.FlightRules == av.FlightRulesIFR && !keyUpOnApproach(ac) && !keyUpNearField(ac) && ac.Mode == av.TransponderModeAltitude {
 		ahead, altAhead := s.keyUpAhead(ac, 30)
 		mvaAhead := s.keyUpMVA(ahead)
 		climbing := ac.Nav.FlightState.AltitudeRate > 300
@@ -329,7 +336,7 @@ func (s *Sim) keyUpPairCheck(a, b *Aircraft, tcp TCP, pr *keyUpPair) {
 
 	visual := a.KeyUp.Rubric.VisualSepAt.After(now.Add(-10*time.Minute)) ||
 		b.KeyUp.Rubric.VisualSepAt.After(now.Add(-10*time.Minute))
-	approach := a.Nav.Approach.Cleared && b.Nav.Approach.Cleared && a.ArrivalAirport == b.ArrivalAirport
+	approach := keyUpOnApproach(a) && keyUpOnApproach(b) && a.ArrivalAirport == b.ArrivalAirport
 	exempt := visual || approach || keyUpNearField(a) || keyUpNearField(b)
 
 	if bothIFR && !exempt {

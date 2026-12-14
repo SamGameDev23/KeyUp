@@ -232,6 +232,17 @@ func (s *Sim) updateState() {
 		}
 		fp.PointOuts = util.FilterSlice(fp.PointOuts, func(po PointOut) bool {
 			if now.After(po.AcceptTime) && s.isVirtualController(po.ToController) {
+				// KeyUp: center takes the point out, or rarely refuses it,
+				// and answers an APREQ that waited for it (keyup_center.go).
+				if handled, accepted := s.keyUpCenterPointOut(fp, po); handled && !accepted {
+					s.eventStream.Post(Event{
+						Type:           RejectedPointOutEvent,
+						FromController: po.ToController,
+						ToController:   po.FromController,
+						ACID:           fp.ACID,
+					})
+					return false
+				}
 				// Note that "to" and "from" are swapped in the event, since the ack is coming from
 				// the "to" controller of the original point out.
 				s.eventStream.Post(Event{

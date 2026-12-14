@@ -259,11 +259,46 @@ const keyUpRequestSpacing = 2 * time.Minute
 // keyUpRequestMayCall reports whether a pilot may make a request now, and
 // if so counts it.
 func (s *Sim) keyUpRequestMayCall() bool {
-	if !s.KeyUpLastRequest.IsZero() && s.State.SimTime.Sub(s.KeyUpLastRequest) < keyUpRequestSpacing {
+	if !s.KeyUpLastRequest.IsZero() && s.State.SimTime.Sub(s.KeyUpLastRequest) < keyUpRequestSpacing || s.keyUpRequestWaiting() {
 		return false
 	}
 	s.KeyUpLastRequest = s.State.SimTime
 	return true
+}
+
+// keyUpRequestWaiting reports whether a request is queued and not said
+// yet: the next one waits for it (Sam, 14-12: after a pause two came at
+// once).
+func (s *Sim) keyUpRequestWaiting() bool {
+	for _, pcs := range s.PendingContacts {
+		for _, pc := range pcs {
+			switch pc.Type {
+			case PendingTransmissionFlightFollowingReq, PendingTransmissionFlightFollowingFull, PendingTransmissionPopupRequest:
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// keyUpRequestSaid starts the spacing to the next request when a request
+// is said, not when it was queued.
+func (s *Sim) keyUpRequestSaid(t PendingTransmissionType) {
+	switch t {
+	case PendingTransmissionFlightFollowingReq, PendingTransmissionFlightFollowingFull, PendingTransmissionPopupRequest:
+		s.KeyUpLastRequest = s.State.SimTime
+	}
+}
+
+// keyUpFirstRequestWait is the wait for the first pop-up or flight
+// following request after the start or a change of rate: soon, so the
+// session does not start with minutes of nothing (Sam, 14-12).
+func (s *Sim) keyUpFirstRequestWait(rate float32) time.Duration {
+	w := randomInitialWait(rate, s.Rand)
+	if rate > 0 {
+		w = min(w, s.Rand.DurationRange(30*time.Second, 2*time.Minute))
+	}
+	return w
 }
 
 // keyUpRequestMinDistance is how far from its destination an aircraft must

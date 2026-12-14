@@ -59,7 +59,7 @@ func (s *Sim) Prespawn() {
 
 	s.lastSimUpdateTime = time.Now()
 
-	s.NextVFFRequest = s.State.SimTime.Add(randomInitialWait(float32(s.State.LaunchConfig.VFFRequestRate), s.Rand))
+	s.NextVFFRequest = s.State.SimTime.Add(s.keyUpFirstRequestWait(float32(s.State.LaunchConfig.VFFRequestRate))) // KeyUp
 
 	if s.State.LaunchConfig.EmergencyAircraftRate > 0 {
 		delay := max(5*time.Minute, randomInitialWait(s.State.LaunchConfig.EmergencyAircraftRate, s.Rand))

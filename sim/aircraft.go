@@ -1159,6 +1159,11 @@ func (ac *Aircraft) ATPAVolume() *av.ATPAVolume {
 }
 
 func (ac *Aircraft) MVAsApply() bool {
+	// KeyUp: not on a visual approach either: it flies by sight below the
+	// MVA (Sam, 14-12: an LA on a visual).
+	if ac.Nav.Approach.Cleared && strings.HasPrefix(ac.Nav.Approach.AssignedId, "_VIS") {
+		return false
+	}
 	return !ac.OnApproach(true)
 }
 

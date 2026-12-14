@@ -165,10 +165,13 @@ func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, execu
 	}
 
 	// An approach clearance to an aircraft on a vector (5-9-4).
+	// Not a visual approach (no altitude until established, no fix on the
+	// final; Sam, 14-12), and not KeyUp's commands that start with C
+	// (CXLR, CLRT...), which the parser would take for approaches.
 	cleared := slices.ContainsFunc(executed, func(cmd string) bool {
-		_, _, ok := s.parseApproachClearance(cmd)
-		return ok
-	})
+		appr, _, ok := s.parseApproachClearance(cmd)
+		return ok && !strings.HasPrefix(appr, "_VIS") && cmd != "CXLR" && !strings.HasPrefix(cmd, "CLRT")
+	}) && ac.Nav.Approach.Cleared
 	if cleared && before.onHeading {
 		if !strings.Contains(said, "mile") {
 			s.keyUpCoachHint(before.tcp, fmt.Sprintf("%s: give the position from a fix on the final approach course, e.g. \"5 miles from JOPIV\" (7110.65 5-9-4)", callsign))
@@ -358,5 +361,23 @@ func (s *Sim) keyUpHoldCoach(ac *Aircraft, tcp TCP, executed []string, said stri
 	if len(missing) > 0 {
 		s.keyUpCoachHint(tcp, fmt.Sprintf("%s: the holding instruction is missing %s (7110.65 4-6-4)",
 			ac.ADSBCallsign, strings.Join(missing, ", ")))
+	}
+}
+
+var keyUpHoldSideRe = regexp.MustCompile(`\bhold (northeast|northwest|southeast|southwest|north|south|east|west)\b`)
+
+// keyUpHoldSideReadback has the pilot read a hold back with the direction
+// the controller said ("hold east"), not the one worked out from the
+// published hold's course ("northeast"; Sam, 14-12).
+func keyUpHoldSideReadback(intents []speech.CommandIntent, transcript string) {
+	m := keyUpHoldSideRe.FindStringSubmatch(strings.ToLower(transcript))
+	if m == nil {
+		return
+	}
+	for i, it := range intents {
+		if ni, ok := it.(speech.NavigationIntent); ok && ni.Type == speech.NavHold && ni.HoldSide != "" {
+			ni.HoldSide = m[1]
+			intents[i] = ni
+		}
 	}
 }
