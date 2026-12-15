@@ -42153,7 +42153,7 @@
             "RYYMN": "a15000"
           },
           "initial_controller": "C22",
-          "initial_altitude": 22000,
+          "initial_altitude": 24000,
           "initial_speed": 280,
           "expect_approach": "I2L",
           "is_rnav": true,
@@ -42248,7 +42248,7 @@
             "RYYMN": "a15000"
           },
           "initial_controller": "C22",
-          "initial_altitude": 22000,
+          "initial_altitude": 24000,
           "initial_speed": 280,
           "expect_approach": "I0R",
           "is_rnav": true,
@@ -42343,7 +42343,7 @@
             "RYYMN": "a15000"
           },
           "initial_controller": "C22",
-          "initial_altitude": 22000,
+          "initial_altitude": 24000,
           "initial_speed": 280,
           "expect_approach": "I2C",
           "is_rnav": true,
@@ -42550,7 +42550,7 @@
             "SWFFT": "a15000"
           },
           "initial_controller": "C22",
-          "initial_altitude": 21000,
+          "initial_altitude": 24000,
           "initial_speed": 280,
           "expect_approach": "I2R",
           "is_rnav": true,
@@ -42629,7 +42629,7 @@
             "SWFFT": "a15000"
           },
           "initial_controller": "C22",
-          "initial_altitude": 21000,
+          "initial_altitude": 24000,
           "initial_speed": 280,
           "expect_approach": "I0L",
           "is_rnav": true,
