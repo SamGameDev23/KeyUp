@@ -125,6 +125,43 @@ While controlling, all of Pixabay: music by Dmitrii Kolesnikov (the_mountain;
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-15 (night): Fixes after testing, and fixes from vice. The home
+  screen is less green. KBNA arrivals on CHSNE3, RYYMN4, PASLY5 and SWFFT3
+  appear about 10 NM before their handoff instead of up to 40 NM
+  (resources/scenarios/bna.json). Loss of separation: the scope glides in
+  more slowly, the distance is in a box under the two aircraft, and after
+  a rewind the scope shows the rewound traffic at once without history
+  (stars/keyup_los.go, stars/track.go). Coach: a hint when the altimeter is
+  given to an arrival that reported the ATIS (sim/keyup_altimeter.go); a
+  visual approach to an airport without a tower is "cleared visual
+  approach at the Lebanon airport", with a hint for a runway or a sequence
+  number (sim/keyup_uncontrolled.go, speech/stt/phraseology_keyup.go).
+  Departures from airports without a tower: a release time ("released in 3
+  minutes", "released at 1545"), a void time as a time of day, standby or
+  hold for release with the minutes to wait, now and then a missed void
+  time and a call for a new release, and the heading in the airborne call
+  (sim/keyup_departure.go; as in vice's own uncontrolled-airport support,
+  written into KeyUp's flow). Departures on a SID no longer ask for a direct
+  or get the coach's hint for it; a SID is no longer twice in a
+  departure's route (sim/spawn_departures.go). IFR clearance requests and
+  the towers' release requests are spaced with the pop-ups and flight
+  following requests, two minutes apart (sim/keyup_spacing.go, radio.go,
+  keyup_centervfr.go). From vice (Matt Pharr, 8-13 December 2026, applied
+  by hand without its tests): the resources-missing error lists where it
+  looked (util/resources.go), duplicate errors dropped (util/error.go),
+  "proceed direct, descend via" keeps the direct and "resume the STAR"
+  after a direct to its last fix (nav/join.go, nav/restriction.go), a
+  visual's direct to an approach fix flies along it (nav/approach.go,
+  nav/route.go, nav/visual.go), speech recognition improvements
+  (speech/stt: callsign hesitations and teen/tens, "disregard", "cleared
+  visual approach" without a runway, "descend via, except maintain", fixes
+  heard as two words or spelled, computer navigation fixes left out, a
+  crossing whose fix was lost, "until" distances, "N knots" as a speed;
+  aviation/db/arinc424.go, db.go mark computer navigation fixes), and STARS
+  datablock alignment, single radar target extents, the preview area kept
+  when a flight plan fails, the former owner's FDB after an automatic
+  transfer, and leader direction of external tracks (stars/fdb.go and
+  others).
 - 2026-12-15 (evening): Loss of separation and rewind (Sam, 15-12). KeyUp
   finds a loss of separation itself, apart from the conflict alert (new file
   sim/keyup_separation.go): IFR/IFR 3 NM or 1,000 ft (7110.65 5-5-4), 2.5 NM

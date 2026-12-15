@@ -74,6 +74,17 @@ type KeyUpDeparture struct {
 	Contacted   bool
 	VoidMinutes int
 	HasVoid     bool
+	// VoidAt is when the release is void if the aircraft is not off, and
+	// ReleaseAt the earliest it may go (7110.65 4-3-4; Matt Pharr's vice
+	// release times, typed into KeyUp's flow). Zero if none was given.
+	VoidAt, ReleaseAt Time
+	// VoidChecked is set once it is decided whether the pilot misses the
+	// void time (now and then, keyUpMissVoidChance); MissedVoid while the
+	// pilot calls for a new release.
+	VoidChecked, MissedVoid bool
+	// RecallAt is when a pilot told to stand by or hold for release at the
+	// runway calls ready again.
+	RecallAt Time
 	// What was in the clearance, for the coach's CRAFT check.
 	HasRoute, HasFrequency, HasSquawk bool
 
@@ -161,6 +172,13 @@ func (s *Sim) keyUpClearanceTransmission(ac *Aircraft) *speech.RadioTransmission
 // keyUpReadyTransmission is the pilot's call that it is ready to go.
 func (s *Sim) keyUpReadyTransmission(ac *Aircraft) *speech.RadioTransmission {
 	rwy := string(ac.DepartureRunway)
+	if ac.KeyUp.Dep.MissedVoid {
+		return speech.MakeContactTransmission(
+			"[we didn't make our void time at {airport}, request a new release|"+
+				"we weren't able to get off by the void time, request another release at {airport}|"+
+				"we missed our void time at {airport}, still holding short runway {rwy}, request new release]",
+			ac.DepartureAirport, ac.DepartureAirport, rwy)
+	}
 	return speech.MakeContactTransmission(
 		"[ready for departure runway {rwy} at {airport}, number one|holding short runway {rwy} at {airport}, ready to go, number one|"+
 			"number one runway {rwy} at {airport}, ready for release]",
@@ -171,18 +189,23 @@ func (s *Sim) keyUpReadyTransmission(ac *Aircraft) *speech.RadioTransmission {
 // its altitude most of the time, as vice's departures give it.
 func (s *Sim) keyUpAirborneTransmission(ac *Aircraft, id uint64) *speech.RadioTransmission {
 	d := &ac.KeyUp.Dep
+	rt := speech.MakeContactTransmission("[airborne {airport}|off {airport}|just departed {airport}]", ac.DepartureAirport)
+	// The heading it flies (Sam, 15-12, as in Matt Pharr's vice).
+	switch {
+	case d.Heading > 0:
+		rt.Add("[heading {hdg}|turning heading {hdg}|on a {hdg} heading]", d.Heading)
+	case d.Heading == -1:
+		rt.Add("runway heading")
+	}
 	if keyUpAirborneWithAltitude(id) {
 		alt := int(ac.Altitude()+50) / 100 * 100
-		target := d.Altitude
-		if target <= alt {
-			return speech.MakeContactTransmission("[airborne {airport}, passing {alt}|off {airport}, climbing through {alt}]",
-				ac.DepartureAirport, alt)
+		if target := d.Altitude; target > alt {
+			rt.Add("[passing {alt} for {alt}|climbing through {alt} for {alt}|{alt} climbing {alt}]", alt, target)
+		} else {
+			rt.Add("[passing {alt}|climbing through {alt}]", alt)
 		}
-		return speech.MakeContactTransmission(
-			"[airborne {airport}, passing {alt} for {alt}|off {airport}, climbing through {alt} for {alt}|just departed {airport}, {alt} climbing {alt}]",
-			ac.DepartureAirport, alt, target)
 	}
-	return speech.MakeContactTransmission("[airborne {airport}|off {airport}|just departed {airport}]", ac.DepartureAirport)
+	return rt
 }
 
 // keyUpDepartureCommand handles a command to an aircraft on the ground
@@ -291,8 +314,33 @@ func (s *Sim) keyUpRunGroundCommand(tcw TCW, ac *Aircraft, command string) (inte
 		d.HasSquawk = true // the pilot squawks it once airborne, as vice's departures do
 		return say("squawk {beacon}", code), true, nil
 
-	case command == "HFR":
-		return say("hold for release"), true, nil
+	case strings.HasPrefix(command, "HFR") || strings.HasPrefix(command, "STBY"):
+		// At the runway: the pilot waits and calls again after the delay
+		// given, or after five minutes (Sam, 15-12, as in Matt Pharr's
+		// vice). In the clearance it is just part of it.
+		hfr := strings.HasPrefix(command, "HFR")
+		n := keyUpCommandNumber(strings.TrimPrefix(strings.TrimPrefix(command, "HFR"), "STBY"))
+		if d.Phase == depReadyCalled || d.Phase == depReleased && ac.WaitingForLaunch {
+			if d.Phase == depReleased {
+				// A release taken back before the takeoff roll.
+				ac.ReleaseTime = s.State.SimTime.Add(24 * time.Hour)
+				d.Phase = depReadyCalled
+				s.setControllerFrequency(ac, d.TCP)
+			}
+			d.RecallAt = s.State.SimTime.Add(time.Duration(util.Select(n > 0, n, 5)) * time.Minute)
+			s.dropPendingContacts(ac.ADSBCallsign, PendingTransmissionReadyForDeparture)
+		}
+		switch {
+		case n > 0 && hfr:
+			m := keyUpMinutesWords(n)
+			return say("[hold for release, expect " + m + "|holding for release, " + m + "]"), true, nil
+		case n > 0:
+			m := keyUpMinutesWords(n)
+			return say("[standing by, " + m + "|roger, we'll wait " + m + "]"), true, nil
+		case hfr:
+			return say("hold for release"), true, nil
+		}
+		return say("[standing by|roger, standing by]"), true, nil
 
 	case command == "ADVRDY":
 		return say("[wilco|we'll advise ready|will call ready]"), true, nil
@@ -309,17 +357,53 @@ func (s *Sim) keyUpRunGroundCommand(tcw TCW, ac *Aircraft, command string) (inte
 		s.keyUpToAdvisory(ac)
 		return say("[frequency change approved|switching to advisory|over to advisory]"), true, nil
 
-	case command == "REL":
-		if err := s.ReleaseDeparture(tcw, callsign); err != nil {
+	case command == "REL" || strings.HasPrefix(command, "RELIN") || strings.HasPrefix(command, "RELAT"):
+		now := s.State.SimTime
+		var at Time
+		var readback speech.CommandIntent = say("[released for departure|released]")
+		if n := keyUpCommandNumber(strings.TrimPrefix(command, "RELIN")); strings.HasPrefix(command, "RELIN") && n > 0 {
+			at = now.Add(time.Duration(n) * time.Minute)
+			m := keyUpMinutesWords(n)
+			readback = say("[released in " + m + "|released for departure in " + m + "]")
+		} else if hhmm := strings.TrimPrefix(command, "RELAT"); strings.HasPrefix(command, "RELAT") && len(hhmm) == 4 {
+			at = keyUpNextZulu(now, keyUpCommandNumber(hhmm))
+			z := keyUpSpokenZulu(hhmm)
+			readback = say("[released at " + z + "|released for departure at " + z + "]")
+		}
+		if !at.IsZero() && !d.VoidAt.IsZero() && !d.VoidAt.After(at) {
+			return say("[unable, the void time is before our release time|say again, the void time is before the release time]"), true, nil
+		}
+		if ac.Released {
+			// Released again, after a missed void time or a release taken
+			// back: the pilot goes now (or at the release time).
+			ac.ReleaseTime = now
+		} else if err := s.ReleaseDeparture(tcw, callsign); err != nil {
 			return nil, true, err
 		}
-		d.Phase, d.ReleasedAt = depReleased, s.State.SimTime
-		return say("[released for departure|released]"), true, nil
+		if !at.IsZero() {
+			// Not before the release time: vice launches it its usual
+			// short while after ReleaseTime.
+			ac.ReleaseTime = at
+		}
+		d.Phase, d.ReleasedAt, d.ReleaseAt = depReleased, now, at
+		d.MissedVoid, d.VoidChecked, d.RecallAt = false, false, Time{}
+		if !d.HasVoid {
+			d.VoidAt = Time{}
+		}
+		return readback, true, nil
+
+	case strings.HasPrefix(command, "VOIDZ"):
+		hhmm := strings.TrimPrefix(command, "VOIDZ")
+		d.HasVoid, d.VoidMinutes = true, 0
+		d.VoidAt = keyUpNextZulu(s.State.SimTime, keyUpCommandNumber(hhmm))
+		z := keyUpSpokenZulu(hhmm)
+		return say("[void if not off by " + z + "|clearance void " + z + "|void time " + z + "]"), true, nil
 
 	case strings.HasPrefix(command, "VOID"):
 		d.HasVoid = true
 		d.VoidMinutes = keyUpCommandNumber(strings.TrimPrefix(command, "VOID"))
 		if d.VoidMinutes > 0 {
+			d.VoidAt = s.State.SimTime.Add(time.Duration(d.VoidMinutes) * time.Minute)
 			return say("[void if not off in {num} minutes|clearance void in {num} minutes]", d.VoidMinutes), true, nil
 		}
 		return say("[understand the void time|copy the void time]"), true, nil
@@ -374,13 +458,13 @@ func keyUpGroundCommand(command string) (string, bool) {
 	case (strings.HasPrefix(command, "TA") || strings.HasPrefix(command, "TC")) && keyUpCommandNumber(command[2:]) > 0:
 		return command[1:], true
 	}
-	for _, c := range []string{"CORQ", "ASF", "DTF", "HFR", "ADVRDY", "FC", "ADV", "REL", "ID",
+	for _, c := range []string{"CORQ", "ASF", "DTF", "ADVRDY", "FC", "ADV", "REL", "ID",
 		"AFF", "ALTM", "RCT", "VR", "SA"} {
 		if command == c {
 			return command, true
 		}
 	}
-	for _, prefix := range []string{"CLRT", "RVF", "SQ", "VOID", "UECA", "EXP"} {
+	for _, prefix := range []string{"CLRT", "RVF", "SQ", "VOID", "UECA", "EXP", "HFR", "STBY", "RELIN", "RELAT"} {
 		if strings.HasPrefix(command, prefix) {
 			return command, true
 		}
@@ -415,10 +499,10 @@ func (s *Sim) keyUpDepartureTransmission(callsign av.ADSBCallsign, commands []st
 			problem = true
 		case strings.HasPrefix(c, "CLRT"):
 			clearedTo = true
-		case c == "ASF" || strings.HasPrefix(c, "RVF") || c == "DTF" || c == "HFR" ||
+		case c == "ASF" || strings.HasPrefix(c, "RVF") || c == "DTF" || (c == "HFR" && d.Phase < depReadyCalled) ||
 			strings.HasPrefix(c, "SQ") || strings.HasPrefix(c, "EXP"):
 			clearance = true
-		case c == "REL":
+		case c == "REL" || strings.HasPrefix(c, "RELIN") || strings.HasPrefix(c, "RELAT"):
 			release = true
 		case strings.HasPrefix(c, "VOID"):
 			void = true
@@ -494,8 +578,17 @@ func (s *Sim) keyUpDepartureUpdate(ac *Aircraft) {
 			s.enqueuePilotTransmission(ac.ADSBCallsign, d.TCP, PendingTransmissionReadyForDeparture)
 		}
 
+	case depReadyCalled:
+		// Told to stand by or hold for release: ready again after the
+		// delay.
+		if !d.RecallAt.IsZero() && now.After(d.RecallAt) {
+			d.RecallAt = Time{}
+			s.enqueuePilotTransmission(ac.ADSBCallsign, d.TCP, PendingTransmissionReadyForDeparture)
+		}
+
 	case depReleased:
 		if !ac.IsAirborne() {
+			s.keyUpVoidTime(ac)
 			return
 		}
 		d.Phase = depAirborne
@@ -663,6 +756,12 @@ func (s *Sim) keyUpTowerCommand(tcw TCW, ac *Aircraft, command string) (handled 
 		letters := "ABCDEFGHJKLMNPRSTW"
 		d.TowerInitials = string(letters[s.Rand.Intn(len(letters))]) + string(letters[s.Rand.Intn(len(letters))])
 	}
+	switch {
+	case strings.HasPrefix(command, "RELIN") || strings.HasPrefix(command, "RELAT"):
+		command = "REL" // a release time is the tower's to keep
+	case strings.HasPrefix(command, "HFR"):
+		command = "HFR"
+	}
 	switch command {
 	case "REL":
 		if ac.Released {
@@ -722,7 +821,8 @@ func (s *Sim) keyUpDepartureCoach(ac *Aircraft, tcp TCP, executed []string) {
 func (s *Sim) keyUpDepartureNavHint(ac *Aircraft) {
 	d := &ac.KeyUp.Dep
 	if d.OnItsWay || d.NavHinted || d.RadarContactAt.IsZero() || !ac.IsAirborne() ||
-		ac.TypeOfFlight != av.FlightTypeDeparture || s.State.SimTime.Sub(d.RadarContactAt) < 2*time.Minute {
+		ac.TypeOfFlight != av.FlightTypeDeparture || s.State.SimTime.Sub(d.RadarContactAt) < 2*time.Minute ||
+		!s.keyUpOffRouteDeparture(ac) {
 		return
 	}
 	hdg, onHeading := ac.Nav.AssignedHeading()
@@ -732,6 +832,15 @@ func (s *Sim) keyUpDepartureNavHint(ac *Aircraft) {
 	d.NavHinted = true
 	s.keyUpCoachHint(TCP(ac.ControllerFrequency), string(ac.ADSBCallsign)+" is still on heading "+
 		strconv.Itoa(int(hdg+0.5))+" since radar contact: a direct, own navigation, or a vector?")
+}
+
+// keyUpOffRouteDeparture reports whether a departure is one whose release
+// heading leaves it off its route until the controller sends it on its
+// way: from a satellite or an airport without a tower, without a SID. A
+// departure on a SID (the facility's own, TAZMO5, KRSTA4...) flies the SID
+// and gets neither the hint nor the request for a direct (Sam, 15-12).
+func (s *Sim) keyUpOffRouteDeparture(ac *Aircraft) bool {
+	return ac.SID == "" && faaID(ac.DepartureAirport) != s.State.Facility
 }
 
 // keyUpDirectRequestAfter is how long a departure flies its release
@@ -747,7 +856,8 @@ func (s *Sim) keyUpDirectRequest(ac *Aircraft) {
 	// Counted from radar contact, as agreed (and so that fast-forwarding
 	// before the departure call doesn't set it off).
 	if d.DirectAsked || d.OnItsWay || d.RadarContactAt.IsZero() || !ac.IsAirborne() ||
-		ac.TypeOfFlight != av.FlightTypeDeparture || s.State.SimTime.Sub(d.RadarContactAt) < keyUpDirectRequestAfter {
+		ac.TypeOfFlight != av.FlightTypeDeparture || s.State.SimTime.Sub(d.RadarContactAt) < keyUpDirectRequestAfter ||
+		!s.keyUpOffRouteDeparture(ac) {
 		return
 	}
 	tcp := TCP(ac.ControllerFrequency)
@@ -883,4 +993,82 @@ func keyUpTowerName(ap av.ICAOAirportCode) string {
 // contact's ID gives the altitude: the same each time it is rendered.
 func keyUpAirborneWithAltitude(id uint64) bool {
 	return rand.New(id).Float32() < 0.65
+}
+
+// keyUpMissVoidChance is how often a pilot misses the void time of a
+// release (Sam, 15-12: now and then, rare).
+const keyUpMissVoidChance = 1.0 / 15
+
+// keyUpVoidTime handles the void time of a released departure still on
+// the ground: now and then the pilot doesn't make it, and once the void
+// time has passed without the aircraft rolling, the pilot calls for a new
+// release (7110.65 4-3-4; as in Matt Pharr's vice).
+func (s *Sim) keyUpVoidTime(ac *Aircraft) {
+	d := &ac.KeyUp.Dep
+	now := s.State.SimTime
+	if d.VoidAt.IsZero() || !ac.WaitingForLaunch {
+		return // no void time, or already rolling
+	}
+	if !d.VoidChecked {
+		d.VoidChecked = true
+		if s.Rand.Float32() < keyUpMissVoidChance {
+			// It won't make it: it goes only once released again.
+			ac.ReleaseTime = d.VoidAt.Add(24 * time.Hour)
+		}
+	}
+	if now.Before(d.VoidAt.Add(45 * time.Second)) {
+		return
+	}
+	// The void time has passed: the release is void.
+	ac.ReleaseTime = now.Add(24 * time.Hour)
+	d.Phase, d.MissedVoid = depReadyCalled, true
+	d.HasVoid, d.VoidAt, d.VoidMinutes, d.ReleaseAt = false, Time{}, 0, Time{}
+	s.setControllerFrequency(ac, d.TCP)
+	s.enqueuePilotTransmission(ac.ADSBCallsign, d.TCP, PendingTransmissionReadyForDeparture)
+}
+
+// keyUpNextZulu returns the soonest UTC time hhmm after now, allowing for
+// one that has just passed.
+func keyUpNextZulu(now Time, hhmm int) Time {
+	t := now.Time().UTC()
+	z := time.Date(t.Year(), t.Month(), t.Day(), hhmm/100, hhmm%100, 0, 0, time.UTC)
+	if z.Before(t.Add(-time.Hour)) {
+		z = z.Add(24 * time.Hour)
+	} else if z.After(t.Add(23 * time.Hour)) {
+		z = z.Add(-24 * time.Hour)
+	}
+	return now.Add(z.Sub(t))
+}
+
+// keyUpSpokenZulu is a time as the pilot reads it back: "one five four
+// five".
+func keyUpSpokenZulu(hhmm string) string {
+	words := []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "niner"}
+	var spoken []string
+	for _, c := range hhmm {
+		if c >= '0' && c <= '9' {
+			spoken = append(spoken, words[c-'0'])
+		}
+	}
+	return strings.Join(spoken, " ")
+}
+
+// keyUpMinutesWords is "1 minute" or "5 minutes".
+func keyUpMinutesWords(n int) string {
+	if n == 1 {
+		return "1 minute"
+	}
+	return strconv.Itoa(n) + " minutes"
+}
+
+// keyUpRouteWithSID puts the SID at the start of a departure's route, once:
+// a filed route that already starts with it, or with another number of it
+// ("TAZMO4"), had it twice ("TAZMO5 TAZMO5 BURME ...", Sam, 15-12).
+func keyUpRouteWithSID(sid, route string) string {
+	letters := func(s string) string { return strings.TrimRight(s, "0123456789") }
+	fields := strings.Fields(route)
+	for len(fields) > 0 && letters(fields[0]) == letters(sid) {
+		fields = fields[1:]
+	}
+	return strings.Join(append([]string{sid}, fields...), " ")
 }

@@ -7,6 +7,7 @@ package stt
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/mmp/vice/math"
@@ -18,8 +19,18 @@ func (p *phraseology) defineHeadingRules() {
 	}
 	p.orSayAgain(p.command("[turn] [to] left [turn] heading {heading}", turn("L")).in(categoryHeading), "HEADING")
 	p.orSayAgain(p.command("[turn] [to] right [turn] heading {heading}", turn("R")).in(categoryHeading), "HEADING")
-	p.command("[turn] [to] left [turn] {heading}", turn("L")).in(categoryHeading)
-	p.command("[turn] [to] right [turn] {heading}", turn("R")).in(categoryHeading)
+	// Without "heading", a number before "knots" is a speed: "runway two
+	// two left, one seven zero knots".
+	turnUnlessSpeed := func(dir string) func(c captured) string {
+		return func(c captured) string {
+			if c.d.text(c.end) == "knots" {
+				return ""
+			}
+			return turn(dir)(c)
+		}
+	}
+	p.command("[turn] [to] left [turn] {heading}", turnUnlessSpeed("L")).in(categoryHeading)
+	p.command("[turn] [to] right [turn] {heading}", turnUnlessSpeed("R")).in(categoryHeading)
 	p.orSayAgain(p.command("fly heading {heading}", turn("H")).in(categoryHeading), "HEADING")
 	p.orSayAgain(p.command("heading {heading}", turn("H")).in(categoryHeading), "HEADING")
 	p.command("flying {heading}", turn("H")).in(categoryHeading)
@@ -66,7 +77,8 @@ func (p *phraseology) defineRouteRules() {
 	}
 	p.command("[proceed] left [turn] direct [to] [at] {fix_direct}", direct("LD")).in(categoryRoute)
 	p.command("[proceed] right [turn] direct [to] [at] {fix_direct}", direct("RD")).in(categoryRoute)
-	p.command("direct|proceed [direct] [to] [at] {fix_direct}", direct("D")).in(categoryRoute)
+	p.command("direct [to] [at] {fix_direct}", direct("D")).in(categoryRoute)
+	p.orSayAgain(p.command("proceed [direct] [to] [at] {fix_direct}", direct("D")).in(categoryRoute), "FIX")
 	p.command("cleared [to] [at] {fix_direct}", direct("D")).in(categoryRoute)
 	p.orSayAgain(p.command("cleared direct [to] [at] {fix_direct}", direct("D")).in(categoryRoute), "FIX")
 	// A word where the fix belongs that is no fix the aircraft knows.
@@ -126,6 +138,22 @@ func (p *phraseology) defineRouteRules() {
 		return "/" + c.str(1) + "/" + c.str(0)
 	})
 	p.command("cross {fix_cross} {crossing}", func(c captured) string { return "C" + c.str(0) + c.str(1) })
+	// A crossing whose fix was lost is at the fix of the direct before it:
+	// "cleared direct CINUS, cross at two thousand six hundred". A fix
+	// named again after its direct, without "cross", is a minor
+	// deviation: "direct MRTZY, MRTZY at eight thousand".
+	p.command("cross {crossing}", func(c captured) string {
+		if !c.said("cross") || len(c.d.phraseology.slots["fix_cross"].matches(c.d, c.start+1)) > 0 {
+			return ""
+		}
+		return crossMarker + c.str(0)
+	})
+	p.command("{fix} at [and] [maintain] {altitude}", func(c captured) string {
+		if _, ok := c.d.fixUseBefore(c.start); ok || !slices.Contains(c.d.fixesNamedElsewhere(c.start), c.str(0)) {
+			return ""
+		}
+		return fmt.Sprintf("%s%s/A%d", crossMarker, c.str(0), c.int(1))
+	})
 	p.command("cross {miles} miles|mile {compass} [of] {fix} {crossing}", func(c captured) string {
 		return fmt.Sprintf("C%s/%d%s%s", c.str(2), c.int(0), c.str(1), c.str(3))
 	})
@@ -344,6 +372,28 @@ func (p *phraseology) defineApproachRules() {
 	p.command("cleared [for] [the] {visual_runway} [approach] [{lahso}]", func(c captured) string {
 		return withLAHSO(c, clearance(c, "VA"+c.str(0)), 1)
 	}).in(categoryApproachClearance)
+	// A visual approach with no runway said is to the runway of the
+	// approach that the aircraft expects; the sim resolves it. It must end
+	// the transmission or be followed by another instruction: other words
+	// after it are a runway that was said and not understood.
+	p.command("cleared|clear [for] [the] visual approach", func(c captured) string {
+		d, next := c.d, c.end
+		for hesitations[d.text(next)] {
+			next++
+		}
+		if next == len(d.tokens) {
+			return "CVA"
+		}
+		for p := next; p < min(next+2, len(d.tokens)); p++ {
+			if t := d.text(p); t == "runway" || t == "rwy" || len(d.atomsAt(p)) > 0 {
+				return ""
+			}
+		}
+		if t := d.text(next); isFunctionWord(t) || !d.phraseology.vocabulary[t] {
+			return ""
+		}
+		return "CVA"
+	}).in(categoryApproachClearance)
 	// A visual approach whose runway was not understood, or did not single
 	// one out.
 	p.command("cleared|clear [for] [the] visual [approach]", func(captured) string {
@@ -462,6 +512,9 @@ const (
 	whenAbleMarker = "WHENABLE"
 	followMarker   = "FOLLOW"
 	holdMarker     = "HOLDHERE"
+	// crossMarker leads a crossing restriction, and the fix that was said
+	// with it if any, for the fix of the direct before it.
+	crossMarker = "CROSSHERE"
 	// atAltitudeMarker leads an LV or RC command and its altitude, for the
 	// instruction after it.
 	atAltitudeMarker = "ATALTITUDE/"

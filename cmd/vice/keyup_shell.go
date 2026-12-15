@@ -391,6 +391,7 @@ var keyUpHintKinds = []struct {
 	{regexp.MustCompile(`altimeter`), "Altimeter settings", "4-7-10", false},
 	{regexp.MustCompile(`left your airspace|before the handoff was accepted|flash the handoff`), "Handoffs and point outs", "5-4", false},
 	{regexp.MustCompile(`hold`), "Holding instructions", "4-6-4", false},
+	{regexp.MustCompile(`visual approach to an airport without a tower`), "Visual approach to an uncontrolled field", "ZME", false},
 	{regexp.MustCompile(`radar service terminated|IFR cancellation|advisory frequency|flight following ends`), "Ending radar service", "4-8-8, 5-1-9", false},
 	{regexp.MustCompile(`flight plan`), "Flight plans", "", false},
 	{regexp.MustCompile(`vectored off the procedure|altitude: assign`), "Altitude with a vector off a procedure", "4-5-7", false},
@@ -564,7 +565,7 @@ func keyUpDrawBackdrop(dl *imgui.DrawList, pos, size imgui.Vec2, left, right flo
 	// faint radar green (Sam, 14-12) is one even layer on top instead,
 	// the same everywhere and so without bands, and the black is made a
 	// little lighter for it, so that the scope is as bright as before.
-	const tint = 0.11
+	const tint = 0.05 // (Sam, 15-12 evening: a good deal less green)
 	lighter := func(a float32) float32 { return max(0, 1-(1-a)/(1-tint)) }
 	left, right = lighter(left), lighter(right)
 	dark := func(a float32) uint32 { return keyUpU32(imgui.Vec4{W: a}) }
@@ -576,7 +577,7 @@ func keyUpDrawBackdrop(dl *imgui.DrawList, pos, size imgui.Vec2, left, right flo
 	}
 	// After the fade, so that it stays the same while scenes change.
 	// (Sam, 15-12: a little less green, toward black.)
-	dl.AddRectFilled(pos, end, keyUpU32(imgui.Vec4{X: 0.05, Y: 0.21, Z: 0.14, W: tint}))
+	dl.AddRectFilled(pos, end, keyUpU32(imgui.Vec4{X: 0.03, Y: 0.16, Z: 0.10, W: tint}))
 }
 
 // keyUpHomeAnim holds the home screen's small animations: how far each

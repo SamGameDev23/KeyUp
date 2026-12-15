@@ -85,6 +85,11 @@ func (sp *Scope) buildFullDatablock(ctx *scope.Context, trk sim.Track, sfp *sim.
 			formatDBText(db.field34[phase][:], fmtPad(altitude)+handoffId, color, false)
 		}
 	}
+	// Fields 3 and 4 keep their columns when they are blank, so that field 5
+	// does not move.
+	for phase := range db.field34 {
+		formatDBText(db.field34[phase][:], fmtPad("")+" ", color, false)
+	}
 	sp2 := sfp.SecondaryScratchpad
 	sp2OnLine2 := sp2 != "" && !fa.Datablocks.FDB.Scratchpad2OnLine3
 
@@ -308,6 +313,17 @@ func (sp *Scope) fillFDBField7(ctx *scope.Context, trk sim.Track, sfp *sim.Fligh
 	leaderLineDirection := sp.getLeaderLineDirection(ctx, trk)
 	altSet := sfp.AssignedAltitude != 0
 	rightJustify := leaderLineDirection >= math.South
+	sp2OnLine3 := ctx.FacilityAdaptation.Datablocks.FDB.Scratchpad2OnLine3
+
+	// With scratchpad 2 on line 3 and a westerly leader line, the assigned
+	// altitude and scratchpad 2 are right-aligned in six columns of field 7.
+	// Each line is right-justified, so this keeps line 3 the same length in
+	// every clock phase and puts the ATPA decimal point one column left of the
+	// start of the altitude/scratchpad on line 2.
+	const sp2Line3Width = 6
+	rightAlignStart := func(text string) int { return sp2Line3Width - len([]rune(text)) }
+
+	// Field 7 text starts after field 6 and one blank column (Figure 2-20).
 
 	// Helper: write assigned altitude into a field7 phase slot.
 	writeAssignedAlt := func(field []dbChar) {
@@ -315,7 +331,10 @@ func (sp *Scope) fillFDBField7(ctx *scope.Context, trk sim.Track, sfp *sim.Fligh
 			return
 		}
 		altText := fmt.Sprintf("A%03d", sfp.AssignedAltitude/100)
-		startIdx := util.Select(!rightJustify, 1, 0) // N–SE leader → indent one char
+		startIdx := 1
+		if sp2OnLine3 && rightJustify {
+			startIdx = rightAlignStart(altText)
+		}
 		for i, ch := range altText {
 			if startIdx+i >= len(field) {
 				break
@@ -329,11 +348,10 @@ func (sp *Scope) fillFDBField7(ctx *scope.Context, trk sim.Track, sfp *sim.Fligh
 		if !beaconMismatch {
 			return
 		}
-		startIdx := util.Select(rightJustify, 1, 0)
-		formatDBText(field[startIdx:], sfp.AssignedSquawk.String(), color, true)
+		formatDBText(field[1:], sfp.AssignedSquawk.String(), color, true)
 	}
 
-	if ctx.FacilityAdaptation.Datablocks.FDB.Scratchpad2OnLine3 {
+	if sp2OnLine3 {
 		sp2 := sfp.SecondaryScratchpad
 		sp2Set := sp2 != ""
 
@@ -350,10 +368,7 @@ func (sp *Scope) fillFDBField7(ctx *scope.Context, trk sim.Track, sfp *sim.Fligh
 				runes = append(runes, ' ')
 			}
 			text := string(runes) + "+"
-			startIdx := 2
-			if rightJustify {
-				startIdx = 5 - len([]rune(text))
-			}
+			startIdx := util.Select(rightJustify, rightAlignStart(text), 2)
 			formatDBText(field[startIdx:], text, color, false)
 		}
 

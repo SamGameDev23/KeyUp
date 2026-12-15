@@ -228,7 +228,7 @@ func (s *Sim) initializeIFRDeparture(ac *Aircraft, ap *av.Airport, departureAirp
 	isTRACON := db.DB.IsTRACON(s.State.Facility)
 	nasFp := s.initFlightPlan(ac, av.FlightTypeDeparture)
 	if exitRoute.SID != "" {
-		nasFp.Route = exitRoute.SID + " " + dep.WaypointsString
+		nasFp.Route = keyUpRouteWithSID(exitRoute.SID, dep.WaypointsString)
 	} else {
 		nasFp.Route = dep.WaypointsString
 	}

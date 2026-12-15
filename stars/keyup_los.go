@@ -16,9 +16,15 @@ import (
 	"github.com/mmp/vice/math"
 	"github.com/mmp/vice/renderer"
 	"github.com/mmp/vice/scope"
+	"github.com/mmp/vice/util"
 )
 
-const keyUpLOSGlide = time.Second
+// keyUpLOSGlide is how long the glide in takes: slow enough to see it
+// coming (Sam, 15-12). Back out is quicker.
+const (
+	keyUpLOSGlide     = 2500 * time.Millisecond
+	keyUpLOSGlideBack = 1200 * time.Millisecond
+)
 
 type keyUpLOSView struct {
 	active bool
@@ -91,8 +97,11 @@ func (sp *Scope) keyUpLOSGlideStep() {
 		return
 	}
 	ps := sp.currentPrefs()
-	t := min(float32(time.Since(v.start))/float32(keyUpLOSGlide), 1)
-	e := 1 - (1-t)*(1-t)*(1-t) // ease out
+	glide := util.Select(v.restoring, keyUpLOSGlideBack, keyUpLOSGlide)
+	t := min(float32(time.Since(v.start))/float32(glide), 1)
+	// Ease in and out: it starts slowly, as if the camera finds them.
+	e := t * t * (3 - 2*t)
+	e = e * e * (3 - 2*e)
 	ps.UserCenter = math.Point2LL{
 		v.fromCenter[0] + (v.toCenter[0]-v.fromCenter[0])*e,
 		v.fromCenter[1] + (v.toCenter[1]-v.fromCenter[1])*e,
@@ -136,13 +145,32 @@ func (sp *Scope) keyUpDrawLOS(ctx *scope.Context, transforms scope.Transformatio
 	ld.AddCircle(pb, r+5, 32)
 	ld.AddDashedLine(pa, pb, 6, 10)
 
+	// The distance in a dark box under the pair, clear of the targets,
+	// their rings and (most often above them) their datablocks (Sam,
+	// 15-12: on the line it ran through the callsigns).
 	ps := sp.currentPrefs()
-	style := renderer.TextStyle{Font: sp.systemFont(ctx, ps.CharSize.Datablocks), Color: renderer.RGB{R: 1, G: 0.35, B: 0.3}}
-	mid := math.Add2f(math.Scale2f(math.Add2f(pa, pb), 0.5), [2]float32{12, -12})
-	td.AddText(v.label, mid, style)
+	font := sp.systemFont(ctx, ps.CharSize.Datablocks)
+	red := renderer.RGB{R: 1, G: 0.35, B: 0.3}
+	style := renderer.TextStyle{Font: font, Color: red}
+	ext := font.LayoutBounds(v.label, style.LineSpacing)
+	tw, th := ext.Width(), ext.Height()
+	low := min(pa[1], pb[1]) - r - 14 // window y goes up
+	x := (pa[0]+pb[0])/2 - tw/2
+	const pad = 5
+	box := [4][2]float32{
+		{x - pad, low + pad}, {x + tw + pad, low + pad},
+		{x + tw + pad, low - th - pad}, {x - pad, low - th - pad},
+	}
+	trid := renderer.GetTrianglesDrawBuilder()
+	defer renderer.ReturnTrianglesDrawBuilder(trid)
+	trid.AddQuad(box[0], box[1], box[2], box[3])
+	ld.AddLineLoop(box[:])
+	td.AddText(v.label, [2]float32{x, low}, style)
 
 	transforms.LoadWindowViewingMatrices(cb)
-	cb.SetRGB(renderer.RGB{R: 1, G: 0.35, B: 0.3})
+	cb.SetRGB(renderer.RGB{R: 0.04, G: 0.02, B: 0.02})
+	trid.GenerateCommands(cb)
+	cb.SetRGB(red)
 	cb.LineWidth(2, ctx.DPIScale)
 	ld.GenerateCommands(cb)
 	cb.LineWidth(1, ctx.DPIScale)

@@ -48,8 +48,20 @@ func keyUpNoATIS(ac *Aircraft) bool {
 func (s *Sim) keyUpCheckAltimeter(ac *Aircraft, before keyUpCoachState, executed []string, said string,
 	questions *[]coachQuestionIntent) {
 	c := &ac.KeyUp.Coach
-	if c.AltimeterDone || ac.TypeOfFlight != av.FlightTypeArrival || ac.FlightRules != av.FlightRulesIFR ||
-		ac.ArrivalAirport == "" {
+	if ac.TypeOfFlight != av.FlightTypeArrival || ac.FlightRules != av.FlightRulesIFR || ac.ArrivalAirport == "" {
+		return
+	}
+	// The pilot reported the ATIS, which has the altimeter setting: giving
+	// it again is not needed (Sam, 15-12). Once a hint.
+	if ac.ReportedATIS != "" && !c.AskedAltimeter && !c.ATISAltimeterHinted {
+		if _, ok := keyUpSaidAltimeter(said); ok {
+			c.ATISAltimeterHinted, c.AltimeterDone = true, true
+			s.keyUpCoachHint(before.tcp, fmt.Sprintf("%s reported information %s: the altimeter is not needed, the ATIS has it (7110.65 4-7-10)",
+				ac.ADSBCallsign, ac.ReportedATIS))
+			return
+		}
+	}
+	if c.AltimeterDone {
 		return
 	}
 	dest := ac.ArrivalAirport

@@ -53,6 +53,9 @@ type KeyUpCoach struct {
 	// it.
 	AltimeterDone  bool
 	AskedAltimeter bool
+	// ATISAltimeterHinted is set once the controller was told that an
+	// arrival with the ATIS needs no altimeter setting (Sam, 15-12).
+	ATISAltimeterHinted bool
 	// altimeterReadback is the setting the pilot reads back when there is
 	// nothing else to read back.
 	altimeterReadback int
@@ -153,6 +156,7 @@ func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, execu
 	s.keyUpFlightFollowingCoach(ac, before, executed)
 	s.keyUpHoldCoach(ac, before.tcp, executed, said)
 	s.keyUpRubricCoach(ac, before, executed, said)
+	s.keyUpUncontrolledVisualCoach(ac, before.tcp, executed, said)
 
 	// The purpose of the first vector off the route (5-6-2).
 	clearance := slices.ContainsFunc(executed, func(c string) bool { return strings.HasPrefix(c, "CLRT") })

@@ -41786,7 +41786,7 @@
       "arrivals": [
         {
           "star": "CHSNE3",
-          "spawn": "HUGHE",
+          "spawn": "HUGHE@.59",
           "description": "LOPPY transition",
           "waypoint_actions": {
             "KNEEY": "ho",
@@ -41830,7 +41830,7 @@
         },
         {
           "star": "CHSNE3",
-          "spawn": "WITOS",
+          "spawn": "WITOS@.58",
           "description": "MEMFS transition",
           "waypoint_actions": {
             "KNEEY": "ho",
@@ -41874,14 +41874,14 @@
         },
         {
           "star": "CHSNE3",
-          "spawn": "BNTLE",
+          "spawn": "BNTLE@.69",
           "description": "KISTS transition",
           "waypoint_actions": {
             "KNEEY": "ho",
             "CHSNE": "a15000"
           },
           "initial_controller": "C22",
-          "initial_altitude": 21000,
+          "initial_altitude": 20000,
           "initial_speed": 280,
           "expect_approach": "I2L",
           "is_rnav": true,
@@ -41906,7 +41906,7 @@
       "arrivals": [
         {
           "star": "CHSNE3",
-          "spawn": "HUGHE",
+          "spawn": "HUGHE@.59",
           "description": "LOPPY transition",
           "waypoint_actions": {
             "KNEEY": "ho",
@@ -41950,7 +41950,7 @@
         },
         {
           "star": "CHSNE3",
-          "spawn": "WITOS",
+          "spawn": "WITOS@.58",
           "description": "MEMFS transition",
           "waypoint_actions": {
             "KNEEY": "ho",
@@ -41994,14 +41994,14 @@
         },
         {
           "star": "CHSNE3",
-          "spawn": "BNTLE",
+          "spawn": "BNTLE@.69",
           "description": "KISTS transition",
           "waypoint_actions": {
             "KNEEY": "ho",
             "CHSNE": "a15000"
           },
           "initial_controller": "C22",
-          "initial_altitude": 21000,
+          "initial_altitude": 20000,
           "initial_speed": 280,
           "expect_approach": "I0R",
           "is_rnav": true,
@@ -42026,7 +42026,7 @@
       "arrivals": [
         {
           "star": "CHSNE3",
-          "spawn": "HUGHE",
+          "spawn": "HUGHE@.59",
           "description": "LOPPY transition",
           "waypoint_actions": {
             "KNEEY": "ho",
@@ -42070,7 +42070,7 @@
         },
         {
           "star": "CHSNE3",
-          "spawn": "WITOS",
+          "spawn": "WITOS@.58",
           "description": "MEMFS transition",
           "waypoint_actions": {
             "KNEEY": "ho",
@@ -42114,14 +42114,14 @@
         },
         {
           "star": "CHSNE3",
-          "spawn": "BNTLE",
+          "spawn": "BNTLE@.69",
           "description": "KISTS transition",
           "waypoint_actions": {
             "KNEEY": "ho",
             "CHSNE": "a15000"
           },
           "initial_controller": "C22",
-          "initial_altitude": 21000,
+          "initial_altitude": 20000,
           "initial_speed": 280,
           "expect_approach": "I2C",
           "is_rnav": true,
@@ -42146,14 +42146,14 @@
       "arrivals": [
         {
           "star": "RYYMN4",
-          "spawn": "RANTS@.15",
+          "spawn": "RANTS@.38",
           "description": "RANTS/NMANN/SOKOL transitions",
           "waypoint_actions": {
             "RANTS@.65": "ho",
             "RYYMN": "a15000"
           },
           "initial_controller": "C22",
-          "initial_altitude": 24000,
+          "initial_altitude": 22000,
           "initial_speed": 280,
           "expect_approach": "I2L",
           "is_rnav": true,
@@ -42241,14 +42241,14 @@
       "arrivals": [
         {
           "star": "RYYMN4",
-          "spawn": "RANTS@.15",
+          "spawn": "RANTS@.38",
           "description": "RANTS/NMANN/SOKOL transitions",
           "waypoint_actions": {
             "RANTS@.65": "ho",
             "RYYMN": "a15000"
           },
           "initial_controller": "C22",
-          "initial_altitude": 24000,
+          "initial_altitude": 22000,
           "initial_speed": 280,
           "expect_approach": "I0R",
           "is_rnav": true,
@@ -42336,14 +42336,14 @@
       "arrivals": [
         {
           "star": "RYYMN4",
-          "spawn": "RANTS@.15",
+          "spawn": "RANTS@.38",
           "description": "RANTS/NMANN/SOKOL transitions",
           "waypoint_actions": {
             "RANTS@.65": "ho",
             "RYYMN": "a15000"
           },
           "initial_controller": "C22",
-          "initial_altitude": 24000,
+          "initial_altitude": 22000,
           "initial_speed": 280,
           "expect_approach": "I2C",
           "is_rnav": true,
@@ -42431,7 +42431,7 @@
       "arrivals": [
         {
           "star": "PASLY5",
-          "spawn": "CUTRR@.6",
+          "spawn": "GROAT",
           "description": "CUTRR/GROAT transitions",
           "waypoint_actions": {
             "GROAT@.45": "ho",
@@ -42487,7 +42487,7 @@
       "arrivals": [
         {
           "star": "PASLY5",
-          "spawn": "CUTRR@.6",
+          "spawn": "GROAT",
           "description": "CUTRR/GROAT transitions",
           "waypoint_actions": {
             "GROAT@.45": "ho",
@@ -42543,14 +42543,14 @@
       "arrivals": [
         {
           "star": "SWFFT3",
-          "spawn": "JAGIR@.5",
+          "spawn": "LENSE@.36",
           "description": "JAGIR/THRSR/RKMRT transitions",
           "waypoint_actions": {
             "LENSE@.65": "ho",
             "SWFFT": "a15000"
           },
           "initial_controller": "C22",
-          "initial_altitude": 24000,
+          "initial_altitude": 21000,
           "initial_speed": 280,
           "expect_approach": "I2R",
           "is_rnav": true,
@@ -42622,14 +42622,14 @@
       "arrivals": [
         {
           "star": "SWFFT3",
-          "spawn": "JAGIR@.5",
+          "spawn": "LENSE@.36",
           "description": "JAGIR/THRSR/RKMRT transitions",
           "waypoint_actions": {
             "LENSE@.65": "ho",
             "SWFFT": "a15000"
           },
           "initial_controller": "C22",
-          "initial_altitude": 24000,
+          "initial_altitude": 21000,
           "initial_speed": 280,
           "expect_approach": "I0L",
           "is_rnav": true,

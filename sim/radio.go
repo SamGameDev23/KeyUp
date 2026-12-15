@@ -207,6 +207,10 @@ func (s *Sim) contactReady(pc PendingContact) bool {
 	if !s.State.SimTime.After(pc.ReadyTime) {
 		return false
 	}
+	// KeyUp: requests from the satellites wait their turn (keyup_spacing.go).
+	if pc.Type.keyUpGatedRequest() && !s.keyUpRequestSpaced() {
+		return false
+	}
 	if pc.Type != PendingTransmissionDeparture && pc.Type != PendingTransmissionArrival {
 		return true
 	}

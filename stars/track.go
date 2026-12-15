@@ -346,10 +346,7 @@ func (sp *Scope) processEvents(ctx *scope.Context) {
 				inbound := !ctx.UserControlsPosition(event.FromController) && ctx.UserControlsPosition(event.ToController)
 				if outbound {
 					sp.playOnce(ctx.Platform, AudioHandoffAccepted)
-					state.OutboundHandoffAccepted = true
-					dur := time.Duration(ctx.FacilityAdaptation.Datablocks.FDB.AcceptFlashDuration) * time.Second
-					state.OutboundHandoffFlashEnd = ctx.InterpolatedSimTime.Add(dur)
-					state.DisplayFDB = true
+					retainFormerOwnerFDB(ctx, state)
 
 					if event.Type == sim.AcceptedRedirectedHandoffEvent {
 						state.RDIndicatorEnd = ctx.InterpolatedSimTime.Add(30 * time.Second)
@@ -395,9 +392,26 @@ func (sp *Scope) processEvents(ctx *scope.Context) {
 		case sim.TransferAcceptedEvent:
 			if state, ok := sp.trackStateForACID(ctx, event.ACID); ok {
 				state.IFFlashing = false
+				// The manual does not say what the former owner sees after
+				// an automatic transfer of control. The nearest rule, for a
+				// change of owner by a non-owner (5.6.17), keeps the FDB.
+				// So it is shown as an accepted handoff, but without the
+				// accept sound, because the controller did not start it.
+				if ctx.UserControlsPosition(event.FromController) && !ctx.UserControlsPosition(event.ToController) {
+					retainFormerOwnerFDB(ctx, state)
+				}
 			}
 		}
 	}
+}
+
+// retainFormerOwnerFDB has the former owner's FDB blink and then remain in
+// the owned color until the controller slews it (5.1.3).
+func retainFormerOwnerFDB(ctx *scope.Context, state *TrackState) {
+	state.OutboundHandoffAccepted = true
+	dur := time.Duration(ctx.FacilityAdaptation.Datablocks.FDB.AcceptFlashDuration) * time.Second
+	state.OutboundHandoffFlashEnd = ctx.InterpolatedSimTime.Add(dur)
+	state.DisplayFDB = true
 }
 
 func (sp *Scope) isQuicklooked(ctx *scope.Context, trk sim.Track) bool {
@@ -422,6 +436,18 @@ func (sp *Scope) updateRadarTracks(ctx *scope.Context) {
 	fa := ctx.Client.State.FacilityAdaptation
 	appliedSimTime := ctx.Client.State.SimTime
 	interval := util.Select(sp.radarMode(fa.RadarSites) == RadarModeFused, 1*time.Second, 5*time.Second)
+	// KeyUp: the sim went back in time (a rewind, sim/keyup_rewind.go).
+	// Start the tracks over at once, without history, rather than wait
+	// for the clock to pass the last update again (Sam, 15-12).
+	if appliedSimTime.Before(sp.lastTrackUpdate) {
+		sp.lastTrackUpdate, sp.lastHistoryTrackUpdate = sim.Time{}, sim.Time{}
+		for _, state := range sp.TrackState {
+			state.historyTracks = [10]av.RadarTrack{}
+			state.historyTracksIndex = 0
+			state.previousTrack, state.previousTrackTime = av.RadarTrack{}, sim.Time{}
+			state.trackTime = sim.Time{}
+		}
+	}
 	if appliedSimTime.Sub(sp.lastTrackUpdate) < interval {
 		// A track that has just become visible gets its first sample
 		// immediately rather than waiting for the next radar update.
@@ -692,46 +718,18 @@ func (sp *Scope) drawTrack(trk sim.Track, state *TrackState, ctx *scope.Context,
 	pw := transforms.WindowFromLatLongP(pos)
 	primaryTargetBrightness := ps.Brightness.PrimarySymbols
 
+	// Window-space offset from the track location to the position symbol.
+	var symbolOffset [2]float32
+
+	mode := sp.radarMode(ctx.FacilityAdaptation.RadarSites)
+	if mode == RadarModeSingle && !isUnsupported && !trk.IsTentative {
+		site := ctx.FacilityAdaptation.RadarSites[ps.RadarSiteSelected]
+		symbolOffset = sp.drawTargetExtents(ctx, transforms, site, state.track, trid)
+	}
+
 	drawPrimarySymbol := !isUnsupported && primaryTargetBrightness > 0 && !trk.IsTentative
 	if drawPrimarySymbol {
-		switch mode := sp.radarMode(ctx.FacilityAdaptation.RadarSites); mode {
-		case RadarModeSingle:
-			site := ctx.FacilityAdaptation.RadarSites[ps.RadarSiteSelected]
-			primary, secondary, dist := site.CheckVisibility(pos, int(state.track.TrueAltitude))
-
-			// Orient the box toward the radar
-			h := float32(math.TrueToMagnetic(math.Heading2LL(site.Position.Point2LL, pos), ctx.MagneticVariation))
-			rot := math.Rotator2f(h)
-
-			// blue box: x +/-9 pixels, y +/-3 pixels
-			box := [4][2]float32{{-9, -3}, {9, -3}, {9, 3}, {-9, 3}}
-
-			// Scale box based on distance from the radar; TODO: what exactly should this be?
-			scale := ctx.DrawPixelScale * float32(math.Clamp(dist/40, .5, 1.5))
-			for i := range box {
-				box[i] = math.Scale2f(box[i], scale)
-				box[i] = math.Add2f(rot(box[i]), pw)
-				box[i] = transforms.LatLongFromWindowP(box[i])
-			}
-
-			color := primaryTargetBrightness.ScaleRGB(sp.Colors.TrackGeometry)
-			if primary {
-				// Draw a filled box
-				trid.AddQuad(box[0], box[1], box[2], box[3], color)
-			} else if secondary {
-				// If it's just a secondary return, only draw the box outline.
-				// TODO: is this 40nm, or secondary?
-				ld.AddLineLoop(color, box[:])
-			}
-
-			// green line
-			line := [2][2]float32{{-16, 3}, {16, 3}}
-			for i := range line {
-				line[i] = math.Add2f(rot(math.Scale2f(line[i], scale)), pw)
-				line[i] = transforms.LatLongFromWindowP(line[i])
-			}
-			ld.AddLine(line[0], line[1], primaryTargetBrightness.ScaleRGB(renderer.RGB{R: .1, G: .8, B: .1}))
-
+		switch mode {
 		case RadarModeMulti:
 			primary, secondary, _ := sp.radarVisibility(ctx.FacilityAdaptation.RadarSites,
 				pos, int(state.track.TrueAltitude))
@@ -779,7 +777,7 @@ func (sp *Scope) drawTrack(trk sim.Track, state *TrackState, ctx *scope.Context,
 			// that is how the outline glyphs surround the fill glyphs, but the
 			// outline's ink isn't always centered the same way.
 			if ink := font.InkBounds(positionSymbol, 0); !ink.IsEmpty() {
-				p := math.Sub2f(pw, ink.Center())
+				p := math.Sub2f(math.Add2f(pw, symbolOffset), ink.Center())
 				td.AddText(positionSymbol, p, renderer.TextStyle{Font: outlineFont, Color: renderer.RGB{}})
 
 				posColor := posBrightness.ScaleRGB(color)
@@ -791,6 +789,7 @@ func (sp *Scope) drawTrack(trk sim.Track, state *TrackState, ctx *scope.Context,
 			dy := transforms.LatLongFromWindowV([2]float32{0, 1})
 			// Returns lat-long point w.r.t. p with a window coordinates vector (x,y) added.
 			delta := func(p math.Point2LL, x, y float32) math.Point2LL {
+				x, y = x+symbolOffset[0], y+symbolOffset[1]
 				return math.Add2LL(p, math.Add2LL(math.Scale2f(dx, x), math.Scale2f(dy, y)))
 			}
 
@@ -964,6 +963,25 @@ func (sp *Scope) getLeaderLineDirection(ctx *scope.Context, trk sim.Track) math.
 		} else if ctx.UserControlsPosition(sfp.HandoffController) {
 			// Being handed off to us
 			return ps.LeaderLineDirection
+		} else if ctx.Client.State.IsExternalController(sfp.TrackingController) {
+			// STARS keeps a local owner for a track that an external facility
+			// tracks: the last local owner after a handoff out, or else the
+			// position that will receive the inbound handoff.
+			if sfp.LastLocalController != "" {
+				if ctx.UserControlsPosition(sfp.LastLocalController) {
+					return ps.LeaderLineDirection
+				}
+				// A track that another local position handed out uses the
+				// direction for tracks owned by others, not the direction
+				// set for that position.
+			} else if ctx.UserControlsPosition(sfp.InboundHandoffController) {
+				return ps.LeaderLineDirection
+			} else if dir, ok := ps.ControllerLeaderLineDirections[ctx.ResolveController(sfp.InboundHandoffController)]; ok {
+				return dir
+			}
+			if ps.OtherControllerLeaderLineDirection != nil {
+				return *ps.OtherControllerLeaderLineDirection
+			}
 		} else if dir, ok := ps.ControllerLeaderLineDirections[ctx.PrimaryTCPForTCW(sfp.OwningTCW)]; ok {
 			// Owned by another controller for whom a direction was specified
 			return dir

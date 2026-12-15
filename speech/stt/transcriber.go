@@ -231,7 +231,9 @@ func readInstructions(tokens []token, start int, ac *Aircraft) instructions {
 
 // splitCrossings rewrites each word after the callsign that the
 // recognizer made of "cross" and the name of one of the aircraft's fixes
-// ("crossroads" for "cross Rhodes") as the two words.
+// ("crossroads" for "cross Rhodes") as the two words. Before "at", the
+// rest of the word need not sound like a fix: "crossin at two thousand"
+// is "cross" and a name that was not understood.
 func (d *decoding) splitCrossings() {
 	const cross = "cross"
 	isFix := func(tok token) bool {
@@ -243,7 +245,8 @@ func (d *decoding) splitCrossings() {
 	for i, tok := range d.tokens {
 		rest, ok := strings.CutPrefix(tok.text, cross)
 		fix := token{text: rest, sounds: pronounce(rest)}
-		if i < d.start || !ok || len(rest) < 3 || d.phraseology.vocabulary[tok.text] || !isFix(fix) {
+		beforeAt := d.text(i+1) == "at" && rest != "" && !slices.Contains([]string{"ing", "ed", "es"}, rest)
+		if i < d.start || !ok || d.phraseology.vocabulary[tok.text] || !beforeAt && (len(rest) < 3 || !isFix(fix)) {
 			tokens = append(tokens, tok)
 			continue
 		}
@@ -351,11 +354,11 @@ func decodeTransmission(aircraft map[string]Aircraft, tokens []token) (a Attempt
 	}
 	if i := lead(tokens); i >= 0 && (tokens[i].text == "negative" || tokens[i].text == "no") && i+1 < len(tokens) {
 		rest := tokens[i+1:]
+		// "That was for", with "that" said any number of times.
 		j := -1
-		if indexPhrase(rest, 1, "that", "was", "for") == 0 {
-			j = 3
-		} else if indexPhrase(rest, 1, "was", "for") == 0 {
-			j = 2
+		if i := indexPhrase(rest, 3, "was", "for"); i >= 0 &&
+			!slices.ContainsFunc(rest[:i], func(t token) bool { return t.text != "that" }) {
+			j = i + 2
 		}
 		if j > 0 {
 			// "Negative, that was for Delta four five six": the previous
@@ -397,12 +400,12 @@ func decodeTransmission(aircraft map[string]Aircraft, tokens []token) (a Attempt
 		return answer(c, readInstructions(tokens, 0, &last.aircraft), true)
 	}
 	// restart decodes the transmission from the callsign after a
-	// "correction" in rest, if there is one: the controller started over.
-	// immediate says that rest follows a callsign, so that a "correction"
-	// at its start corrects that callsign.
+	// "correction" or "disregard" in rest, if there is one: the controller
+	// started over. immediate says that rest follows a callsign, so that a
+	// "correction" at its start corrects that callsign.
 	restart := func(rest []token, immediate bool) (a Attempt, settled, ok bool) {
 		for i, tok := range rest {
-			if tok.text != "correction" || i+1 >= len(rest) {
+			if tok.text != "correction" && tok.text != "disregard" || i+1 >= len(rest) {
 				continue
 			}
 			sub := newDecoding(thePhraseology(), rest[i+1:], nil)
@@ -442,6 +445,9 @@ func decodeTransmission(aircraft map[string]Aircraft, tokens []token) (a Attempt
 	} else if i > 0 {
 		candidates[0], candidates[i] = candidates[i], candidates[0]
 	}
+	if o, ok := d.numberOfAnother(candidates, addressees); ok {
+		return Attempt{Decoded: o.addressee.aircraft.Callsign + " SAYAGAIN/CALLSIGN"}, false
+	}
 
 	// The same callsign can be read as ending at different words, when
 	// what follows it could be more of its number. The reading that
@@ -465,8 +471,8 @@ func decodeTransmission(aircraft map[string]Aircraft, tokens []token) (a Attempt
 		}
 	}
 
-	// After the callsign, "correction" and another callsign starts the
-	// transmission over, and "not for you" withdraws it from this aircraft.
+	// After the callsign, "correction" or "disregard" and another callsign
+	// starts the transmission over, and "not for you" withdraws it from this aircraft.
 	rest := tokens[best.end:]
 	if a, settled, ok := restart(rest, true); ok {
 		return a, settled
@@ -482,6 +488,49 @@ func decodeTransmission(aircraft map[string]Aircraft, tokens []token) (a Attempt
 	}
 
 	return answer(best, bestInstructions, correction)
+}
+
+// numberOfAnother looks for a reading of the words after a name as the
+// whole identifier of an aircraft that has another name, when the name is
+// that of another airline's aircraft on the frequency: "FedEx nine eighty eight"
+// with FedEx 981 and Frontier 988 on the frequency. The pilot of Frontier
+// 988 asks whether the call was for them. A name heard with its own
+// aircraft's whole identifier is no conflict.
+func (d *decoding) numberOfAnother(ms []callsignMatch, addressees []addressee) (callsignMatch, bool) {
+	if ms[0].name > 0 && ms[0].ident == 1 {
+		return callsignMatch{}, false
+	}
+	// otherName reports whether the words just before pos sound clearly
+	// like the name of an aircraft other than o's.
+	otherName := func(o callsignMatch, pos int) bool {
+		return slices.ContainsFunc(addressees, func(a addressee) bool {
+			if sameAircraft(a, *o.addressee) || !isAirlineCallsign(a.aircraft.Callsign) {
+				return false
+			}
+			return slices.ContainsFunc(a.names, func(name vocabWord) bool {
+				for span := 1; span <= min(maxSpan, pos); span++ {
+					if d.spanSimilarity(pos-span, span, name) >= nameOnlyQuality {
+						return true
+					}
+				}
+				return false
+			})
+		})
+	}
+	i := slices.IndexFunc(ms, func(o callsignMatch) bool {
+		return o.name == 0 && o.ident == 1 && len(o.addressee.ident) >= 3 && otherName(o, o.start)
+	})
+	if i < 0 {
+		return callsignMatch{}, false
+	}
+	return ms[i], true
+}
+
+// isAirlineCallsign reports whether a callsign is an airline's: three
+// letters, the ICAO designator, and then the flight number.
+func isAirlineCallsign(callsign string) bool {
+	return len(callsign) > 3 && !strings.ContainsFunc(callsign[:3], func(r rune) bool { return r < 'A' || r > 'Z' }) &&
+		callsign[3] >= '0' && callsign[3] <= '9'
 }
 
 // settleSharedIdent looks for readings of the callsign as other aircraft

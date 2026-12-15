@@ -193,10 +193,13 @@ func (d *decoding) readFixAs(pos int, names []name, expected bool) []match {
 	}
 
 	// A spelling stands on its own, and it settles what a name before it
-	// was: "Deer Park, that's delta papa kilo".
+	// was: "Deer Park, that's delta papa kilo". Three letters or more
+	// single out a fix of the route that is too far away for the context
+	// to give its spoken name: "direct hotel victor quebec".
 	spelled := func(pos int) (id string, end int, evidence float32, ok bool) {
 		id, end, evidence = d.readSpelling(pos)
-		ok = len(id) >= 2 && slices.ContainsFunc(names, func(n name) bool { return n.id == id })
+		ok = len(id) >= 2 && slices.ContainsFunc(names, func(n name) bool { return n.id == id }) ||
+			len(id) >= 3 && slices.Contains(d.aircraft.Route, id)
 		return
 	}
 
@@ -270,11 +273,15 @@ func (d *decoding) readExpectedFix(pos int) []match {
 	if len(ms) == 0 {
 		ms = d.readAbbreviatedFix(pos, names)
 	}
-	for _, u := range d.readUnknownWord(pos) {
-		for i := range ms {
-			if ms[i].end == u.end {
-				ms[i].evidence = max(ms[i].evidence, u.evidence)
-			}
+	// A fix read from words that are no words of the phraseology is at
+	// least as good a reading as those words not understood.
+	for i, m := range ms {
+		plain := true
+		for p := pos; p < m.end; p++ {
+			plain = plain && d.isPlainWord(p)
+		}
+		if plain {
+			ms[i].evidence = max(m.evidence, unknownWordGain*d.spanWeight(pos, m.end))
 		}
 	}
 	return ms
@@ -359,16 +366,20 @@ func abbreviates(short, word string) bool {
 // instruction most likely names, if one is likely enough.
 func fixReader(use FixUse, expected bool) func(d *decoding, pos int) []match {
 	return func(d *decoding, pos int) []match {
-		if !expected {
-			if ms := d.readFix(pos); len(ms) > 0 {
-				return ms
-			}
-			return d.readLikelyFix(pos, use, d.fixNames())
+		read, names := d.readFix, d.fixNames()
+		if expected {
+			read, names = d.readExpectedFix, d.directFixNames()
 		}
-		if ms := d.readExpectedFix(pos); len(ms) > 0 {
+		ms := read(pos)
+		likely := d.readLikelyFix(pos, use, names)
+		if len(likely) == 0 {
 			return ms
 		}
-		return d.readLikelyFix(pos, use, d.directFixNames())
+		// The prior and the sound together single out a fix: readings of
+		// the words by sound alone as other fixes are weaker evidence.
+		fix := likely[0].values[0]
+		ms = slices.DeleteFunc(ms, func(m match) bool { return m.values[0] != fix })
+		return append(ms, likely...)
 	}
 }
 
@@ -519,6 +530,22 @@ func (d *decoding) fixesNamedElsewhere(pos int) []string {
 		}
 	}
 	return fixes
+}
+
+// soundsLikeFAF reports whether the word at pos sounds like the name of a
+// final approach fix of the aircraft's assigned approach.
+func (d *decoding) soundsLikeFAF(pos int) bool {
+	var fafs []string
+	for _, transition := range d.aircraft.ApproachWaypoints {
+		for _, wp := range transition {
+			if wp.FAF {
+				fafs = append(fafs, wp.Fix)
+			}
+		}
+	}
+	return slices.ContainsFunc(d.fixNames(), func(n name) bool {
+		return slices.Contains(fafs, n.id) && d.soundsLike(pos, 1, n.spoken) >= nameFloor
+	})
 }
 
 // directFixNames returns the fixes the aircraft can be sent direct to: all

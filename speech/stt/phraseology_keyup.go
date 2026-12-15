@@ -39,6 +39,13 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("further clearance [time] in {minutes} minute|minutes", efcIn)
 	p.command("efc in {minutes} minute|minutes", efcIn)
 
+	// A visual approach to an airport without a tower, as ZME trains it
+	// (Sam, 15-12): "cleared visual approach at the Lebanon airport", no
+	// runway. A bare CVA is the runway of the approach it expects.
+	cva := func(captured) string { return "CVA" }
+	p.command("cleared|clear [for] [the] visual approach at|to|into [the] {airport} [airport]", cva).in(categoryApproachClearance)
+	p.command("cleared|clear [for] [the] visual approach at|to|into [the] {misheard_words} airport", cva).in(categoryApproachClearance)
+
 	advisory := func(captured) string { return "ADV" }
 	p.command("change to advisory [frequency] [approved]", advisory).in(categoryContact)
 	p.command("advisory frequency [change] approved", advisory).in(categoryContact)
@@ -215,6 +222,27 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("[advise] [when] number one and ready [for departure]", cmd("ADVRDY"))
 	p.command("released [for] [departure]", cmd("REL"))
 	p.command("release|releases for departure", cmd("REL"))
+	// A release time, the earliest the aircraft may go (7110.65 4-3-4c), in
+	// minutes or as a UTC time (Sam, 15-12, as in Matt Pharr's vice).
+	relIn := func(c captured) string { return "RELIN" + strconv.Itoa(c.int(0)) }
+	relAt := func(c captured) string { return "RELAT" + c.str(0) }
+	p.command("[you're|you are] released [for] [departure] in {minutes} minute|minutes", relIn)
+	p.command("[you're|you are] released [for] [departure] at {efc_time} [zulu]", relAt)
+	p.command("release|releases for departure in {minutes} minute|minutes", relIn)
+	p.command("release|releases for departure at {efc_time} [zulu]", relAt)
+	// A void time as a UTC time: "void if not off by 1550".
+	voidAt := func(c captured) string { return "VOIDZ" + c.str(0) }
+	p.command("[clearance] void [if] [it] [is] not off|up|of by|at {efc_time} [zulu]", voidAt)
+	p.command("[clearance] void time {efc_time} [zulu]", voidAt)
+	p.command("[clearance] for|four [if] [it] [is] not off|up|of by|at {efc_time} [zulu]", voidAt)
+	// Standby or hold for release with the delay: the pilot calls again
+	// after it.
+	stby := func(prefix string) func(c captured) string {
+		return func(c captured) string { return prefix + strconv.Itoa(c.int(0)) }
+	}
+	p.command("standby|stand by [for] [your] [release] [expect] {minutes} minute|minutes [departure] [delay]", stby("STBY"))
+	p.command("hold for release [expect] {minutes} minute|minutes [departure] [delay]", stby("HFR"))
+	p.command("hold for release [expect] [departure] delay [of] {minutes} minute|minutes", stby("HFR"))
 	void := func(c captured) string { return "VOID" + strconv.Itoa(c.int(0)) }
 	// "Off" is often heard as "up" or "of".
 	notOff := "not off|up|of [by|in|within]"
@@ -236,6 +264,9 @@ func (p *phraseology) defineKeyUpRules() {
 	p.remark(kindInformational, advise+" {misheard_words} no later than {minutes} minutes [of] [intentions]")
 	p.remark(kindInformational, "no later than {minutes} minutes [of] [intentions]")
 	p.remark(kindInformational, "time [now] {misheard_words}")
+	// The time check that goes with a UTC void or release time.
+	p.remark(kindInformational, "[time check] time [now] {efc_time} [zulu]")
+	p.remark(kindInformational, "time check {efc_time} [zulu]")
 	// The heading upon entering controlled airspace ("control airspace"
 	// as often as not), with or without "heading".
 	ueca := "upon|on entering control|controlled airspace"

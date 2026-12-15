@@ -460,6 +460,15 @@ func (d *decoding) text(pos int) string {
 	return d.tokens[pos].text
 }
 
+// spanWeight returns the weight of the sound of the tokens from pos to end.
+func (d *decoding) spanWeight(pos, end int) float32 {
+	var w float32
+	for _, t := range d.tokens[pos:end] {
+		w += t.sounds.weight()
+	}
+	return w
+}
+
 // spanText returns the tokens from pos to end joined by spaces.
 func (d *decoding) spanText(pos, end int) string {
 	if end-pos == 1 {
@@ -647,11 +656,23 @@ func compose(cmds []string, ac *Aircraft) []string {
 	}
 
 	// A heading, "when able", and a direct-to: the pilot flies the heading
-	// until they can go direct.
-	for i := 0; i+2 < len(cmds); i++ {
-		if isAbsoluteHeading(cmds[i]) && cmds[i+1] == whenAbleMarker && isDirect(cmds[i+2]) && cmds[i+2] != "SAYAGAIN/FIX" {
-			cmds[i] += "/" + cmds[i+2]
-			cmds[i+1], cmds[i+2] = "", ""
+	// until they can go direct. An altitude or a speed may come between
+	// the heading and "when able".
+	vertical := func(cmd string) bool {
+		_, _, ok := altitudeCommand(cmd)
+		return ok || len(cmd) > 1 && cmd[0] == 'S' && isDigits(cmd[1:])
+	}
+	for i := 1; i+1 < len(cmds); i++ {
+		if cmds[i] != whenAbleMarker || !isDirect(cmds[i+1]) || cmds[i+1] == "SAYAGAIN/FIX" {
+			continue
+		}
+		h := i - 1
+		for h > 0 && vertical(cmds[h]) {
+			h--
+		}
+		if isAbsoluteHeading(cmds[h]) {
+			cmds[i+1] = cmds[h] + "/" + cmds[i+1]
+			cmds[h], cmds[i] = "", ""
 		}
 	}
 	cmds = slices.DeleteFunc(cmds, func(cmd string) bool { return cmd == whenAbleMarker })
@@ -708,6 +729,29 @@ func compose(cmds []string, ac *Aircraft) []string {
 		for _, prev := range slices.Backward(cmds[:i]) {
 			if fix, ok := strings.CutPrefix(prev, "D"); ok && isDirect(prev) && !strings.Contains(fix, "/") {
 				cmds[i] = "H" + fix + spec
+				break
+			}
+		}
+	}
+
+	// A crossing with no fix is at the fix of the direct before it, or
+	// asks for the fix. One that names a fix is a crossing only if that
+	// is the fix of the direct.
+	for i, cmd := range cmds {
+		rest, ok := strings.CutPrefix(cmd, crossMarker)
+		if !ok {
+			continue
+		}
+		named, crossing, _ := strings.Cut(rest, "/")
+		cmds[i] = ""
+		if named == "" {
+			cmds[i] = "SAYAGAIN/FIX"
+		}
+		for _, prev := range slices.Backward(cmds[:i]) {
+			if fix, ok := strings.CutPrefix(prev, "D"); ok && isDirect(prev) && !strings.Contains(fix, "/") {
+				if named == "" || named == fix {
+					cmds[i] = "C" + fix + "/" + crossing
+				}
 				break
 			}
 		}

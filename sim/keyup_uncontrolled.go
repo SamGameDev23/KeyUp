@@ -21,6 +21,7 @@ package sim
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -729,4 +730,41 @@ func (a advisoryFrequencyIntent) Render(rt *speech.RadioTransmission, r *rand.Ra
 		rt.Add("[change to advisory approved|going to advisory|over to advisory|switching to advisory]")
 	}
 	rt.Add("[we'll report the cancel|will report cancellation|we'll cancel with you|]")
+}
+
+// keyUpSequenceRe is a sequence number in a transmission: "number two".
+var keyUpSequenceRe = regexp.MustCompile(`\bnumber (one|two|three|four|five|six|1|2|3|4|5|6)\b`)
+
+// keyUpUncontrolledVisualCoach checks a visual approach clearance to an
+// airport without a tower: as ZME trains it, "cleared visual approach at
+// the Lebanon airport", without a runway and without a sequence number
+// (Sam, 15-12).
+func (s *Sim) keyUpUncontrolledVisualCoach(ac *Aircraft, tcp TCP, executed []string, said string) {
+	if !isUncontrolledAirport(ac.ArrivalAirport) {
+		return
+	}
+	visual := ""
+	for _, cmd := range executed {
+		if appr, _, ok := s.parseApproachClearance(cmd); ok && strings.HasPrefix(appr, "_VIS") {
+			visual = cmd
+		}
+	}
+	if visual == "" {
+		return
+	}
+	name := faaID(ac.ArrivalAirport)
+	if v := speech.GetAirportTelephonyVariants(string(ac.ArrivalAirport)); len(v) > 0 {
+		name = v[0]
+	}
+	var what []string
+	if visual != "CVA" || strings.Contains(said, "runway") {
+		what = append(what, "no runway")
+	}
+	if keyUpSequenceRe.MatchString(said) {
+		what = append(what, "no sequence number")
+	}
+	if len(what) > 0 {
+		s.keyUpCoachHint(tcp, fmt.Sprintf("%s: a visual approach to an airport without a tower takes %s: \"cleared visual approach at the %s airport\" (ZME)",
+			ac.ADSBCallsign, strings.Join(what, " and "), name))
+	}
 }

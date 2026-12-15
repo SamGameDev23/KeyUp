@@ -456,6 +456,7 @@ func (p *phraseology) defineProcedureRules() {
 		return altitude(c)
 	})
 	p.define("except", "except {speed_limit}", speed)
+	p.define("except", "except [maintain] speed {speed_value}", func(c captured) any { return exception{speed: " S" + c.str(0)} })
 	p.define("except", "except maintain {altitude_fl} [and] {speed_limit}", both(0, 1))
 	p.define("except", "except {speed_limit} [and] [maintain] {altitude_fl}", both(1, 0))
 
@@ -497,7 +498,7 @@ func (p *phraseology) defineProcedureRules() {
 	p.command("climb|climbing via [the] sid|six [{except}]", via0(climbVia)).in(categoryAltitude)
 	// The STAR's runway transition, by runway or by the direction of
 	// landing: "R22L", "LS".
-	p.define("star_transition", "[{airport}] landing north|south|east|west [flow]", func(c captured) any {
+	p.define("star_transition", "[{airport}] landing|lands north|south|east|west [flow]", func(c captured) any {
 		for _, dir := range []string{"north", "south", "east", "west"} {
 			if c.said(dir) {
 				return "L" + strings.ToUpper(dir[:1])
@@ -533,6 +534,8 @@ func (p *phraseology) defineProcedureRules() {
 
 	p.command("descend|descending via [the] {star} [arrival] [{star_transition}] [{except}]", withTransition(descendVia)).in(categoryAltitude)
 	p.command("descend|descending via [the] star|stars|arrival [{star_transition}] [{except}]", via0(withTransition(descendVia))).in(categoryAltitude)
+	// The STAR can go unnamed when the exception is said (7110.65 4-5-7h).
+	p.command("descend|descending via {except}", via0(descendVia)).in(categoryAltitude)
 	// "Via the (STAR) arrival" says enough even when "descend" is lost.
 	p.command("via [the] {star} arrival [{star_transition}] [{except}]", withTransition(descendVia)).in(categoryAltitude)
 	// The name of the procedure, not understood. An altitude after it can
@@ -574,12 +577,18 @@ func (p *phraseology) defineSpeedRules() {
 	p.define("until", "until|till|til|unto|to [the|a] {final_miles} mile|miles final", finalMiles)
 	p.define("until", "until|till|til|unto [the|a] {vague_final_miles} mile|miles final", finalMiles)
 	// A distance with no "mile final" after it is one only if it was heard
-	// as a number: a word that sounds like one may be a fix.
+	// as a number: a word that sounds like one may be a fix. Five is the
+	// usual distance; after it the likeliest end of a speed is the final
+	// approach fix, so a distance next to five is taken only if the word
+	// does not sound like that fix ("until nine" for NIMOY), and one
+	// farther from five is not taken at all.
 	p.define("until", "until|till|til|unto [the|a] {final_miles}", func(c captured) any {
-		if !isNumberWord(c.d.text(c.end - 1)) {
+		v := c.int(0)
+		if !isNumberWord(c.d.text(c.end-1)) || v > highestBareMiles ||
+			v != usualFinalMiles && c.d.soundsLikeFAF(c.end-1) {
 			return nil
 		}
-		return fmt.Sprintf("/U%d", c.int(0))
+		return fmt.Sprintf("/U%d", v)
 	})
 	p.define("until", "to {fix}", func(c captured) any { return "/U" + c.str(0) })
 	faf := func(captured) any { return "/UFAF" }
@@ -617,6 +626,12 @@ func (p *phraseology) defineSpeedRules() {
 		}
 		return speedCommand(c, strconv.Itoa(c.int(0))+mod+c.str(1))
 	}).in(categorySpeed)
+	// "Cleared ILS runway two two left approach, one seven zero knots."
+	// Without "until", the reading counts for less, so that "maintain"
+	// keeps the speed when the words can be read with it.
+	p.command("{speed} knots", func(c captured) string {
+		return speedCommand(c, strconv.Itoa(c.int(0)))
+	}).in(categorySpeed).scaled(incompleteScale)
 	p.command("{speed} [knots] or greater|better [{until}]", func(c captured) string {
 		steps := strconv.Itoa(c.int(0)) + "+"
 		if c.has(1) {
