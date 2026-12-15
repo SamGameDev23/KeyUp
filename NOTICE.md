@@ -119,6 +119,9 @@ resources/music/CREDITS.md):
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-15 (hotfix): The controller list no longer crashes KeyUp when a
+  session starts: its line spacing was set back after the window was ended,
+  which imgui stops the program on (cmd/vice/keyup_controllers.go).
 - 2026-12-15 (afternoon): The home screen's background always has at
   least four aircraft in sight: more traffic (30 arrivals and 16 departures
   an hour), the final box only (of the busiest final) when it has four, and

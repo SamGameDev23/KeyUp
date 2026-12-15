@@ -213,8 +213,9 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 	dl := imgui.WindowDrawList()
 	// Close together, as in CRC (Sam, 14-12: lots of room between the
 	// facilities, folded most of all); a little room after an open one.
+	// (Taken off again before End: deferred, it came after End, and imgui
+	// stops the program on that; Sam, 15-12.)
 	imgui.PushStyleVarVec2(imgui.StyleVarItemSpacing, imgui.Vec2{X: imgui.CurrentStyle().ItemSpacing().X, Y: 1})
-	defer imgui.PopStyleVar()
 	for gi, fac := range order {
 		if gi > 0 && !keyUpControllersFolded[order[gi-1]] {
 			imgui.Dummy(imgui.Vec2{X: 1, Y: 3})
@@ -289,6 +290,7 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 			}
 		}
 	}
+	imgui.PopStyleVar()
 	imgui.End()
 	if !show {
 		config.KeyUpShowControllers = false
