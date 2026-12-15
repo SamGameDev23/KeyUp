@@ -91,6 +91,10 @@ type Scope struct {
 
 	LockDisplay bool
 
+	// KeyUpHiddenLists are the lists the user does not want on the scope
+	// (Settings > Scope; keyup_lists.go), by keyUpLists key.
+	KeyUpHiddenLists map[string]bool
+
 	// DCBScaleToFit, when true, sizes DCB buttons to exactly fill the pane's
 	// main axis instead of using the platform DPI. The button size is based
 	// on the maximum slot count across menus so the bar's cross-axis

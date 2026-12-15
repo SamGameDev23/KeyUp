@@ -196,28 +196,50 @@ func (sp *Scope) drawSystemLists(ctx *scope.Context, drawExtent math.Extent2D, t
 		previewAreaColor = ps.Brightness.FullDatablocks.ScaleRGB(sp.Colors.TextAlert)
 	}
 
-	lists := []listFrame{
-		sp.drawPreviewArea(ctx, drawExtent, previewAreaColor, td),
-		sp.drawSSAList(ctx, normalizedToWindow(ps.SSAList.Position), listStyle, td, transforms, ld, drawExtent, cb),
-		sp.drawVFRList(ctx, drawExtent, listStyle, td),
-		sp.drawTABList(ctx, drawExtent, listStyle, td),
-		sp.drawAlertList(ctx, drawExtent, listStyle, td),
-		sp.drawCoastList(ctx, drawExtent, listStyle, td),
-		sp.drawMapsList(ctx, drawExtent, listStyle, td),
-		sp.drawRestrictionAreasList(ctx, drawExtent, listStyle, td),
-		sp.drawCRDAStatusList(ctx, drawExtent, listStyle, td),
-		sp.drawMCISuppressionList(ctx, drawExtent, listStyle, td),
+	// KeyUp: the lists the user hid in Settings are left out (keyup_lists.go).
+	shown := func(key string) bool { return !sp.KeyUpHiddenLists[key] }
+	lists := []listFrame{sp.drawPreviewArea(ctx, drawExtent, previewAreaColor, td)}
+	if shown("ssa") {
+		lists = append(lists, sp.drawSSAList(ctx, normalizedToWindow(ps.SSAList.Position), listStyle, td, transforms, ld, drawExtent, cb))
+	}
+	if shown("vfr") {
+		lists = append(lists, sp.drawVFRList(ctx, drawExtent, listStyle, td))
+	}
+	if shown("tab") {
+		lists = append(lists, sp.drawTABList(ctx, drawExtent, listStyle, td))
+	}
+	if shown("alert") {
+		lists = append(lists, sp.drawAlertList(ctx, drawExtent, listStyle, td))
+	}
+	if shown("coast") {
+		lists = append(lists, sp.drawCoastList(ctx, drawExtent, listStyle, td))
+	}
+	if shown("maps") {
+		lists = append(lists, sp.drawMapsList(ctx, drawExtent, listStyle, td))
+	}
+	if shown("restriction") {
+		lists = append(lists, sp.drawRestrictionAreasList(ctx, drawExtent, listStyle, td))
+	}
+	if shown("crda") {
+		lists = append(lists, sp.drawCRDAStatusList(ctx, drawExtent, listStyle, td))
+	}
+	if shown("mci") {
+		lists = append(lists, sp.drawMCISuppressionList(ctx, drawExtent, listStyle, td))
 	}
 
 	towerListAirports := ctx.Client.TowerListAirports()
 	for i := range ps.TowerLists {
-		if ps.TowerLists[i].Visible && i < len(towerListAirports) {
+		if ps.TowerLists[i].Visible && i < len(towerListAirports) && shown("tower") {
 			lists = append(lists, sp.drawTowerList(ctx, drawExtent, towerListAirports[i], i, listStyle, td))
 		}
 	}
 
-	lists = append(lists, sp.drawSignOnList(ctx, drawExtent, listStyle, td))
-	lists = append(lists, sp.drawCoordinationLists(ctx, drawExtent, transforms, td)...)
+	if shown("signon") {
+		lists = append(lists, sp.drawSignOnList(ctx, drawExtent, listStyle, td))
+	}
+	if shown("coordination") {
+		lists = append(lists, sp.drawCoordinationLists(ctx, drawExtent, transforms, td)...)
+	}
 
 	sp.drawListFrames(ctx, lists, drawExtent, td, ld)
 

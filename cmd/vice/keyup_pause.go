@@ -180,7 +180,14 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 
 	// The fold button, top right, with PAUSED beside it while folded.
 	imgui.SetNextWindowPosV(imgui.Vec2{X: pos.X + size.X - 20, Y: pos.Y + 20}, imgui.CondAlways, imgui.Vec2{X: 1, Y: 0})
-	imgui.PushStyleColorVec4(imgui.ColWindowBg, imgui.Vec4{})
+	// Folded, on a solid panel, so that it stands out from the scope's
+	// green text under it (Sam, 14-12).
+	foldBg := imgui.Vec4{}
+	if ps.folded {
+		foldBg = imgui.Vec4{X: 0.055, Y: 0.065, Z: 0.085, W: 0.97}
+	}
+	imgui.PushStyleColorVec4(imgui.ColWindowBg, foldBg)
+	imgui.PushStyleVarFloat(imgui.StyleVarWindowRounding, 10)
 	imgui.BeginV("##keyuppausefold", nil, imgui.WindowFlagsNoDecoration|imgui.WindowFlagsNoMove|
 		imgui.WindowFlagsNoSavedSettings|imgui.WindowFlagsAlwaysAutoResize|imgui.WindowFlagsNoFocusOnAppearing|
 		imgui.WindowFlagsNoNav)
@@ -189,10 +196,10 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 	imgui.InternalBringWindowToDisplayFront(imgui.InternalCurrentWindow())
 	gui.PushFont(keyUpFont(16))
 	if ps.folded {
-		imgui.PushStyleColorVec4(imgui.ColButton, keyUpAlpha(keyUpAccent, 0.18))
-		imgui.PushStyleColorVec4(imgui.ColButtonHovered, keyUpAlpha(keyUpAccent, 0.18))
-		imgui.PushStyleColorVec4(imgui.ColButtonActive, keyUpAlpha(keyUpAccent, 0.18))
-		imgui.PushStyleColorVec4(imgui.ColText, keyUpLink)
+		imgui.PushStyleColorVec4(imgui.ColButton, keyUpAlpha(keyUpAccent, 0.32))
+		imgui.PushStyleColorVec4(imgui.ColButtonHovered, keyUpAlpha(keyUpAccent, 0.32))
+		imgui.PushStyleColorVec4(imgui.ColButtonActive, keyUpAlpha(keyUpAccent, 0.32))
+		imgui.PushStyleColorVec4(imgui.ColText, imgui.Vec4{X: 0.93, Y: 0.96, Z: 1, W: 1})
 		imgui.PushStyleVarFloat(imgui.StyleVarFrameRounding, 6)
 		imgui.ButtonV(gui.Icons.PauseCircle+" PAUSED", imgui.Vec2{Y: 44})
 		imgui.PopStyleVar()
@@ -212,6 +219,7 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 	}
 	gui.PopFont()
 	imgui.End()
+	imgui.PopStyleVar()
 	imgui.PopStyleColor()
 }
 

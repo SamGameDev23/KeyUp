@@ -791,7 +791,7 @@ func runGUI(config *Config, configErr error, lg *log.Logger) error {
 		// user's, the home screen's live background (keyup_background.go).
 		if fuzzController == nil {
 			keyUpBackgroundUpdate(mgr, controlClient, plat, render, lg)
-			keyUpMusicUpdate(controlClient)
+			keyUpMusicUpdate(controlClient, config)
 		}
 		if controlClient == nil && keyUpBackgroundShowing() {
 			stats.drawWindows = keyUpBackgroundDraw(render, lg)

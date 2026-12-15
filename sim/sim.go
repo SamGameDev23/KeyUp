@@ -97,8 +97,10 @@ type Sim struct {
 	KeyUpLastRequest Time
 	// keyUpAuto is what the background controller keeps of each aircraft
 	// (keyup_autocontrol.go); keyUpAutoNext is when it looks again.
-	keyUpAuto     map[av.ADSBCallsign]*keyUpAutoAircraft
-	keyUpAutoNext Time
+	keyUpAuto map[av.ADSBCallsign]*keyUpAutoAircraft
+	// keyUpAutoStream is the approach all of an airport's arrivals get.
+	keyUpAutoStream map[av.ICAOAirportCode]string
+	keyUpAutoNext   Time
 
 	Handoffs map[ACID]Handoff
 

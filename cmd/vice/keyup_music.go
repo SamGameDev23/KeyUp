@@ -29,7 +29,7 @@ import (
 )
 
 type keyUpTrack struct {
-	file, title, artist, source string
+	file, title, artist, source string // artist and source may be empty
 }
 
 var keyUpTracks = []keyUpTrack{
@@ -37,15 +37,17 @@ var keyUpTracks = []keyUpTrack{
 	{"bap.mp3", "Bap", "Walz", "Uppbeat"},
 	{"golden-skies.mp3", "Golden Skies", "Pryces", "Uppbeat"},
 	{"tranquil-breeze.mp3", "Tranquil Breeze", "Oleksii Holubiev", "Pixabay"},
+	{"chillwave-driving.mp3", "Chillwave Driving", "", ""}, // came without a credit
 }
 
-// How loud, as a gain on the tracks: on the home screens and on the
-// pause screen; and how long the fades take (from nothing to the home
-// level; the gain goes as the square of a level that moves evenly, so
-// that it starts and ends softly).
+// How loud, as a gain on the tracks: on the home screens at the default
+// volume setting, and on the pause screen as a part of that; and how long
+// the fades take (from nothing to the home level; the gain goes as the
+// square of a level that moves evenly, so that it starts and ends
+// softly).
 const (
 	keyUpMusicHome       = 0.8
-	keyUpMusicPause      = 0.32
+	keyUpMusicPausePart  = 0.4
 	keyUpMusicFadeIn     = 3 * time.Second
 	keyUpMusicFadeOut    = 3 * time.Second
 	keyUpMusicPauseFade  = 10 * time.Second
@@ -103,27 +105,56 @@ func keyUpMusicStart(snd audio.Engine, lg *log.Logger) {
 	go keyUpMusicFeed()
 }
 
+// The volume settings (Settings > Audio), 0 to 100; at the defaults the
+// music is as loud as it was made to be.
+const (
+	keyUpMenuMusicDefault    = 80
+	keyUpSessionMusicDefault = 35
+)
+
+// keyUpMusicGain is the gain for a volume setting: the default is the home
+// level, 100 is about 2 dB above it, and it goes as the square of the
+// setting below that, so that half way is much softer.
+func keyUpMusicGain(volume int32) float32 {
+	v := float32(max(0, min(100, volume))) / keyUpMenuMusicDefault
+	return keyUpMusicHome * v * v
+}
+
 // keyUpMusicUpdate sets where the music is to go, each frame: up on
-// KeyUp's own screens, down in a session, softly up on the pause screen
-// after a few seconds.
-func keyUpMusicUpdate(c *client.ControlClient) {
+// KeyUp's own screens, down in a session (or, if the user wants music
+// while controlling, to that volume), softly up on the pause screen after
+// a few seconds.
+func keyUpMusicUpdate(c *client.ControlClient, config *Config) {
+	if !config.KeyUpMusicDefaults {
+		config.KeyUpMenuMusicVolume = keyUpMenuMusicDefault
+		config.KeyUpSessionMusicVolume = keyUpSessionMusicDefault
+		config.KeyUpMusicDefaults = true
+	}
+	menu := keyUpMusicGain(config.KeyUpMenuMusicVolume)
+	session := float32(0)
+	if config.KeyUpMusicWhileControlling {
+		session = keyUpMusicGain(config.KeyUpSessionMusicVolume)
+	}
+
 	m := &keyUpMusic
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	switch {
 	case c == nil:
 		m.pausedAt = time.Time{}
-		m.target, m.fadeTime = keyUpMusicHome, keyUpMusicFadeIn
+		m.target, m.fadeTime = menu, keyUpMusicFadeIn
 	case c.Connected() && c.State.Paused:
 		if m.pausedAt.IsZero() {
 			m.pausedAt = time.Now()
 		}
-		if time.Since(m.pausedAt) > keyUpMusicPauseDelay {
-			m.target, m.fadeTime = keyUpMusicPause, keyUpMusicPauseFade
+		if pause := max(session, menu*keyUpMusicPausePart); time.Since(m.pausedAt) > keyUpMusicPauseDelay {
+			m.target, m.fadeTime = pause, keyUpMusicPauseFade
+		} else if session > 0 {
+			m.target = session // as before the pause until then
 		}
 	default:
 		m.pausedAt = time.Time{}
-		m.target, m.fadeTime = 0, keyUpMusicFadeOut
+		m.target, m.fadeTime = session, keyUpMusicFadeOut
 	}
 }
 
@@ -139,8 +170,17 @@ func keyUpMusicNowPlaying() (string, float32) {
 	t := keyUpTracks[m.nowTrack]
 	// In over a second when it changes; out with the music.
 	alpha := min(float32(time.Since(m.nowSince).Seconds()), 1)
-	alpha *= min(1, m.level*m.level/keyUpMusicHome*1.5)
-	return "Music: " + t.title + " · " + t.artist + " · " + t.source, alpha
+	if m.level == 0 {
+		alpha = 0
+	}
+	credit := "Music: " + t.title
+	if t.artist != "" {
+		credit += " · " + t.artist
+	}
+	if t.source != "" {
+		credit += " · " + t.source
+	}
+	return credit, alpha
 }
 
 // keyUpMusicFeed keeps the audio engine's music queue a little ahead,

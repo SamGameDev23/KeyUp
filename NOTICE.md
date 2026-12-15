@@ -25,6 +25,7 @@ resources/music/CREDITS.md):
   license code VDCGVYNVGW36FDJN.
 - 'Tranquil Breeze': Music by Oleksii Holubiev
   (https://pixabay.com/users/loksii-40853646/) from Pixabay.
+- 'Chillwave Driving': came without a credit or an artist's name.
 
 ## Changes made in KeyUp (most recent first)
 
@@ -118,6 +119,23 @@ resources/music/CREDITS.md):
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-15 (afternoon): The home screen's background always has at
+  least four aircraft in sight: more traffic (30 arrivals and 16 departures
+  an hour), the final box only (of the busiest final) when it has four, and
+  a scene that stays below four for ten seconds ends early
+  (cmd/vice/keyup_background.go). Its controller lands all of an airport's
+  arrivals on one runway, about 5 NM apart, joins at the final approach fix
+  an arrival already inside the intermediate fix, sends one that has to
+  wait out parallel to the final, and spaces them by how much further they
+  have to fly, speeding them up again as the gap opens
+  (sim/keyup_autocontrol.go, sim/sim.go). Satellite VFR departures follow
+  the rates set in New simulation from the start of the sim (vice took the
+  scenario's at the start; sim/spawn_departures.go), and none means no
+  pattern traffic either (cmd/vice/keyup_traffic.go). Each traffic preset
+  can be made heavier or lighter under "Adjust this traffic"
+  (cmd/vice/keyup_newsim.go). The scenario list's text is centered; the
+  scenario briefing no longer opens when a scenario starts unless turned on
+  in Settings (cmd/vice/config.go, settings.go, ui.go).
 - 2026-12-15 (later): Fixes after testing the home screen. The home
   screen's background shows one airport at a time, alternately BNA, Memphis
   and Huntsville, each time either the whole TRACON or the final box, for a
@@ -149,7 +167,12 @@ resources/music/CREDITS.md):
   cmd/vice/main.go and keyup_shell.go): calm tracks on KeyUp's own screens,
   shuffled, crossfading into each other, fading out when a session starts
   and back in softly a few seconds into a pause; the track playing is
-  credited at the bottom right of the home screen.
+  credited at the bottom right of the home screen. Settings > Audio has the
+  menu music's volume, and music while controlling with its own volume
+  (cmd/vice/settings.go, config.go). Settings > Scope can leave any of the
+  STARS lists off the scope (new file stars/keyup_lists.go; stars/lists.go,
+  stars/ui.go, stars/stars.go). The controller list's facilities are closer
+  together, and the folded pause screen's PAUSED tag is on a solid panel.
 - 2026-12-15: The home screen's live background (new files
   cmd/vice/keyup_background.go, scope/keyup_background.go,
   stars/keyup_background.go, sim/keyup_autocontrol.go): a dimmed STARS scope

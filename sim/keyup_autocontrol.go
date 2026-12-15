@@ -17,14 +17,17 @@ package sim
 //     to expect the approach of the runway in use, descends toward the
 //     approach's first altitude, and once its STAR is done or it is close,
 //     goes direct to the intermediate fix and is cleared for the approach;
-//     arrivals are cleared one by one, about 6 NM apart, as one stream
-//     to the airport (parallel runways too), and one close behind another
-//     slows to the speed of the one ahead (and a bit more when close);
+//     all of an airport's arrivals land on one runway, cleared one by one
+//     about 5 NM apart; one that has to wait flies
+//     out parallel to the final, like an extended downwind, until it is
+//     its turn; one close behind another slows to the speed of the one
+//     ahead (and a bit more when close);
 //     on short final it goes to tower;
 //   - a departure climbs, and away from the airport it is handed off to
 //     center and switched.
 
 import (
+	"fmt"
 	"strconv"
 	"time"
 
@@ -40,7 +43,8 @@ type keyUpAutoAircraft struct {
 	approach  string // the approach it was told to expect
 	descended bool
 	cleared   bool
-	speed     int // the speed it was given to keep behind another, if any
+	extended  bool // waiting for its turn, it was sent out parallel to the final
+	speed     int  // the speed it was given to keep behind another, if any
 	toTower   bool
 	climbed   bool
 	handoffTo TCP
@@ -152,7 +156,16 @@ func (s *Sim) keyUpAutoArrival(ac *Aircraft, st *keyUpAutoAircraft, run func(*Ai
 	dist := math.NMDistance2LL(ac.Position(), ap.Location)
 
 	if st.approach == "" {
-		id := ac.Nav.Approach.AssignedId
+		// One runway for all of an airport's arrivals: on parallel
+		// runways two streams met side by side at the fixes (Sam, 15-12:
+		// spacing; and a fuller final box).
+		if s.keyUpAutoStream == nil {
+			s.keyUpAutoStream = make(map[av.ICAOAirportCode]string)
+		}
+		id := s.keyUpAutoStream[ac.ArrivalAirport]
+		if id == "" {
+			id = ac.Nav.Approach.AssignedId
+		}
 		if id == "" {
 			id = s.choosePilotsApproach(ac, "", "")
 		}
@@ -162,6 +175,7 @@ func (s *Sim) keyUpAutoArrival(ac *Aircraft, st *keyUpAutoAircraft, run func(*Ai
 		if id == "" {
 			return
 		}
+		s.keyUpAutoStream[ac.ArrivalAirport] = id
 		if ac.Nav.Approach.AssignedId != id && !run(ac, st, "E"+id) {
 			return
 		}
@@ -200,64 +214,84 @@ func (s *Sim) keyUpAutoArrival(ac *Aircraft, st *keyUpAutoAircraft, run func(*Ai
 	routeDone := len(ac.Nav.Waypoints) <= 2 || onHeading
 	fixDist := math.NMDistance2LL(ac.Position(), fix.Location)
 	if !st.cleared && st.descended && (routeDone || dist < 20 || fixDist < 8) {
-		// Not while it would join within 6 NM of one already cleared for
+		// Not while it would join within 5 NM of one already cleared for
 		// the airport, ahead or behind, on any of its approaches: one
 		// stream, parallel runways too (Sam, 14-12: on HSV's parallels and
-		// at the fix they came too close); it carries on meanwhile, and
-		// the gap opens.
-		mine := fixDist + math.NMDistance2LL(fix.Location, ap.Location)
+		// at the fix they came too close). Meanwhile it flies out parallel
+		// to the final, and the gap opens (Sam, 15-12: they flew off at
+		// 3000 in whatever direction they had).
+		// Already inside the intermediate fix, it joins at the final
+		// approach fix rather than turning back out to the IF, head on into
+		// the others (Sam, 15-12).
+		join := fix
+		if faf := keyUpAutoFAF(appr); faf != nil && dist < math.NMDistance2LL(fix.Location, ap.Location)-0.5 &&
+			dist > math.NMDistance2LL(faf.Location, ap.Location)+1 {
+			join = faf
+		}
+		joinDist := math.NMDistance2LL(ac.Position(), join.Location)
+		mine := joinDist + math.NMDistance2LL(join.Location, ap.Location)
 		wait := false
 		for cs, other := range s.keyUpAuto {
 			o := s.Aircraft[cs]
 			if o == nil || o == ac || !other.cleared || o.ArrivalAirport != ac.ArrivalAirport {
 				continue
 			}
-			if d := mine - keyUpAutoToGo(o, other.approach, ap); d > -6 && d < 6 {
+			if d := mine - keyUpAutoToGo(o, other.approach, ap); d > -5 && d < 5 {
 				wait = true // (it still gets the speed below)
 				break
 			}
 		}
 		if !wait {
-			if run(ac, st, "D"+fix.Fix+" CSI"+st.approach) {
+			if run(ac, st, "D"+join.Fix+" CSI"+st.approach) {
 				st.cleared = true
 			}
 			return
 		}
-	}
-
-	// Space it behind the arrival ahead to the same airport (any runway):
-	// at most 180 kt inside 25 NM, within 6 NM of the one ahead no faster
-	// than it, and slower still when closer than 3.5 NM (Sam, 14-12: a
-	// jet behind a slow GA aircraft caught up).
-	if st.descended && dist > 5 {
-		var lead *Aircraft
-		gap := float32(6)
-		for cs, other := range s.keyUpAuto {
-			if !st.cleared {
-				break // (waiting for its turn: only the 180 kt)
-			}
-			o := s.Aircraft[cs]
-			if o == nil || o == ac || !other.cleared || o.ArrivalAirport != ac.ArrivalAirport {
-				continue
-			}
-			if keyUpAutoToGo(o, other.approach, ap) >= keyUpAutoToGo(ac, st.approach, ap) {
-				continue
-			}
-			if g := math.NMDistance2LL(o.Position(), ac.Position()); g < gap {
-				lead, gap = o, g
+		if !st.extended {
+			out := math.TrueToMagnetic(math.Heading2LL(ap.Location, fix.Location), ac.MagneticVariation())
+			hdg := (int(float32(out)+0.5)+359)%360 + 1
+			if run(ac, st, fmt.Sprintf("H%03d", hdg)) {
+				st.extended = true
 			}
 		}
-		// Never faster than 180 kt or than it flies now: only slowed.
-		spd := min(180, int(ac.Nav.FlightState.IAS)/10*10)
-		if lead != nil {
-			spd = min(spd, int(lead.Nav.FlightState.IAS)/10*10)
-			if gap < 3.5 {
+	}
+
+	// Space it behind the arrival ahead to the same airport, by how much
+	// further it has to fly (so also when they come from either side):
+	// at most 180 kt inside 25 NM; less than 6 NM behind, no faster than
+	// the one ahead, and less than 4 NM behind, slower still; back up to
+	// 180 once the gap has opened to 7 NM (Sam, 14/15-12).
+	if st.descended && dist > 5 {
+		var lead *Aircraft
+		gap := float32(1e9)
+		if st.cleared {
+			mine := keyUpAutoToGo(ac, st.approach, ap)
+			for cs, other := range s.keyUpAuto {
+				o := s.Aircraft[cs]
+				if o == nil || o == ac || !other.cleared || o.ArrivalAirport != ac.ArrivalAirport {
+					continue
+				}
+				if g := mine - keyUpAutoToGo(o, other.approach, ap); g > 0 && g < gap {
+					lead, gap = o, g
+				}
+			}
+		}
+		spd := 180
+		if lead != nil && gap < 7 {
+			spd = st.speed // between 6 and 7 NM: as it is
+			if gap < 6 || spd == 0 {
+				spd = min(180, int(lead.Nav.FlightState.IAS)/10*10)
+			}
+			if gap < 4 {
 				spd -= 20
 			}
 		}
 		spd = max(spd, 130)
-		if (dist < 25 || lead != nil) && float32(spd) <= ac.Nav.FlightState.IAS+5 {
-			if st.speed == 0 || spd <= st.speed-10 {
+		// Not faster than it flies now, unless it was slowed down before
+		// (a slow airplane is not sped up).
+		faster := float32(spd) > ac.Nav.FlightState.IAS+5
+		if (dist < 25 || lead != nil) && (!faster || st.speed != 0) {
+			if st.speed == 0 || spd <= st.speed-10 || spd >= st.speed+10 {
 				if run(ac, st, "S"+strconv.Itoa(spd)) {
 					st.speed = spd
 				}
@@ -289,6 +323,18 @@ func keyUpAutoToGo(ac *Aircraft, approach string, ap *av.Airport) float32 {
 		}
 	}
 	return math.NMDistance2LL(ac.Position(), ap.Location)
+}
+
+// keyUpAutoFAF is the approach's final approach fix, if it has one.
+func keyUpAutoFAF(appr *av.Approach) *av.Waypoint {
+	for i := range appr.Waypoints {
+		for j := range appr.Waypoints[i] {
+			if appr.Waypoints[i][j].FAF() {
+				return &appr.Waypoints[i][j]
+			}
+		}
+	}
+	return nil
 }
 
 // keyUpAutoPickApproach picks an approach for an arrival whose route feeds

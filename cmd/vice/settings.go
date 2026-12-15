@@ -194,6 +194,23 @@ func keyUpSettingsAudio(config *Config, p platform.Platform) {
 		imgui.EndDisabled()
 	}
 	imgui.Spacing()
+	keyUpSpacedLabel("Music", keyUpLabel)
+	if noAudio {
+		imgui.BeginDisabled()
+	}
+	imgui.SliderIntV("Menu music volume", &config.KeyUpMenuMusicVolume, 0, 100, "%d%%", 0)
+	imgui.Checkbox("Music while controlling", &config.KeyUpMusicWhileControlling)
+	if !config.KeyUpMusicWhileControlling {
+		imgui.BeginDisabled()
+	}
+	imgui.SliderIntV("Music volume while controlling", &config.KeyUpSessionMusicVolume, 0, 100, "%d%%", 0)
+	if !config.KeyUpMusicWhileControlling {
+		imgui.EndDisabled()
+	}
+	if noAudio {
+		imgui.EndDisabled()
+	}
+	imgui.Spacing()
 	keyUpSpacedLabel("Sounds", keyUpLabel)
 	config.MessagesWindow.DrawUI(p, &config.Config)
 }
@@ -208,10 +225,7 @@ func keyUpSettingsSimulation(c *client.ControlClient, config *Config) {
 		c.State.LaunchConfig.EnableTowerGoArounds = config.EnableTowerGoArounds
 		c.SetLaunchConfig(c.State.LaunchConfig)
 	}
-	brief := !config.NoBriefAtScenarioStart
-	if imgui.Checkbox("Show the scenario briefing when a scenario starts", &brief) {
-		config.NoBriefAtScenarioStart = !brief
-	}
+	imgui.Checkbox("Show the scenario briefing when a scenario starts", &config.KeyUpBriefAtStart)
 	imgui.Checkbox("Controller list (Ctrl+L)", &config.KeyUpShowControllers)
 	if imgui.Checkbox("Show scenarios KeyUp is not made for (KeyUp is made for BNA)", &config.KeyUpShowUnsupportedScenarios) {
 		client.KeyUpShowUnsupported = config.KeyUpShowUnsupportedScenarios

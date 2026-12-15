@@ -101,6 +101,11 @@ func (l *keyUpTrafficLine) setTotal(total float32) {
 			r.set(raw / float32(len(l.rates)))
 		}
 	}
+	// No satellite VFR departures: no pattern traffic at the satellites
+	// either, which vice runs by the VFR scale alone (Sam, 15-12).
+	if l.id == "satvfr" && total == 0 && l.scale != nil {
+		*l.scale = 0
+	}
 }
 
 // keyUpTrafficState is what the panel keeps of a scenario (or a running
@@ -108,6 +113,7 @@ func (l *keyUpTrafficLine) setTotal(total float32) {
 // checkbox was cleared.
 type keyUpTrafficState struct {
 	preset    string // the preset last chosen (keyUpPreset*)
+	adjusted  bool   // its rates were changed since (keyup_newsim.go)
 	base      map[string][]float32
 	ff, popup int32
 	offAt     map[string]float32
@@ -246,6 +252,18 @@ func keyUpTrafficSetup(cfg *sim.LaunchConfig, facility, key string) (*keyUpTraff
 // keyUpTrafficPreset returns the preset last chosen for key ("" if none).
 func keyUpTrafficPreset(key string) string {
 	if st, ok := keyUpTrafficStates[key]; ok {
+		if st.adjusted {
+			return keyUpPresetCustom // a preset made heavier or lighter
+		}
+		return st.preset
+	}
+	return keyUpPresetScenario
+}
+
+// keyUpTrafficCard is the preset card shown as chosen: the preset, even
+// once it was made heavier or lighter.
+func keyUpTrafficCard(key string) string {
+	if st, ok := keyUpTrafficStates[key]; ok {
 		return st.preset
 	}
 	return keyUpPresetScenario
@@ -318,7 +336,7 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string) {
 			}
 		}
 	}
-	st.preset = preset
+	st.preset, st.adjusted = preset, false
 }
 
 // keyUpTrafficTotal is how much traffic the launch configuration makes,

@@ -250,7 +250,7 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 
 func uiResetControlClient(c *client.ControlClient, config *Config, p platform.Platform, lg *log.Logger) {
 	ui.launchControlWindow = nil
-	ui.showScenarioInfo = !config.NoBriefAtScenarioStart
+	ui.showScenarioInfo = config.KeyUpBriefAtStart // KeyUp: off unless turned on
 	clear(acknowledgedATIS)
 }
 

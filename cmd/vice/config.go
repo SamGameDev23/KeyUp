@@ -89,7 +89,10 @@ type Config struct {
 	PilotDelayChoice  pilotDelayChoice
 	CustomPilotDelays nav.PilotDelays
 
-	NoBriefAtScenarioStart bool
+	NoBriefAtScenarioStart bool // vice's; KeyUp uses KeyUpBriefAtStart
+	// KeyUpBriefAtStart opens the scenario briefing when a scenario starts;
+	// off unless the user turns it on (Sam, 15-12).
+	KeyUpBriefAtStart bool
 
 	// Which child windows are open (persisted across sessions)
 	ShowSettings     bool
@@ -120,6 +123,14 @@ type Config struct {
 	// KeyUpSmallWindows is set once the messages and coach windows were
 	// made smaller (ui.go).
 	KeyUpSmallWindows bool
+
+	// The music (keyup_music.go, Settings > Audio): the volume on KeyUp's
+	// own screens and while controlling, 0-100, and whether it plays while
+	// controlling. KeyUpMusicDefaults is set once the defaults were filled in.
+	KeyUpMenuMusicVolume       int32
+	KeyUpSessionMusicVolume    int32
+	KeyUpMusicWhileControlling bool
+	KeyUpMusicDefaults         bool
 	// KeyUpLastSession is what the home screen shows of the last session
 	// that was ended, and KeyUpBests the personal best per scenario
 	// (cmd/vice/keyup_shell.go).

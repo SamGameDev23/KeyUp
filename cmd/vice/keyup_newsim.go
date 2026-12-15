@@ -78,8 +78,10 @@ func keyUpBeginColumn(id string, w, h float32) {
 	imgui.PushStyleColorVec4(imgui.ColChildBg, imgui.Vec4{X: 0.086, Y: 0.094, Z: 0.098, W: 1})
 	imgui.PushStyleColorVec4(imgui.ColBorder, imgui.Vec4{X: 0.173, Y: 0.196, Z: 0.220, W: 1})
 	imgui.PushStyleVarFloat(imgui.StyleVarChildRounding, 6)
-	imgui.PushStyleVarVec2(imgui.StyleVarWindowPadding, imgui.Vec2{X: 8, Y: 0})
 	imgui.PushStyleVarVec2(imgui.StyleVarSelectableTextAlign, imgui.Vec2{X: 0, Y: 0.5})
+	// Pushed last, so that it is the one taken off again here (the text
+	// alignment was, and so never applied; Sam, 15-12).
+	imgui.PushStyleVarVec2(imgui.StyleVarWindowPadding, imgui.Vec2{X: 8, Y: 0})
 	imgui.BeginChildStrV(id, imgui.Vec2{X: w, Y: h}, imgui.ChildFlagsBorders, 0)
 	imgui.PopStyleVar()
 }
@@ -311,7 +313,7 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 	imgui.BeginChildStrV("##keyuptrafficcol", imgui.Vec2{X: leftW, Y: h}, 0, 0)
 	keyUpSpacedLabel("Traffic", keyUpLabel)
 	imgui.Spacing()
-	current := keyUpTrafficPreset(key)
+	current := keyUpTrafficCard(key)
 	best, haveBest := config.KeyUpBests[c.ScenarioName]
 	presets := []string{keyUpPresetOnly, keyUpPresetOTS, keyUpPresetSats, keyUpPresetVFR, keyUpPresetCustom}
 	for _, pre := range presets {
@@ -336,9 +338,27 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 		lc.ClampRates()
 		imgui.TextColored(keyUpBad, gui.Icons.ExclamationTriangle+" Rates reduced to stay within limits")
 	}
-	if current == keyUpPresetCustom {
+	// The rates themselves: open under Custom; under a preset behind an
+	// arrow, to make it heavier or lighter (Sam, 15-12). A preset changed
+	// so stays chosen, as "adjusted".
+	open := current == keyUpPresetCustom
+	if !open {
 		imgui.Spacing()
-		if _, advanced := keyUpTrafficPanel(lc, c.Facility, key, false); advanced {
+		label := "Adjust this traffic"
+		if st := keyUpTrafficStates[key]; st != nil && st.adjusted {
+			label += " (adjusted)"
+		}
+		open = imgui.CollapsingHeaderBoolPtr(label+"###keyupadjust", nil)
+	}
+	if open {
+		imgui.Spacing()
+		changed, advanced := keyUpTrafficPanel(lc, c.Facility, key, false)
+		if changed && current != keyUpPresetCustom {
+			if st := keyUpTrafficStates[key]; st != nil {
+				st.preset, st.adjusted = current, true
+			}
+		}
+		if advanced {
 			keyUpDrawViceRateTables(lc, p)
 		}
 	}

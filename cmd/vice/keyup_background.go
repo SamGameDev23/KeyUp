@@ -10,10 +10,13 @@ package main
 // ZME. Each scene is one of BNA (maps 1, 2 or 3), Memphis (north or south)
 // and Huntsville (north or south), never the same facility twice in a row,
 // seen either whole (the TRACON) or as the final box, picked at random each
-// time; after a minute or so the next one fades in. The next scene is made
-// while the current one shows, and run fifteen minutes ahead first so that
-// there is traffic when it appears. Calm traffic, only to and from the main
-// airport; no sound, no input, no alerts, no weather.
+// time, but always with at least four aircraft in sight (Sam, 15-12): the
+// final box (of the busiest final) only when it has four, and a scene that
+// stays below four for ten seconds ends early. After a minute or so the
+// next one fades in. The next scene is made while the current one shows,
+// and run fifteen minutes ahead first so that there is traffic when it
+// appears. Traffic only to and from the main airport; no sound, no input,
+// no alerts, no weather.
 
 import (
 	"encoding/json"
@@ -62,12 +65,14 @@ var keyUpBgFacilities = [][]keyUpBgScene{
 	},
 }
 
-// The views of a scene, one picked at random: how far from the airport,
-// toward the final, the scope is centered, and its range.
-var keyUpBgViews = []struct{ out, rangeNM float32 }{
-	{0, 30}, // the whole TRACON
-	{8, 10}, // the final box
-}
+// The views of a scene: the whole TRACON, and the final box, how far out
+// on a final it is centered and its range.
+const (
+	keyUpBgTraconRange = 30
+	keyUpBgFinalOut    = 7
+	keyUpBgFinalRange  = 12
+	keyUpBgMinInSight  = 4 // aircraft
+)
 
 const (
 	keyUpBgFastForward = 60 // times 15 seconds: fifteen minutes of traffic first
@@ -97,6 +102,11 @@ var keyUpBg struct {
 	plat      *keyUpMutedPlatform
 	lastFac   int
 	viewEnd   time.Time
+	// view is where the scope looks and how far; fewSince is since when
+	// fewer than keyUpBgMinInSight aircraft are in it (zero if not).
+	viewCenter math.Point2LL
+	viewRange  float32
+	fewSince   time.Time
 	// fade is how dark the background is drawn over, 1 = black; it goes
 	// to fadeTo, and when it gets to 1, then is done.
 	fade, fadeTo float32
@@ -179,7 +189,8 @@ func keyUpBackgroundUpdate(mgr *client.ConnectionManager, userClient *client.Con
 		bg.fade, bg.fadeTo = 1, 1
 		keyUpBgShow(bg.next, lg)
 		bg.next = nil
-	case bg.cur != nil && bg.then == nil && now.After(bg.viewEnd) && bg.next != nil && keyUpBgReady(bg.next):
+	case bg.cur != nil && bg.then == nil && (now.After(bg.viewEnd) || keyUpBgTooFew(now)) &&
+		bg.next != nil && keyUpBgReady(bg.next):
 		bg.fadeTo = 1
 		next := bg.next
 		bg.next = nil
@@ -331,7 +342,7 @@ func keyUpBgRequest(cfg *NewSimConfiguration) (req server.NewSimRequest, err err
 		return req, err
 	}
 	lc.TrafficSource = sim.TrafficSourceScenario
-	sim.KeyUpBackgroundTraffic(&lc, 16, 12)
+	sim.KeyUpBackgroundTraffic(&lc, 30, 16) // (Sam, 15-12: more)
 	spec.LaunchConfig = lc
 	req.ScenarioSpec = &spec
 	req.Initials = "KU"
@@ -344,27 +355,86 @@ func keyUpBgShow(s *keyUpBgSim, lg *log.Logger) {
 	bg := &keyUpBg
 	bg.cur = s
 	bg.scope.ResetSim(s.client, bg.plat, lg)
-	keyUpBgSetView(s, rand.Make().Intn(len(keyUpBgViews)))
+	keyUpBgSetView(s)
 }
 
-// keyUpBgSetView looks at a scene from one of the views and fades it in.
-func keyUpBgSetView(s *keyUpBgSim, view int) {
+// keyUpBgSetView looks at a scene and fades it in: from the final box of
+// its busiest final, half the time, if that has enough aircraft in it, else
+// at the whole TRACON.
+func keyUpBgSetView(s *keyUpBgSim) {
 	bg := &keyUpBg
-	v := keyUpBgViews[view]
-	center := keyUpBgCenter(s, v.out)
-	bg.scope.KeyUpBackgroundView(s.client.State.ControllerDefaultVideoMaps, center, v.rangeNM)
+	center, rng := keyUpBgAirport(s), float32(keyUpBgTraconRange)
+	if rand.Make().Intn(2) == 0 {
+		best := 0
+		for _, c := range keyUpBgFinals(s) {
+			if n := keyUpBgInSight(s, c, keyUpBgFinalRange); n > best {
+				center, best = c, n
+			}
+		}
+		if best >= keyUpBgMinInSight {
+			rng = keyUpBgFinalRange
+		} else {
+			center = keyUpBgAirport(s)
+		}
+	}
+	bg.viewCenter, bg.viewRange, bg.fewSince = center, rng, time.Time{}
+	bg.scope.KeyUpBackgroundView(s.client.State.ControllerDefaultVideoMaps, center, rng)
 	bg.viewEnd = time.Now().Add(time.Duration(60+rand.Make().Intn(31)) * time.Second)
 	bg.fadeTo = 0
 }
 
-// keyUpBgCenter is the point out nm from the scene's airport toward where
-// its arrivals come in on the final.
-func keyUpBgCenter(s *keyUpBgSim, out float32) math.Point2LL {
+// keyUpBgTooFew reports whether the scene shown has had fewer than
+// keyUpBgMinInSight aircraft in sight for ten seconds.
+func keyUpBgTooFew(now time.Time) bool {
+	bg := &keyUpBg
+	if bg.cur == nil || bg.cur.client == nil || bg.fade > 0 {
+		return false
+	}
+	if keyUpBgInSight(bg.cur, bg.viewCenter, bg.viewRange) >= keyUpBgMinInSight {
+		bg.fewSince = time.Time{}
+		return false
+	}
+	if bg.fewSince.IsZero() {
+		bg.fewSince = now
+	}
+	return now.Sub(bg.fewSince) > 10*time.Second
+}
+
+// keyUpBgInSight counts the aircraft in the air within rng nm of center.
+func keyUpBgInSight(s *keyUpBgSim, center math.Point2LL, rng float32) int {
+	st := &s.client.State
+	n := 0
+	for _, trk := range st.Tracks {
+		if trk.IsUnsupportedDB() || trk.TrueAltitude < trk.ArrivalAirportElevation+300 &&
+			trk.TrueAltitude < trk.DepartureAirportElevation+300 {
+			continue
+		}
+		if math.NMDistance2LL(trk.Location, center) < rng {
+			n++
+		}
+	}
+	return n
+}
+
+// keyUpBgAirport is the scene's main airport.
+func keyUpBgAirport(s *keyUpBgSim) math.Point2LL {
+	st := &s.client.State
+	if ap, ok := st.Airports[av.ICAOAirportCode(s.scene.airport)]; ok {
+		return ap.Location
+	}
+	return st.Center
+}
+
+// keyUpBgFinals are the centers of the final boxes of the scene's main
+// airport: a point keyUpBgFinalOut nm out on the final of each runway it
+// lands on.
+func keyUpBgFinals(s *keyUpBgSim) []math.Point2LL {
 	st := &s.client.State
 	ap, ok := st.Airports[av.ICAOAirportCode(s.scene.airport)]
 	if !ok {
-		return st.Center
+		return nil
 	}
+	var centers []math.Point2LL
 	for _, ar := range st.ArrivalRunways {
 		if string(ar.Airport) != s.scene.airport {
 			continue
@@ -377,9 +447,9 @@ func keyUpBgCenter(s *keyUpBgSim, out float32) math.Point2LL {
 		// Runway 20 lands toward 200, so the final lies toward 020 (near
 		// enough; the few degrees of variation don't matter here).
 		final := math.TrueHeading(float32((n*10 + 180) % 360))
-		return math.Offset2LL(ap.Location, final, out)
+		centers = append(centers, math.Offset2LL(ap.Location, final, keyUpBgFinalOut))
 	}
-	return ap.Location
+	return centers
 }
 
 // keyUpBgDisconnect ends a scene's sim, without waiting for it.

@@ -125,6 +125,11 @@ func (s *Sim) initDepartureState(now Time) {
 				state = &RunwayLaunchState{PublishedDepartures: make(map[string]int)}
 				s.DepartureState[name][av.RunwayID(rwy.Id)] = state
 			}
+			// KeyUp: the rate set in New simulation, not the scenario's
+			// (Sam, 15-12: VFR departures came even when set to none).
+			if r, ok := s.State.LaunchConfig.VFRAirportRates[name]; ok {
+				vfrRate = r
+			}
 			state.VFRSpawnRate = scaleRate(vfrRate, s.State.LaunchConfig.VFRDepartureRateScale)
 			state.NextVFRSpawn = randomDelay(state.VFRSpawnRate)
 

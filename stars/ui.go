@@ -53,6 +53,8 @@ func (sp *Scope) DrawUI(p platform.Platform, config *platform.Config) {
 		}
 	}
 
+	sp.keyUpDrawListsUI() // KeyUp: which lists show (keyup_lists.go)
+
 	imgui.Checkbox("Lock display", &sp.LockDisplay)
 
 	imgui.Checkbox("Scale DCB to fit", &sp.DCBScaleToFit)

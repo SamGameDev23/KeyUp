@@ -562,7 +562,8 @@ func keyUpDrawBackdrop(dl *imgui.DrawList, pos, size imgui.Vec2, left, right flo
 		dl.AddRectFilled(pos, end, keyUpU32(imgui.Vec4{W: f}))
 	}
 	// After the fade, so that it stays the same while scenes change.
-	dl.AddRectFilled(pos, end, keyUpU32(imgui.Vec4{X: 0.06, Y: 0.32, Z: 0.20, W: tint}))
+	// (Sam, 15-12: a little less green, toward black.)
+	dl.AddRectFilled(pos, end, keyUpU32(imgui.Vec4{X: 0.05, Y: 0.21, Z: 0.14, W: tint}))
 }
 
 // keyUpHomeAnim holds the home screen's small animations: how far each
