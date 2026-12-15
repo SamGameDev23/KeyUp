@@ -360,7 +360,7 @@ func (s *Sim) keyUpRunGroundCommand(tcw TCW, ac *Aircraft, command string) (inte
 	case command == "REL" || strings.HasPrefix(command, "RELIN") || strings.HasPrefix(command, "RELAT"):
 		now := s.State.SimTime
 		var at Time
-		var readback speech.CommandIntent = say("[released for departure|released]")
+		readback := say("[released for departure|released]")
 		if n := keyUpCommandNumber(strings.TrimPrefix(command, "RELIN")); strings.HasPrefix(command, "RELIN") && n > 0 {
 			at = now.Add(time.Duration(n) * time.Minute)
 			m := keyUpMinutesWords(n)
