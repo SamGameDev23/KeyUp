@@ -113,7 +113,7 @@ func (l *keyUpTrafficLine) setTotal(total float32) {
 // checkbox was cleared.
 type keyUpTrafficState struct {
 	preset    string // the preset last chosen (keyUpPreset*)
-	adjusted  bool   // its rates were changed since (keyup_newsim.go)
+	level     int    // its difficulty (keyUpLevels)
 	base      map[string][]float32
 	ff, popup int32
 	offAt     map[string]float32
@@ -125,16 +125,20 @@ var keyUpTrafficStates = map[string]*keyUpTrafficState{}
 // keyUpTrafficLines makes the panel's lines for a launch configuration.
 func keyUpTrafficLines(cfg *sim.LaunchConfig, facility string, st *keyUpTrafficState) []*keyUpTrafficLine {
 	main := func(ap string) bool { return keyUpIsMain(av.ICAOAirportCode(ap), facility) }
-	var bnaDep, satDep, bnaArr, satArr, satVFR, centerVFR, overflights []keyUpRate
+	var bnaDep, satDep, satDepU, bnaArr, satArr, satArrU, satVFR, centerVFR, overflights []keyUpRate
+	unc := func(ap string) bool { return sim.KeyUpIsUncontrolledAirport(av.ICAOAirportCode(ap)) }
 
 	for _, ap := range util.SortedMapKeys(cfg.DepartureRates) {
 		for _, rwy := range util.SortedMapKeys(cfg.DepartureRates[ap]) {
 			cats := cfg.DepartureRates[ap][rwy]
 			for _, cat := range util.SortedMapKeys(cats) {
 				r := keyUpRate{get: func() float32 { return cats[cat] }, set: func(v float32) { cats[cat] = v }}
-				if main(string(ap)) {
+				switch {
+				case main(string(ap)):
 					bnaDep = append(bnaDep, r)
-				} else {
+				case unc(string(ap)):
+					satDepU = append(satDepU, r)
+				default:
 					satDep = append(satDep, r)
 				}
 			}
@@ -151,6 +155,8 @@ func keyUpTrafficLines(cfg *sim.LaunchConfig, facility string, st *keyUpTrafficS
 				overflights = append(overflights, r)
 			case main(key):
 				bnaArr = append(bnaArr, r)
+			case unc(key):
+				satArrU = append(satArrU, r)
 			default:
 				satArr = append(satArr, r)
 			}
@@ -167,8 +173,10 @@ func keyUpTrafficLines(cfg *sim.LaunchConfig, facility string, st *keyUpTrafficS
 	lines := []*keyUpTrafficLine{
 		{id: "bnadep", label: name + " IFR departures", max: 60, rates: bnaDep, scale: &cfg.DepartureRateScale},
 		{id: "bnaarr", label: name + " arrivals", max: 60, rates: bnaArr, scale: &cfg.InboundFlowRateScale},
-		{id: "satdep", label: "Satellite IFR departures (all fields)", max: 40, rates: satDep, scale: &cfg.DepartureRateScale},
-		{id: "satarr", label: "Satellite IFR arrivals (all fields)", max: 40, rates: satArr, scale: &cfg.InboundFlowRateScale},
+		{id: "satdep", label: "Satellite IFR departures, towered fields", max: 40, rates: satDep, scale: &cfg.DepartureRateScale},
+		{id: "satdepu", label: "Satellite IFR departures, uncontrolled fields", max: 40, rates: satDepU, scale: &cfg.DepartureRateScale},
+		{id: "satarr", label: "Satellite IFR arrivals, towered fields", max: 40, rates: satArr, scale: &cfg.InboundFlowRateScale},
+		{id: "satarru", label: "Satellite IFR arrivals, uncontrolled fields", max: 40, rates: satArrU, scale: &cfg.InboundFlowRateScale},
 		{id: "satvfr", label: "Satellite VFR departures (all fields)", max: 40, rates: satVFR, scale: &cfg.VFRDepartureRateScale},
 		{id: "centervfr", label: "Center VFR on flight following", max: 10, rates: centerVFR, scale: &cfg.InboundFlowRateScale},
 		{id: "overflights", label: "Center overflights", max: 30, rates: overflights, scale: &cfg.InboundFlowRateScale},
@@ -220,21 +228,51 @@ func keyUpPresetLabel(preset, facility string) string {
 	return preset
 }
 
-// keyUpPresetInfo is the line under a preset's name.
+// keyUpPresetInfo is the line under a preset's name. The numbers are
+// those at Hard; the difficulty makes them lighter or heavier.
 func keyUpPresetInfo(preset, facility string) string {
 	switch preset {
 	case keyUpPresetOnly:
-		return "IFR to and from K" + facility + " as the scenario has it. No satellites, VFR or pop-ups."
+		return "IFR to and from K" + facility + ": 40 arrivals and 40 departures an hour on Hard. No satellites, VFR or pop-ups."
 	case keyUpPresetOTS:
-		return "As in a ZME consolidated OTS: satellites 6 IFR in, 6 IFR out and 6 VFR out an hour, 1 flight following request and 2 pop-ups."
+		return "As in a ZME consolidated OTS: K" + facility + " 35-40 arrivals and 25-30 departures, satellites 4 IFR in and 4 out " +
+			"(towered and uncontrolled), VFR around, 2 pop-ups and 1 flight following request an hour on Hard."
 	case keyUpPresetSats:
-		return "Busier satellites: 10 IFR in, 10 IFR out and 10 VFR out an hour, 3 flight following requests and 3 pop-ups."
+		return "Only the satellites, no K" + facility + " traffic: 12 IFR in, 10 IFR out and 10 VFR out an hour, " +
+			"3 flight following requests and 3 pop-ups on Hard."
 	case keyUpPresetVFR:
-		return "Only the VFR work: 6 pop-ups, 6 flight following requests and 3 center VFRs an hour, with VFR traffic around them."
+		return "Only the VFR work: 8 pop-ups and 8 flight following requests an hour on Hard, with VFR traffic around them."
 	case keyUpPresetCustom:
 		return "Set every rate yourself."
 	}
 	return ""
+}
+
+// The difficulties of a preset (Sam, 15-12), and what they multiply the
+// preset's numbers (those at Hard) by.
+var (
+	keyUpLevels      = []string{"Easy", "Medium", "Hard", "Very hard", "Extreme"}
+	keyUpLevelFactor = []float32{0.5, 0.75, 1, 1.3, 1.6}
+)
+
+const keyUpLevelHard = 2
+
+// keyUpLevelIndex is a difficulty by name; Hard if unknown.
+func keyUpLevelIndex(name string) int {
+	for i, l := range keyUpLevels {
+		if l == name {
+			return i
+		}
+	}
+	return keyUpLevelHard
+}
+
+// keyUpTrafficLevel is the difficulty chosen for key.
+func keyUpTrafficLevel(key string) int {
+	if st, ok := keyUpTrafficStates[key]; ok {
+		return st.level
+	}
+	return keyUpLevelHard
 }
 
 // keyUpTrafficSetup finds (or starts) what the panel keeps of the scenario
@@ -242,7 +280,7 @@ func keyUpPresetInfo(preset, facility string) string {
 func keyUpTrafficSetup(cfg *sim.LaunchConfig, facility, key string) (*keyUpTrafficState, []*keyUpTrafficLine) {
 	st, ok := keyUpTrafficStates[key]
 	if !ok {
-		st = &keyUpTrafficState{base: map[string][]float32{}, ff: cfg.VFFRequestRate, popup: cfg.KeyUpPopupRate,
+		st = &keyUpTrafficState{level: keyUpLevelHard, base: map[string][]float32{}, ff: cfg.VFFRequestRate, popup: cfg.KeyUpPopupRate,
 			offAt: map[string]float32{}, offInt: map[string]int32{}}
 		keyUpTrafficStates[key] = st
 	}
@@ -251,18 +289,6 @@ func keyUpTrafficSetup(cfg *sim.LaunchConfig, facility, key string) (*keyUpTraff
 
 // keyUpTrafficPreset returns the preset last chosen for key ("" if none).
 func keyUpTrafficPreset(key string) string {
-	if st, ok := keyUpTrafficStates[key]; ok {
-		if st.adjusted {
-			return keyUpPresetCustom // a preset made heavier or lighter
-		}
-		return st.preset
-	}
-	return keyUpPresetScenario
-}
-
-// keyUpTrafficCard is the preset card shown as chosen: the preset, even
-// once it was made heavier or lighter.
-func keyUpTrafficCard(key string) string {
 	if st, ok := keyUpTrafficStates[key]; ok {
 		return st.preset
 	}
@@ -281,12 +307,26 @@ func keyUpHasMainTraffic(cfg *sim.LaunchConfig, facility, key string) bool {
 	return false
 }
 
-// keyUpApplyPreset sets the rates of a preset. The modes set aircraft an
-// hour, not multiples of the scenario's rates (Sam, 10-12: "Satellite
-// training" came to 150 an hour); the main airport's traffic stays as the
-// scenario has it. Custom changes nothing, the rates stay as they are.
-func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string) {
+// keyUpOTSVFR is the satellite VFR departures an hour of the OTS preset on
+// Hard: about four VFRs in the air at once (Sam, 15-12; measured headless).
+const keyUpOTSVFR = 9
+
+// keyUpApplyPreset sets the rates of a preset at a difficulty. The
+// presets set aircraft an hour, not multiples of the scenario's rates (Sam,
+// 10-12: "Satellite training" came to 150 an hour). Their numbers are those
+// at Hard (Sam, 15-12); the difficulty multiplies them, and what is at
+// least one an hour on Hard stays at least one. Custom changes nothing,
+// the rates stay as they are.
+func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level int) {
 	st, lines := keyUpTrafficSetup(cfg, facility, key)
+	level = max(0, min(level, len(keyUpLevels)-1))
+	f := keyUpLevelFactor[level]
+	scaled := func(v float32) float32 {
+		if v >= 1 {
+			return max(1, v*f)
+		}
+		return v * f
+	}
 	byID := func(id string) *keyUpTrafficLine {
 		for _, l := range lines {
 			if l.id == id {
@@ -305,38 +345,92 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string) {
 		clear(st.offAt)
 		clear(st.offInt)
 	}
-	mode := func(satDep, satArr, satVFR, center float32, ff, popup int32) {
-		reset()
-		for id, v := range map[string]float32{"satdep": satDep, "satarr": satArr, "satvfr": satVFR, "centervfr": center} {
-			if l := byID(id); l != nil {
-				l.setTotal(v)
-			}
+	set := func(id string, v float32) {
+		if l := byID(id); l != nil {
+			l.setTotal(scaled(v))
 		}
-		if l := byID("overflights"); l != nil && satDep == 0 && satArr == 0 {
-			l.setTotal(0)
-		}
-		cfg.VFFRequestRate, cfg.KeyUpPopupRate = ff, popup
 	}
+	// pair sets a towered and an uncontrolled line; if the facility has
+	// only one of them, that one gets both.
+	pair := func(towered, uncontrolled string, t, u float32) {
+		switch {
+		case byID(towered) == nil:
+			set(uncontrolled, t+u)
+		case byID(uncontrolled) == nil:
+			set(towered, t+u)
+		default:
+			set(towered, t)
+			set(uncontrolled, u)
+		}
+	}
+	// split sets a towered and an uncontrolled line to total between
+	// them, spread as the scenario has them.
+	split := func(towered, uncontrolled string, total float32) {
+		lt, lu := byID(towered), byID(uncontrolled)
+		var bt, bu float32
+		if lt != nil {
+			bt = lt.baseTotal()
+		}
+		if lu != nil {
+			bu = lu.baseTotal()
+		}
+		if bt+bu <= 0 {
+			bt, bu = 1, 1
+		}
+		pair(towered, uncontrolled, total*bt/(bt+bu), total*bu/(bt+bu))
+	}
+	ints := func(ff, popup int32) {
+		round := func(v int32) int32 {
+			if v <= 0 {
+				return 0
+			}
+			return max(1, int32(scaled(float32(v))+0.5))
+		}
+		cfg.VFFRequestRate, cfg.KeyUpPopupRate = round(ff), round(popup)
+	}
+	scaleBase := func(id string) {
+		if l := byID(id); l != nil {
+			l.setTotal(scaled(l.baseTotal()))
+		}
+	}
+
+	reset()
 	switch preset {
-	case keyUpPresetScenario:
-		reset()
 	case keyUpPresetOnly:
-		mode(0, 0, 0, 0, 0, 0)
-	case keyUpPresetOTS:
-		mode(6, 6, 6, 0.5, 1, 2)
-	case keyUpPresetSats:
-		mode(10, 10, 10, 1, 3, 3)
-	case keyUpPresetVFR:
-		// Only the VFR work (Sam, 12-12): about ten requests an hour, at
-		// least two minutes apart, and some VFR traffic around them.
-		mode(0, 0, 8, 3, 6, 6) // raised 14-12: room for more on the frequency
-		for _, id := range []string{"bnadep", "bnaarr", "overflights"} {
-			if l := byID(id); l != nil {
-				l.setTotal(0)
-			}
+		set("bnaarr", 40)
+		set("bnadep", 40)
+		for _, id := range []string{"satdep", "satdepu", "satarr", "satarru", "satvfr", "centervfr", "overflights"} {
+			set(id, 0)
 		}
+		ints(0, 0)
+	case keyUpPresetOTS:
+		set("bnaarr", 38) // 35-40
+		set("bnadep", 28) // 25-30
+		pair("satdep", "satdepu", 2, 2)
+		pair("satarr", "satarru", 2, 2)
+		set("satvfr", keyUpOTSVFR)
+		set("centervfr", 0.5)
+		scaleBase("overflights")
+		ints(1, 2)
+	case keyUpPresetSats:
+		set("bnaarr", 0)
+		set("bnadep", 0)
+		split("satdep", "satdepu", 10)
+		split("satarr", "satarru", 12)
+		set("satvfr", 10)
+		set("centervfr", 1)
+		scaleBase("overflights")
+		ints(3, 3)
+	case keyUpPresetVFR:
+		// Only the VFR work (Sam, 12-12 and 15-12).
+		for _, id := range []string{"bnaarr", "bnadep", "satdep", "satdepu", "satarr", "satarru", "overflights"} {
+			set(id, 0)
+		}
+		set("satvfr", 8)
+		set("centervfr", 3)
+		ints(8, 8)
 	}
-	st.preset, st.adjusted = preset, false
+	st.preset, st.level = preset, level
 }
 
 // keyUpTrafficTotal is how much traffic the launch configuration makes,
@@ -382,7 +476,7 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string, presets bool
 
 		button := func(preset, tip string) {
 			if imgui.Button(keyUpPresetLabel(preset, facility)) {
-				keyUpApplyPreset(cfg, facility, key, preset)
+				keyUpApplyPreset(cfg, facility, key, preset, st.level)
 				changed, presetClicked = true, true
 			}
 			if imgui.IsItemHovered() {

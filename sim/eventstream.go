@@ -257,6 +257,7 @@ const (
 	STTCommandEvent
 	FlightPlanDirectEvent
 	SimLogMessageEvent
+	KeyUpLossOfSeparationEvent // KeyUp: WrittenText is a KeyUpLOS as JSON (keyup_separation.go)
 )
 
 func (t EventType) String() string {
@@ -265,7 +266,7 @@ func (t EventType) String() string {
 		"ServerBroadcastMessage", "GlobalMessage", "AcknowledgedPointOut", "RejectedPointOut",
 		"SetGlobalLeaderLine", "ForceQL", "TransferAccepted", "TransferRejected",
 		"FlightPlanAssociated", "FixCoordinates", "STTCommand", "FlightPlanDirect",
-		"SimLogMessage"}[t]
+		"SimLogMessage", "KeyUpLossOfSeparation"}[t]
 }
 
 type Event struct {

@@ -40,6 +40,11 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 		ps.folded, ps.shown = false, 0
 		return
 	}
+	// Folded for a loss of separation and after a rewind, so that the
+	// traffic can be seen (keyup_los.go).
+	if keyUpLOSPauseFold() {
+		ps.folded = true
+	}
 
 	// Slide toward where it should be, in about a third of a second.
 	target := float32(1)

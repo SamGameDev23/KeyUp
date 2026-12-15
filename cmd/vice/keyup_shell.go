@@ -261,6 +261,7 @@ type KeyUpSessionSummary struct {
 	Ended              time.Time
 	RanFor             time.Duration
 	Preset             string
+	Level              string  // the preset's difficulty ("Hard"); "" for Custom
 	Rate               float32 // aircraft an hour
 	Aircraft           int
 	Arrivals           int
@@ -287,6 +288,7 @@ type KeyUpImprovement struct {
 // at least an hour.
 type KeyUpBest struct {
 	Preset string
+	Level  string
 	Rate   float32
 	RanFor time.Duration
 	Date   time.Time
@@ -301,10 +303,12 @@ const keyUpViceDialogs = false
 var keyUpSession struct {
 	client              *client.ControlClient
 	preset              string
+	level               string
 	rate                float32
 	handoffs, pointOuts int
 	mostAtOnce          int
 	pendingPreset       string // set when the new-sim dialog starts a sim
+	pendingLevel        string
 	pendingRate         float32
 	pendingSet          bool
 	debrief             *KeyUpSessionSummary // shown after End session
@@ -316,8 +320,13 @@ var keyUpSession struct {
 
 // keyUpNoteStart remembers the traffic the new-sim dialog starts a sim
 // with, for the debrief and the personal best.
-func keyUpNoteStart(preset string, rate float32) {
-	keyUpSession.pendingPreset, keyUpSession.pendingRate, keyUpSession.pendingSet = preset, rate, true
+func keyUpNoteStart(preset string, level int, rate float32) {
+	ks := &keyUpSession
+	ks.pendingPreset, ks.pendingRate, ks.pendingSet = preset, rate, true
+	ks.pendingLevel = ""
+	if preset != keyUpPresetCustom && preset != keyUpPresetScenario {
+		ks.pendingLevel = keyUpLevels[max(0, min(level, len(keyUpLevels)-1))]
+	}
 }
 
 // keyUpSessionTrack counts this frame's events of the running sim.
@@ -331,10 +340,10 @@ func keyUpSessionTrack(c *client.ControlClient, events []sim.Event) {
 		ks.client = c
 		ks.handoffs, ks.pointOuts, ks.mostAtOnce = 0, 0, 0
 		if ks.pendingSet {
-			ks.preset, ks.rate, ks.pendingSet = ks.pendingPreset, ks.pendingRate, false
+			ks.preset, ks.level, ks.rate, ks.pendingSet = ks.pendingPreset, ks.pendingLevel, ks.pendingRate, false
 		} else {
 			// A sim picked up again: its traffic as it stands.
-			ks.preset = keyUpPresetCustom
+			ks.preset, ks.level = keyUpPresetCustom, ""
 			ks.rate = keyUpTrafficTotal(&c.State.LaunchConfig, c.State.Facility, fmt.Sprintf("session %p", c))
 		}
 		ks.debrief = nil
@@ -444,6 +453,7 @@ func keyUpSummarize(c *client.ControlClient) KeyUpSessionSummary {
 		Facility:   c.State.Facility,
 		Ended:      time.Now(),
 		Preset:     ks.preset,
+		Level:      ks.level,
 		Rate:       ks.rate,
 		Handoffs:   ks.handoffs,
 		PointOuts:  ks.pointOuts,
@@ -476,14 +486,17 @@ func keyUpRecordBest(config *Config, s *KeyUpSessionSummary) {
 	if b, ok := config.KeyUpBests[s.Scenario]; ok && b.Rate >= s.Rate {
 		return
 	}
-	config.KeyUpBests[s.Scenario] = KeyUpBest{Preset: s.Preset, Rate: s.Rate, RanFor: s.RanFor, Date: s.Ended}
+	config.KeyUpBests[s.Scenario] = KeyUpBest{Preset: s.Preset, Level: s.Level, Rate: s.Rate, RanFor: s.RanFor, Date: s.Ended}
 	s.NewBest = true
 }
 
 // keyUpBestLabel is how a best (or a session's traffic) is named.
-func keyUpBestLabel(preset, facility string, rate float32) string {
+func keyUpBestLabel(preset, level, facility string, rate float32) string {
 	if preset == keyUpPresetCustom || preset == keyUpPresetScenario {
 		return fmt.Sprintf("Custom, %.0f an hour", rate)
+	}
+	if level != "" {
+		return keyUpPresetLabel(preset, facility) + " · " + level
 	}
 	return keyUpPresetLabel(preset, facility)
 }
@@ -751,7 +764,7 @@ func keyUpDrawHome(mgr *client.ConnectionManager, c *client.ControlClient, confi
 			keyUpSession.resume()
 		}
 	} else if s := config.KeyUpLastSession; s != nil && s.Scenario != "" {
-		if item("Play again", s.Scenario+" · "+keyUpBestLabel(s.Preset, s.Facility, s.Rate)) {
+		if item("Play again", s.Scenario+" · "+keyUpBestLabel(s.Preset, s.Level, s.Facility, s.Rate)) {
 			keyUpPlayAgain(mgr, config, p, lg, s)
 		}
 	}
@@ -784,8 +797,8 @@ func keyUpPlayAgain(mgr *client.ConnectionManager, config *Config, p platform.Pl
 	}
 	switch s.Preset {
 	case keyUpPresetOnly, keyUpPresetOTS, keyUpPresetSats, keyUpPresetVFR:
-		keyUpApplyPreset(&cfg.ScenarioSpec.LaunchConfig, cfg.Facility, keyUpNewSimKey(cfg), s.Preset)
-		config.KeyUpLastPreset = s.Preset
+		keyUpApplyPreset(&cfg.ScenarioSpec.LaunchConfig, cfg.Facility, keyUpNewSimKey(cfg), s.Preset, keyUpLevelIndex(s.Level))
+		config.KeyUpLastPreset, config.KeyUpLastLevel = s.Preset, keyUpLevels[keyUpLevelIndex(s.Level)]
 	}
 	uiShowModalDialog(gui.NewModalDialog(&ConfigurationModalClient{
 		mgr:         mgr,
@@ -854,7 +867,7 @@ func keyUpDrawLastSession(s *KeyUpSessionSummary, config *Config, x, y, scale, a
 		gui.PushFont(keyUpFont(int(13 * scale)))
 		imgui.SetCursorPos(imgui.Vec2{X: x + pad, Y: ly + 10*scale})
 		imgui.TextColored(imgui.Vec4{X: 0.56, Y: 0.63, Z: 0.67, W: alpha},
-			"Best: "+keyUpBestLabel(best.Preset, s.Facility, best.Rate)+", "+keyUpDuration(best.RanFor))
+			"Best: "+keyUpBestLabel(best.Preset, best.Level, s.Facility, best.Rate)+", "+keyUpDuration(best.RanFor))
 		gui.PopFont()
 		ly += 36 * scale
 	}
@@ -978,7 +991,7 @@ func keyUpDrawDebrief(mgr *client.ConnectionManager, config *Config, p platform.
 	imgui.SetCursorPos(imgui.Vec2{X: pad + leftW + 20, Y: colY})
 	imgui.BeginGroup()
 	keyUpRowsCard("##keyuptraffic", "Traffic", []keyUpRow{
-		{label: "Level", value: keyUpBestLabel(s.Preset, s.Facility, s.Rate)},
+		{label: "Level", value: keyUpBestLabel(s.Preset, s.Level, s.Facility, s.Rate)},
 		{label: "Most at once", value: fmt.Sprintf("%d aircraft", s.MostAtOnce)},
 		{label: "Arrivals / departures", value: fmt.Sprintf("%d / %d", s.Arrivals, s.Departures)},
 	}, rightW)
@@ -990,7 +1003,7 @@ func keyUpDrawDebrief(mgr *client.ConnectionManager, config *Config, p platform.
 		imgui.BeginChildStrV("##keyupnewbest", imgui.Vec2{X: rightW, Y: 128}, imgui.ChildFlagsBorders, imgui.WindowFlagsNoScrollbar)
 		keyUpSpacedLabel("New personal best", keyUpLink)
 		gui.PushFont(keyUpBoldFont(18))
-		imgui.TextUnformatted(keyUpBestLabel(s.Preset, s.Facility, s.Rate) + " for " + keyUpDuration(s.RanFor))
+		imgui.TextUnformatted(keyUpBestLabel(s.Preset, s.Level, s.Facility, s.Rate) + " for " + keyUpDuration(s.RanFor))
 		gui.PopFont()
 		imgui.PushTextWrapPosV(rightW - 16)
 		imgui.TextColored(keyUpMuted, "Busier than your last best. A level counts once you hold it for at least an hour.")

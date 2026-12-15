@@ -284,6 +284,19 @@ func keyUpPresetCard(id, title, info, badge string, selected bool) bool {
 	return clicked
 }
 
+// keyUpLevelSlider draws the difficulty slider of a preset; it reports
+// the difficulty chosen, if it changed.
+func keyUpLevelSlider(level int) (int, bool) {
+	l := int32(level)
+	imgui.SetNextItemWidth(imgui.ContentRegionAvail().X)
+	imgui.PushStyleColorVec4(imgui.ColSliderGrab, keyUpAccent)
+	imgui.PushStyleColorVec4(imgui.ColSliderGrabActive, keyUpLink)
+	changed := imgui.SliderIntV("##keyuplevel", &l, 0, int32(len(keyUpLevels)-1), keyUpLevels[l],
+		imgui.SliderFlagsNoInput|imgui.SliderFlagsAlwaysClamp)
+	imgui.PopStyleColorV(2)
+	return int(l), changed && int(l) != level
+}
+
 // keyUpDrawSetupStep draws step 2.
 func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Config) {
 	key := keyUpNewSimKey(c)
@@ -299,7 +312,7 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 		if pre == keyUpPresetOnly && !keyUpHasMainTraffic(lc, c.Facility, key) {
 			pre = keyUpPresetOTS
 		}
-		keyUpApplyPreset(lc, c.Facility, key, pre)
+		keyUpApplyPreset(lc, c.Facility, key, pre, keyUpLevelIndex(config.KeyUpLastLevel))
 	}
 
 	if c.displayError != nil {
@@ -313,7 +326,8 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 	imgui.BeginChildStrV("##keyuptrafficcol", imgui.Vec2{X: leftW, Y: h}, 0, 0)
 	keyUpSpacedLabel("Traffic", keyUpLabel)
 	imgui.Spacing()
-	current := keyUpTrafficCard(key)
+	current := keyUpTrafficPreset(key)
+	level := keyUpTrafficLevel(key)
 	best, haveBest := config.KeyUpBests[c.ScenarioName]
 	presets := []string{keyUpPresetOnly, keyUpPresetOTS, keyUpPresetSats, keyUpPresetVFR, keyUpPresetCustom}
 	for _, pre := range presets {
@@ -330,34 +344,29 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 			info = ""
 		}
 		if keyUpPresetCard("##preset"+pre, keyUpPresetLabel(pre, c.Facility), info, badge, current == pre) {
-			keyUpApplyPreset(lc, c.Facility, key, pre)
+			keyUpApplyPreset(lc, c.Facility, key, pre, level)
 			config.KeyUpLastPreset = pre
+		}
+		// The difficulty, under the chosen preset (Sam, 15-12).
+		if pre == current && pre != keyUpPresetCustom {
+			if l, ok := keyUpLevelSlider(level); ok {
+				keyUpApplyPreset(lc, c.Facility, key, pre, l)
+				config.KeyUpLastLevel = keyUpLevels[l]
+			}
+			imgui.TextColored(keyUpMuted, fmt.Sprintf("About %.0f aircraft an hour", keyUpTrafficTotal(lc, c.Facility, key)))
+			imgui.Spacing()
+			imgui.Spacing()
 		}
 	}
 	if !lc.CheckRateLimits() {
 		lc.ClampRates()
 		imgui.TextColored(keyUpBad, gui.Icons.ExclamationTriangle+" Rates reduced to stay within limits")
 	}
-	// The rates themselves: open under Custom; under a preset behind an
-	// arrow, to make it heavier or lighter (Sam, 15-12). A preset changed
-	// so stays chosen, as "adjusted".
-	open := current == keyUpPresetCustom
-	if !open {
+	// The rates themselves, only under Custom (Sam, 15-12: the presets
+	// have the difficulty instead).
+	if current == keyUpPresetCustom {
 		imgui.Spacing()
-		label := "Adjust this traffic"
-		if st := keyUpTrafficStates[key]; st != nil && st.adjusted {
-			label += " (adjusted)"
-		}
-		open = imgui.CollapsingHeaderBoolPtr(label+"###keyupadjust", nil)
-	}
-	if open {
-		imgui.Spacing()
-		changed, advanced := keyUpTrafficPanel(lc, c.Facility, key, false)
-		if changed && current != keyUpPresetCustom {
-			if st := keyUpTrafficStates[key]; st != nil {
-				st.preset, st.adjusted = current, true
-			}
-		}
+		_, advanced := keyUpTrafficPanel(lc, c.Facility, key, false)
 		if advanced {
 			keyUpDrawViceRateTables(lc, p)
 		}
@@ -471,7 +480,7 @@ func keyUpNewSimKey(c *NewSimConfiguration) string {
 // debrief and the personal best.
 func keyUpNoteNewSim(c *NewSimConfiguration) {
 	key := keyUpNewSimKey(c)
-	keyUpNoteStart(keyUpTrafficPreset(key), keyUpTrafficTotal(&c.ScenarioSpec.LaunchConfig, c.Facility, key))
+	keyUpNoteStart(keyUpTrafficPreset(key), keyUpTrafficLevel(key), keyUpTrafficTotal(&c.ScenarioSpec.LaunchConfig, c.Facility, key))
 }
 
 // keyUpDrawViceRateTables draws vice's own rate tables, per airport,

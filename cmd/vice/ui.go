@@ -193,7 +193,8 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 		// Keep the Messages pane current even when modal dialogs suppress normal window drawing.
 		config.MessagesWindow.ProcessEvents(ui.showMessages && !activeModal, config.DisplaySimLogs,
 			events, controlClient, p, lg)
-		keyUpCoachProcessEvents(events, controlClient) // KeyUp
+		keyUpCoachProcessEvents(events, controlClient)                 // KeyUp
+		keyUpLOSProcessEvents(events, controlClient, activeRadarScope) // KeyUp
 	}
 	keyUpSessionTrack(controlClient, events) // KeyUp: for the debrief
 
@@ -231,6 +232,8 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 		keyUpDrawCoachWindow(config, p)                         // KeyUp
 		keyUpDrawControllerList(controlClient, config, p)       // KeyUp
 		keyUpDrawPauseScreen(mgr, controlClient, config, p, lg) // KeyUp
+		keyUpDrawLOS(controlClient, activeRadarScope)           // KeyUp
+		keyUpDrawSessionMusicCredit(controlClient)              // KeyUp
 	}
 
 	for _, event := range events {

@@ -70,6 +70,20 @@ func keyUpCoachProcessEvents(events []sim.Event, c *client.ControlClient) {
 	}
 }
 
+// keyUpCoachAdd adds a line to the coach window that the client makes
+// itself (a loss of separation, keyup_los.go).
+func keyUpCoachAdd(text string) {
+	keyUpCoachMessages = append(keyUpCoachMessages, keyUpCoachMessage{text: text})
+	keyUpCoachAutoScroll = true
+}
+
+// keyUpCoachAmendLast adds to the last line of the coach window.
+func keyUpCoachAmendLast(more string) {
+	if n := len(keyUpCoachMessages); n > 0 {
+		keyUpCoachMessages[n-1].text += more
+	}
+}
+
 // keyUpDrawCoachWindow draws the coach window, if it is shown.
 func keyUpDrawCoachWindow(config *Config, p platform.Platform) {
 	if config.KeyUpHideCoach {

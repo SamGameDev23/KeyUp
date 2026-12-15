@@ -13,7 +13,7 @@ package sim
 //     20 seconds with "low altitude alert" / "traffic alert".
 //   - An altitude below the MVA assigned to an IFR aircraft (B11b).
 //   - A vector off a climb via or descend via without an altitude (B11c).
-//   - Loss of separation between IFR aircraft, 3 NM or 1,000 ft (B8).
+//   - (Loss of separation (B8): keyup_separation.go stops the sim for it.)
 //   - Traffic that is converging with one of the controller's aircraft and
 //     was not called (B8b), and traffic at an airport without a tower when
 //     an IFR arrival there is cleared for the approach (B19).
@@ -57,7 +57,6 @@ type KeyUpRubric struct {
 type keyUpPair struct {
 	CAStart    Time
 	CAHinted   bool
-	SepHintAt  Time
 	TAHinted   bool
 	LastActive Time
 }
@@ -340,12 +339,8 @@ func (s *Sim) keyUpPairCheck(a, b *Aircraft, tcp TCP, pr *keyUpPair) {
 	exempt := visual || approach || keyUpNearField(a) || keyUpNearField(b)
 
 	if bothIFR && !exempt {
-		// Loss of separation (B8).
-		if dist < 2.9 && vert < 900 && (pr.SepHintAt.IsZero() || now.Sub(pr.SepHintAt) > 3*time.Minute) {
-			pr.SepHintAt = now
-			s.keyUpCoachHint(tcp, fmt.Sprintf("%s and %s: loss of separation, %.1f NM and %s ft apart "+
-				"(3 NM or 1,000 ft)", a.ADSBCallsign, b.ADSBCallsign, dist, strconv.Itoa(int(vert+50)/100*100)))
-		}
+		// (A loss of separation itself (B8) stops the sim now:
+		// keyup_separation.go.)
 		// Conflict alert (B1): about to lose separation within 30 seconds.
 		ca := false
 		for t := float32(0); t <= 30; t += 5 {

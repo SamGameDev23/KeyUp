@@ -166,6 +166,9 @@ func (s *Sim) log(format string, args ...any) {
 // TogglePause pauses or unpauses the sim and returns whether it is now paused.
 func (s *Sim) TogglePause() bool {
 	s.State.Paused = !s.State.Paused
+	if !s.State.Paused {
+		s.keyUpLOSActive = false // KeyUp: going on after a loss of separation
+	}
 	s.lastSimUpdateTime = time.Now() // ignore time passage...
 	s.lastControlCommandTime = time.Now()
 	s.publish()

@@ -144,8 +144,11 @@ type Sim struct {
 	// calls already sent back once for being out of date (radio.go).
 	keyUpOffered             map[uint64]Time
 	keyUpRefreshed           map[uint64]bool
-	keyUpCenterOIs           string                // KeyUp: center's operating initials (keyup_center.go)
-	keyUpPairs               map[string]*keyUpPair // KeyUp: rubric checks of two aircraft (keyup_rubric.go)
+	keyUpCenterOIs           string                   // KeyUp: center's operating initials (keyup_center.go)
+	keyUpPairs               map[string]*keyUpPair    // KeyUp: rubric checks of two aircraft (keyup_rubric.go)
+	keyUpRewind              *keyUpSnaps              // KeyUp: snapshots to rewind to (keyup_rewind.go)
+	keyUpSep                 map[string]*keyUpSepPair // KeyUp: separation of two aircraft (keyup_separation.go)
+	keyUpLOSActive           bool                     // KeyUp: paused for a loss of separation
 	prespawnUncontrolledOnly bool
 	prespawnPatternEligible  bool
 

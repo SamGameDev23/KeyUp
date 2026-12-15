@@ -12,6 +12,12 @@ package main
 // resources/music, all made as loud as each other (about -21 LUFS, one
 // channel, 44.1 kHz); their credits are in resources/music/CREDITS.md and
 // NOTICE.md, and the one playing is named on the home screen.
+//
+// Music while controlling (Sam, 15-12): its own tracks as well, which only
+// play in a session; the menu tracks play there too, but the session's
+// never on the home screens. In a session the track playing is named
+// softly in the bottom right corner, and the music goes softer while a
+// pilot talks or the controller transmits.
 
 import (
 	"io/fs"
@@ -20,24 +26,42 @@ import (
 	"time"
 
 	"github.com/mmp/vice/client"
+	"github.com/mmp/vice/gui"
 	"github.com/mmp/vice/log"
 	"github.com/mmp/vice/platform/audio"
 	"github.com/mmp/vice/rand"
 	"github.com/mmp/vice/util"
 
+	"github.com/AllenDang/cimgui-go/imgui"
 	"github.com/tosone/minimp3"
 )
 
 type keyUpTrack struct {
 	file, title, artist, source string // artist and source may be empty
+	session                     bool   // only while controlling
 }
 
 var keyUpTracks = []keyUpTrack{
-	{"light-between-us.mp3", "Light Between Us", "Abstract Aprils", "Uppbeat"},
-	{"bap.mp3", "Bap", "Walz", "Uppbeat"},
-	{"golden-skies.mp3", "Golden Skies", "Pryces", "Uppbeat"},
-	{"tranquil-breeze.mp3", "Tranquil Breeze", "Oleksii Holubiev", "Pixabay"},
-	{"chillwave-driving.mp3", "Chillwave Driving", "", ""}, // came without a credit
+	{"light-between-us.mp3", "Light Between Us", "Abstract Aprils", "Uppbeat", false},
+	{"bap.mp3", "Bap", "Walz", "Uppbeat", false},
+	{"golden-skies.mp3", "Golden Skies", "Pryces", "Uppbeat", false},
+	{"tranquil-breeze.mp3", "Tranquil Breeze", "Oleksii Holubiev", "Pixabay", false},
+	{"chillwave-driving.mp3", "Chillwave Driving", "", "", false}, // came without a credit
+
+	// While controlling (Sam, 15-12).
+	{"the_mountain-587598.mp3", "Relax", "Dmitrii Kolesnikov", "Pixabay", true},
+	{"velariomusic-582875.mp3", "Relax", "Marco Conti", "Pixabay", true},
+	{"prettyjohn1-575306.mp3", "Relax", "prettyjohn1", "Pixabay", true},
+	{"velariomusic-585949.mp3", "Ambient Relax", "Marco Conti", "Pixabay", true},
+	{"zephiramusic-582283.mp3", "Lofi Relax", "Marek Zielinski", "Pixabay", true},
+	{"atlasaudio-606223.mp3", "Chill Relax", "AtlasAudio", "Pixabay", true},
+	{"kulakovka-570489.mp3", "Lofi Relax", "Alehandro Vodnik", "Pixabay", true},
+	{"kulakovka-295903.mp3", "Relax", "Alehandro Vodnik", "Pixabay", true},
+	{"the_mountain-171605.mp3", "Relax Piano", "Dmitrii Kolesnikov", "Pixabay", true},
+	{"apalonbeats-566688.mp3", "Relaxing Music", "APALONBeats", "Pixabay", true},
+	{"apalonbeats-540590.mp3", "Relaxing Music", "APALONBeats", "Pixabay", true},
+	{"paulyudin-113444.mp3", "Ambient Relax", "Pavel Bekirov", "Pixabay", true},
+	{"prettyjohn1-575307.mp3", "Relax", "prettyjohn1", "Pixabay", true},
 }
 
 // How loud, as a gain on the tracks: on the home screens at the default
@@ -54,6 +78,8 @@ const (
 	keyUpMusicPauseDelay = 4 * time.Second
 	keyUpMusicCrossfade  = 6 * time.Second
 	keyUpMusicAhead      = audio.SampleRate / 4 // queued ahead
+	keyUpMusicDuck       = 0.35                 // the gain while someone talks
+	keyUpMusicDuckFade   = 400 * time.Millisecond
 )
 
 // keyUpMusicSink is what the audio engine offers for the music
@@ -72,9 +98,12 @@ var keyUpMusic struct {
 	target   float32       // the gain to go to
 	fadeTime time.Duration // from nothing to keyUpMusicHome
 	pausedAt time.Time     // when the pause screen came up, or zero
+	session  bool          // in a session: its tracks may play
+	talking  bool          // a pilot or the controller talks: softer
 
 	// The feeder's.
 	level    float32 // sqrt of the gain now
+	duck     float32 // the ducking gain now (1: none)
 	order    []int
 	cur      *keyUpMusicTrack
 	next     *keyUpMusicTrack
@@ -100,7 +129,7 @@ func keyUpMusicStart(snd audio.Engine, lg *log.Logger) {
 	m.mu.Lock()
 	m.sink, m.lg = sink, lg
 	m.target, m.fadeTime = keyUpMusicHome, keyUpMusicFadeIn
-	m.nowTrack = -1
+	m.nowTrack, m.duck = -1, 1
 	m.mu.Unlock()
 	go keyUpMusicFeed()
 }
@@ -124,7 +153,7 @@ func keyUpMusicGain(volume int32) float32 {
 // KeyUp's own screens, down in a session (or, if the user wants music
 // while controlling, to that volume), softly up on the pause screen after
 // a few seconds.
-func keyUpMusicUpdate(c *client.ControlClient, config *Config) {
+func keyUpMusicUpdate(c *client.ControlClient, config *Config, ptt bool) {
 	if !config.KeyUpMusicDefaults {
 		config.KeyUpMenuMusicVolume = keyUpMenuMusicDefault
 		config.KeyUpSessionMusicVolume = keyUpSessionMusicDefault
@@ -139,6 +168,8 @@ func keyUpMusicUpdate(c *client.ControlClient, config *Config) {
 	m := &keyUpMusic
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.session = c != nil
+	m.talking = c != nil && (ptt || c.RadioIsActive())
 	switch {
 	case c == nil:
 		m.pausedAt = time.Time{}
@@ -158,8 +189,14 @@ func keyUpMusicUpdate(c *client.ControlClient, config *Config) {
 	}
 }
 
+// keyUpMusicAllowed reports whether a track may play now. m.mu is held.
+func keyUpMusicAllowed(index int) bool {
+	return keyUpMusic.session || !keyUpTracks[index].session
+}
+
 // keyUpMusicNowPlaying returns the credit of the track playing and how far
 // it has faded in or out (0 to 1) for showing it, or "" when none plays.
+// In a session it is "Music by <artist> from <source>".
 func keyUpMusicNowPlaying() (string, float32) {
 	m := &keyUpMusic
 	m.mu.Lock()
@@ -172,6 +209,16 @@ func keyUpMusicNowPlaying() (string, float32) {
 	alpha := min(float32(time.Since(m.nowSince).Seconds()), 1)
 	if m.level == 0 {
 		alpha = 0
+	}
+	if m.session {
+		if t.artist == "" {
+			return "Music: " + t.title, alpha
+		}
+		credit := "Music by " + t.artist
+		if t.source != "" {
+			credit += " from " + t.source
+		}
+		return credit, alpha
 	}
 	credit := "Music: " + t.title
 	if t.artist != "" {
@@ -231,6 +278,24 @@ func keyUpMusicFill(buf []int16) bool {
 	}
 
 	cross := int(keyUpMusicCrossfade.Seconds() * audio.SampleRate)
+	// Back on the home screens with a session's track playing: over into
+	// one of the menu's (Sam: the session's music is not for the menu).
+	if m.next != nil && !keyUpMusicAllowed(m.next.index) {
+		m.next = nil
+	}
+	if !keyUpMusicAllowed(m.cur.index) {
+		if m.next == nil && !m.loading {
+			keyUpMusicLoadNext()
+		}
+		if m.next != nil && len(m.cur.pcm)-m.cur.pos > cross {
+			m.cur.pos = len(m.cur.pcm) - cross
+		}
+	}
+	duckGoal := float32(1)
+	if m.talking {
+		duckGoal = keyUpMusicDuck
+	}
+	duckStep := 1 / float32(keyUpMusicDuckFade.Seconds()*audio.SampleRate)
 	goal := float32(gomath.Sqrt(float64(m.target)))
 	step := float32(gomath.Sqrt(keyUpMusicHome)) / float32(m.fadeTime.Seconds()*audio.SampleRate)
 	for i := range buf {
@@ -238,6 +303,11 @@ func keyUpMusicFill(buf []int16) bool {
 			m.level = min(goal, m.level+step)
 		} else if m.level > goal {
 			m.level = max(goal, m.level-step)
+		}
+		if m.duck < duckGoal {
+			m.duck = min(duckGoal, m.duck+duckStep)
+		} else if m.duck > duckGoal {
+			m.duck = max(duckGoal, m.duck-duckStep)
 		}
 
 		left := len(m.cur.pcm) - m.cur.pos
@@ -268,7 +338,7 @@ func keyUpMusicFill(buf []int16) bool {
 				m.nowTrack = m.cur.index
 			}
 		}
-		buf[i] = int16(max(-32768, min(32767, v*m.level*m.level)))
+		buf[i] = int16(max(-32768, min(32767, v*m.level*m.level*m.duck)))
 	}
 	return true
 }
@@ -300,6 +370,12 @@ func keyUpMusicLoadNext() {
 	}
 	index := m.order[0]
 	m.order = m.order[1:]
+	if !keyUpMusicAllowed(index) {
+		// A session's track on the home screens: the next one, or a new
+		// order once this one is used up (it always has menu tracks).
+		keyUpMusicLoadNext()
+		return
+	}
 	m.loading = true
 	go func() {
 		pcm := keyUpMusicDecode(index)
@@ -332,4 +408,25 @@ func keyUpMusicDecode(index int) []int16 {
 		out[i] = int16(pcm[2*i]) | int16(pcm[2*i+1])<<8
 	}
 	return out
+}
+
+// keyUpDrawSessionMusicCredit names the track playing in a session, small
+// and dim in the bottom right corner (Sam, 15-12), when there is music.
+func keyUpDrawSessionMusicCredit(c *client.ControlClient) {
+	if c == nil {
+		return
+	}
+	credit, alpha := keyUpMusicNowPlaying()
+	if credit == "" || alpha <= 0 {
+		return
+	}
+	vp := imgui.MainViewport()
+	pos, size := vp.WorkPos(), vp.WorkSize()
+	font := keyUpFont(12)
+	gui.PushFont(font) // the draw list writes in the current font
+	ts := imgui.CalcTextSize(credit)
+	dl := imgui.ForegroundDrawListViewportPtr()
+	dl.AddTextVec2(imgui.Vec2{X: pos.X + size.X - 14 - ts.X, Y: pos.Y + size.Y - 10 - ts.Y},
+		keyUpU32(imgui.Vec4{X: 0.55, Y: 0.6, Z: 0.63, W: 0.45 * alpha}), credit)
+	gui.PopFont()
 }

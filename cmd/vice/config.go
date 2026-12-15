@@ -120,6 +120,8 @@ type Config struct {
 	// KeyUpLastPreset is the traffic preset last chosen in the new-sim
 	// dialog, chosen again the next time (cmd/vice/keyup_traffic.go).
 	KeyUpLastPreset string
+	// KeyUpLastLevel is the difficulty last chosen for a preset ("Hard").
+	KeyUpLastLevel string
 	// KeyUpSmallWindows is set once the messages and coach windows were
 	// made smaller (ui.go).
 	KeyUpSmallWindows bool

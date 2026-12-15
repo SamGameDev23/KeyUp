@@ -125,6 +125,7 @@ type Scope struct {
 	// keyUpBackground is set on the KeyUp home screen's background scope
 	// (keyup_background.go): no alerts there.
 	keyUpBackground bool
+	keyUpLOS        keyUpLOSView // KeyUp: a loss of separation shown (keyup_los.go)
 
 	// For CRDA
 	CRDAPairs []CRDAPair
@@ -473,6 +474,7 @@ func (sp *Scope) Draw(ctx *scope.Context, cb *renderer.CommandBuffer) {
 	cb.ClearRGB(ps.Brightness.BackgroundContrast.ScaleRGB(sp.Colors.Background))
 
 	sp.processKeyboardInput(ctx)
+	sp.keyUpLOSGlideStep() // KeyUp
 
 	ctr := util.Select(ps.UseUserCenter, ps.UserCenter, ps.DefaultCenter)
 	transforms := scope.GetTransformations(ctx.DrawExtent, ctx.NmPerLongitude, ctr, float32(ps.Range),
@@ -526,6 +528,7 @@ func (sp *Scope) Draw(ctx *scope.Context, cb *renderer.CommandBuffer) {
 	sp.drawTracks(ctx, transforms, cb)
 	sp.drawDatablocks(dbs, ctx, transforms, cb)
 	sp.keyUpDrawTDM(ctx, transforms, cb) // KeyUp: top-down mode
+	sp.keyUpDrawLOS(ctx, transforms, cb) // KeyUp: a loss of separation
 
 	ghosts := sp.getGhostTracks(ctx)
 	sp.drawGhosts(ctx, ghosts, transforms, cb)

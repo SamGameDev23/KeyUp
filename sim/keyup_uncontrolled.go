@@ -144,6 +144,11 @@ func isUncontrolledAirport(icao av.ICAOAirportCode) bool {
 	return !db.DB.IsATCT(id) && !db.DB.IsTRACON(id) && !db.DB.IsATCT(string(icao)) && !db.DB.IsTRACON(string(icao))
 }
 
+// KeyUpIsUncontrolledAirport reports whether the airport has no tower, for
+// the traffic presets (cmd/vice/keyup_traffic.go: towered and uncontrolled
+// satellites apart).
+func KeyUpIsUncontrolledAirport(icao av.ICAOAirportCode) bool { return isUncontrolledAirport(icao) }
+
 // faaID returns the FAA identifier of an airport, by which towers and
 // TRACONs are listed: KMQY is MQY.
 func faaID(icao av.ICAOAirportCode) string {
@@ -507,6 +512,10 @@ func (s *Sim) keyUpUpdate() {
 	s.keyUpAutoControl()
 	s.keyUpPopupSpawn()
 	s.keyUpRubricUpdate()
+	if !s.State.LaunchConfig.KeyUpAutoControl { // not on the home screen's background
+		s.keyUpSeparationCheck()
+		s.keyUpSnapshot()
+	}
 	for _, callsign := range util.SortedMapKeys(s.Aircraft) {
 		ac, ok := s.Aircraft[callsign]
 		if !ok {

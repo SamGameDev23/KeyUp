@@ -71,7 +71,8 @@ const (
 	keyUpBgTraconRange = 30
 	keyUpBgFinalOut    = 7
 	keyUpBgFinalRange  = 12
-	keyUpBgMinInSight  = 4 // aircraft
+	keyUpBgMinInSight  = 3 // aircraft (Sam, 15-12: fewer, but flying well)
+	keyUpBgViewTime    = 45 * time.Second
 )
 
 const (
@@ -342,7 +343,7 @@ func keyUpBgRequest(cfg *NewSimConfiguration) (req server.NewSimRequest, err err
 		return req, err
 	}
 	lc.TrafficSource = sim.TrafficSourceScenario
-	sim.KeyUpBackgroundTraffic(&lc, 30, 16) // (Sam, 15-12: more)
+	sim.KeyUpBackgroundTraffic(&lc, 20, 12) // (Sam, 15-12: no queues at 4000)
 	spec.LaunchConfig = lc
 	req.ScenarioSpec = &spec
 	req.Initials = "KU"
@@ -379,7 +380,7 @@ func keyUpBgSetView(s *keyUpBgSim) {
 	}
 	bg.viewCenter, bg.viewRange, bg.fewSince = center, rng, time.Time{}
 	bg.scope.KeyUpBackgroundView(s.client.State.ControllerDefaultVideoMaps, center, rng)
-	bg.viewEnd = time.Now().Add(time.Duration(60+rand.Make().Intn(31)) * time.Second)
+	bg.viewEnd = time.Now().Add(keyUpBgViewTime)
 	bg.fadeTo = 0
 }
 

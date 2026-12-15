@@ -11,11 +11,11 @@ Files that come from vice keep their original copyright headers. Files added
 for KeyUp carry the header "Copyright(c) KeyUp contributors, licensed under
 the GNU Public License, Version 3."
 
-## Menu music
+## Music
 
-The menu music is not KeyUp's own and is not under the GPL; it is used under
-the licenses of Uppbeat and Pixabay (credits also in
-resources/music/CREDITS.md):
+The music is not KeyUp's own and is not under the GPL; it is used under the
+licenses of Uppbeat and Pixabay (credits, with links, also in
+resources/music/CREDITS.md). On the home screens:
 
 - Music: 'Light Between Us' by Abstract Aprils on Uppbeat
   (https://uppbeat.io/c/abstract-aprils), license code UETOG1FNAWIJ2SAO.
@@ -26,6 +26,12 @@ resources/music/CREDITS.md):
 - 'Tranquil Breeze': Music by Oleksii Holubiev
   (https://pixabay.com/users/loksii-40853646/) from Pixabay.
 - 'Chillwave Driving': came without a credit or an artist's name.
+
+While controlling, all of Pixabay: music by Dmitrii Kolesnikov (the_mountain;
+587598, 171605), Marco Conti (velariomusic; 582875, 585949), prettyjohn1
+(575306, 575307), Marek Zielinski (zephiramusic; 582283), AtlasAudio
+(606223), Alehandro Vodnik (kulakovka; 570489, 295903), APALONBeats (566688,
+540590) and Pavel Bekirov (paulyudin; 113444), from Pixabay.
 
 ## Changes made in KeyUp (most recent first)
 
@@ -119,6 +125,33 @@ resources/music/CREDITS.md):
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-15 (evening): Loss of separation and rewind (Sam, 15-12). KeyUp
+  finds a loss of separation itself, apart from the conflict alert (new file
+  sim/keyup_separation.go): IFR/IFR 3 NM or 1,000 ft (7110.65 5-5-4), 2.5 NM
+  on the same final within 10 NM, parallel finals per 5-9-6/5-9-7 (none
+  needed 3,600 ft or more apart, 1 NM diagonal 2,500-3,600 ft), departures
+  from one airport diverging 15 degrees or more 1 NM (5-8-3), and VFR
+  aircraft that get radar service 500 ft or target resolution from IFR
+  (7-6-2, N JO 7110.803) and, in Class B, from each other (7-9-4); not when
+  the pilot maintains visual separation or follows on a visual approach.
+  Five seconds of it pauses the sim; the scope glides in to the two
+  (stars/keyup_los.go) with a panel to rewind about two minutes or go on
+  (cmd/vice/keyup_los.go). The sim keeps a snapshot every 10 seconds for
+  four minutes (sim/keyup_rewind.go, server/keyup_rewind.go,
+  client/keyup_rewind.go); after a rewind it stays paused. Small hooks in
+  sim/sim.go, sim/eventstream.go, sim/lifecycle.go,
+  sim/keyup_uncontrolled.go, sim/keyup_rubric.go (the coach's separation
+  hint is gone), stars/stars.go, cmd/vice/ui.go, keyup_pause.go and
+  keyup_coach.go. The presets have a difficulty (Easy 0.5x to Extreme 1.6x,
+  what is one an hour or more on Hard stays at least one) and new numbers
+  on Hard; the separate rates are only under Custom; satellites are towered
+  or uncontrolled (cmd/vice/keyup_traffic.go, keyup_newsim.go,
+  keyup_shell.go, config.go). Music while controlling: thirteen tracks of
+  its own (resources/music), the menu's too; the one playing named in the
+  bottom right; softer while someone talks (cmd/vice/keyup_music.go,
+  main.go). The home screen's background has less traffic (20 arrivals and
+  12 departures an hour), a final box with three aircraft, and a new view
+  every 45 seconds (cmd/vice/keyup_background.go).
 - 2026-12-15 (hotfix): The controller list no longer crashes KeyUp when a
   session starts: its line spacing was set back after the window was ended,
   which imgui stops the program on (cmd/vice/keyup_controllers.go).
