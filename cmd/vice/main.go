@@ -718,6 +718,7 @@ func runGUI(config *Config, configErr error, lg *log.Logger) error {
 			controlClient = c
 			activeRadarScope = arp
 			keyUpSession.saved = false
+			keyUpRestoreSession(c, lg)
 		} else {
 			keyUpSession.saved = false
 			ShowErrorDialog(plat, lg, "The saved simulation could not be loaded.")

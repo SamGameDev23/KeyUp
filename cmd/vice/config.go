@@ -341,6 +341,7 @@ func (c *Config) SaveAtExit(platform platform.Platform, client *client.ControlCl
 	if err := writeSavedSim(savedSimFilePath(lg), simJSON); err != nil {
 		ShowBlockingErrorDialog(platform, lg, "Error saving the simulation: %v", err)
 	}
+	keyUpSaveSession(client, simJSON != nil, lg) // KeyUp: the debrief so far
 }
 
 // ActiveRadarScope returns the STARS or ERAM scope based on the sim type.

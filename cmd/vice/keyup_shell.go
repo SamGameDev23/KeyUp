@@ -316,6 +316,7 @@ var keyUpSession struct {
 	savedScenario       string
 	savedTime           string
 	resume              func()
+	carry               keyUpCarry // counted before a Continue (keyup_sessionsave.go)
 }
 
 // keyUpNoteStart remembers the traffic the new-sim dialog starts a sim
@@ -339,6 +340,7 @@ func keyUpSessionTrack(c *client.ControlClient, events []sim.Event) {
 	if c != ks.client {
 		ks.client = c
 		ks.handoffs, ks.pointOuts, ks.mostAtOnce = 0, 0, 0
+		ks.carry = keyUpCarry{}
 		if ks.pendingSet {
 			ks.preset, ks.level, ks.rate, ks.pendingSet = ks.pendingPreset, ks.pendingLevel, ks.pendingRate, false
 		} else {
@@ -466,6 +468,11 @@ func keyUpSummarize(c *client.ControlClient) KeyUpSessionSummary {
 	if start, now := st.SignOnTime, c.State.SimTime.Time(); !start.IsZero() && now.After(start) {
 		s.RanFor = now.Sub(start)
 	}
+	// What a continued session counted before it was saved.
+	s.RanFor += ks.carry.ranFor
+	s.Arrivals += ks.carry.arrivals
+	s.Departures += ks.carry.departures
+	s.Aircraft += ks.carry.aircraft
 	hints := make([]string, len(keyUpCoachMessages))
 	for i, m := range keyUpCoachMessages {
 		hints[i] = m.text
@@ -517,6 +524,7 @@ func keyUpEndSession(mgr *client.ConnectionManager, c *client.ControlClient, con
 			if err := writeSavedSim(savedSimFilePath(lg), nil); err != nil {
 				lg.Errorf("removing the saved sim: %v", err)
 			}
+			keyUpRemoveSavedSession(lg)
 			if err := config.Save(lg); err != nil {
 				lg.Errorf("saving the configuration: %v", err)
 			}

@@ -284,9 +284,9 @@ func keyUpLineUsed(key string, l *keyUpTrafficLine) bool {
 func keyUpPresetInfo(preset, facility string) string {
 	switch preset {
 	case keyUpPresetOnly:
-		return "IFR to and from K" + facility + ": 35 arrivals and 24 departures an hour on Hard (26 and 18 on Medium). No satellites, VFR or pop-ups."
+		return "IFR to and from K" + facility + ": 33 arrivals and 25 departures an hour on Medium (44 and 33 on Hard). No satellites, VFR or pop-ups."
 	case keyUpPresetOTS:
-		return "Medium is the pace of a ZME consolidated OTS: K" + facility + " 26 arrivals and 18 departures, satellites 5 IFR in and 5 out " +
+		return "Medium is the pace of a ZME consolidated OTS: K" + facility + " 33 arrivals and 25 departures, satellites 13 IFR in and 7 out " +
 			"(towered and uncontrolled), 4 VFR departures, 1 pop-up and 1 flight following request an hour. Hard is a third more."
 	case keyUpPresetSats:
 		return "Only the satellites, no K" + facility + " traffic: 12 IFR in, 10 IFR out and 10 VFR out an hour, " +
@@ -472,24 +472,29 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level
 			break
 		}
 		// The OTS files' pace at the facility's airport (Sam, 16-12: the
-		// OTS is Medium, 26 and 18 an hour).
-		set("bnaarr", 35)
-		set("bnadep", 24)
+		// OTS is Medium, 33 arrivals and 25 departures an hour).
+		set("bnaarr", 44)
+		set("bnadep", 33)
 		diversions()
 		for _, id := range []string{"satdep", "satdepu", "satarr", "satarru", "satvfr", "centervfr", "overflights"} {
 			set(id, 0)
 		}
 		ints(0, 0)
 	case keyUpPresetOTS:
-		// The OTS files' pace is Medium (Sam, 16-12): 26 arrivals and 18
-		// departures at the facility's airport, 5 and 5 IFR at the
-		// satellites, 4 VFR, a pop-up, a flight following request and a
-		// diversion an hour; Hard a third more, two of each request.
-		set("bnaarr", 35)
-		set("bnadep", 24)
+		// The OTS files' pace is Medium (Sam, 16-12: a file is about 40
+		// minutes; its 22 arrivals to the facility's airport and 9 to the
+		// satellites, 2 or 3 departures at MQY and JWN, at most 2 at the
+		// airports without a tower, and some 25 departures an hour that
+		// the trainer adds): 33 arrivals and 25 departures at the
+		// facility's airport, satellites 7-8 towered and 6 uncontrolled
+		// arrivals, 4 towered and 3 uncontrolled departures, 4 VFR, a
+		// pop-up, a flight following request and a diversion an hour.
+		// Hard is a third more, two of each request.
+		set("bnaarr", 44)
+		set("bnadep", 33)
 		diversions()
-		pair("satdep", "satdepu", 3.5, 3.5)
-		pair("satarr", "satarru", 3.5, 3.5)
+		pair("satdep", "satdepu", 5, 4)
+		pair("satarr", "satarru", 10, 8)
 		set("satvfr", keyUpOTSVFR)
 		exact("centervfr", 1) // one an hour at every difficulty
 		scaleBase("overflights")

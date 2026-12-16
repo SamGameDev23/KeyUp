@@ -125,6 +125,15 @@ While controlling, all of Pixabay: music by Dmitrii Kolesnikov (the_mountain;
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-16 (night): The OTS preset's Medium follows the OTS files more
+  closely (a file is about 40 minutes: 22 arrivals to BNA, 9 to the
+  satellites, a few satellite departures, some 25 BNA departures an hour
+  added by the trainer): BNA 33 arrivals and 25 departures, satellites 7-8
+  towered and 6 uncontrolled arrivals, 4 towered and 3 uncontrolled
+  departures an hour; Hard a third more (cmd/vice/keyup_traffic.go). The
+  debrief survives closing KeyUp: its hints, losses of separation and
+  counts are saved with the sim and taken up by Continue (new file
+  cmd/vice/keyup_sessionsave.go; config.go, main.go, keyup_shell.go).
 - 2026-12-16 (evening): Presets after Sam's look at the ZME OTS files:
   Medium is now the OTS pace (26 arrivals and 18 departures at the
   facility's airport, 5 and 5 IFR at the satellites, 4 VFR departures, a
