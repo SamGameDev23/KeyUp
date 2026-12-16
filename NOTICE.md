@@ -125,6 +125,14 @@ While controlling, all of Pixabay: music by Dmitrii Kolesnikov (the_mountain;
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-16 (evening): Presets after Sam's look at the ZME OTS files:
+  Medium is now the OTS pace (26 arrivals and 18 departures at the
+  facility's airport, 5 and 5 IFR at the satellites, 4 VFR departures, a
+  pop-up, a flight following request and a diversion an hour), Hard a
+  third more with two of each request; center VFR one an hour at every
+  difficulty. Finals scenarios: about 65 arrivals an hour on Hard. Every
+  scenario has Custom again, showing only the rates its kind uses
+  (cmd/vice/keyup_traffic.go, keyup_newsim.go).
 - 2026-12-16: Diversions (Sam, 16-12; new file sim/keyup_diversion.go):
   now and then an IFR arrival to or departure from the facility's airport
   has an engine failure or a medical emergency and asks to divert to an

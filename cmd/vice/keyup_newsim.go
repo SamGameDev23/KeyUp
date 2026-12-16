@@ -341,8 +341,11 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 		}
 		// With Custom chosen the cards are short, so its rates show.
 		info := keyUpPresetInfo(pre, c.Facility)
-		if keyUpKindOf(key) == keyUpKindConsolidated && (pre == keyUpPresetOnly || pre == keyUpPresetOTS) {
-			info += " With 3 diversions an hour on Hard."
+		switch {
+		case keyUpKindOf(key) == keyUpKindFinals && pre == keyUpPresetOnly:
+			info = "The final at K" + c.Facility + ": about 65 arrivals an hour on Hard."
+		case keyUpKindOf(key) == keyUpKindConsolidated && (pre == keyUpPresetOnly || pre == keyUpPresetOTS):
+			info += " With diversions: 1 an hour on Medium, 2 on Hard."
 		}
 		if current == keyUpPresetCustom && pre != keyUpPresetCustom {
 			info = ""

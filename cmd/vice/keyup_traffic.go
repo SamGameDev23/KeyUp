@@ -248,15 +248,35 @@ func keyUpKindOf(key string) int {
 	return k
 }
 
-// keyUpPresetsFor is the presets offered for a scenario.
+// keyUpPresetsFor is the presets offered for a scenario; every kind has
+// Custom (Sam, 16-12), with only the rates the scenario uses
+// (keyUpLineUsed).
 func keyUpPresetsFor(key string) []string {
 	switch keyUpKindOf(key) {
 	case keyUpKindFinals:
-		return []string{keyUpPresetOnly}
+		return []string{keyUpPresetOnly, keyUpPresetCustom}
 	case keyUpKindSats:
-		return []string{keyUpPresetSats, keyUpPresetVFR}
+		return []string{keyUpPresetSats, keyUpPresetVFR, keyUpPresetCustom}
 	}
 	return []string{keyUpPresetOnly, keyUpPresetOTS, keyUpPresetSats, keyUpPresetVFR, keyUpPresetCustom}
+}
+
+// keyUpLineUsed reports whether Custom shows a rate for a scenario: one
+// the scenario has traffic for, and for its kind: a finals scenario only
+// the facility's own IFR traffic, a SATS scenario none of it.
+func keyUpLineUsed(key string, l *keyUpTrafficLine) bool {
+	own := l.id == "bnaarr" || l.id == "bnadep"
+	switch keyUpKindOf(key) {
+	case keyUpKindFinals:
+		if !own {
+			return false
+		}
+	case keyUpKindSats:
+		if own {
+			return false
+		}
+	}
+	return l.baseTotal() > 0 || l.total() > 0
 }
 
 // keyUpPresetInfo is the line under a preset's name. The numbers are
@@ -264,10 +284,10 @@ func keyUpPresetsFor(key string) []string {
 func keyUpPresetInfo(preset, facility string) string {
 	switch preset {
 	case keyUpPresetOnly:
-		return "IFR to and from K" + facility + ": 40 arrivals and 40 departures an hour on Hard. No satellites, VFR or pop-ups."
+		return "IFR to and from K" + facility + ": 35 arrivals and 24 departures an hour on Hard (26 and 18 on Medium). No satellites, VFR or pop-ups."
 	case keyUpPresetOTS:
-		return "As in a ZME consolidated OTS: K" + facility + " 35-40 arrivals and 25-30 departures, satellites 4 IFR in and 4 out " +
-			"(towered and uncontrolled), VFR around, 2 pop-ups and 1 flight following request an hour on Hard."
+		return "Medium is the pace of a ZME consolidated OTS: K" + facility + " 26 arrivals and 18 departures, satellites 5 IFR in and 5 out " +
+			"(towered and uncontrolled), 4 VFR departures, 1 pop-up and 1 flight following request an hour. Hard is a third more."
 	case keyUpPresetSats:
 		return "Only the satellites, no K" + facility + " traffic: 12 IFR in, 10 IFR out and 10 VFR out an hour, " +
 			"3 flight following requests and 3 pop-ups on Hard."
@@ -339,8 +359,9 @@ func keyUpHasMainTraffic(cfg *sim.LaunchConfig, facility, key string) bool {
 }
 
 // keyUpOTSVFR is the satellite VFR departures an hour of the OTS preset on
-// Hard: about four VFRs in the air at once (Sam, 15-12; measured headless).
-const keyUpOTSVFR = 9
+// Hard (Sam, 16-12: 4 on Medium, 6 on Hard; 9 had about four in the air
+// at once, headless).
+const keyUpOTSVFR = 6
 
 // keyUpApplyPreset sets the rates of a preset at a difficulty. The
 // presets set aircraft an hour, not multiples of the scenario's rates (Sam,
@@ -410,20 +431,28 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level
 		}
 		pair(towered, uncontrolled, total*bt/(bt+bu), total*bu/(bt+bu))
 	}
-	ints := func(ff, popup int32) {
-		round := func(v int32) int32 {
-			if v <= 0 {
-				return 0
-			}
-			return max(1, int32(scaled(float32(v))+0.5))
+	// The requests an hour, whole numbers: rounded a little down, so that
+	// 2 on Hard is 1 on Medium (Sam, 16-12), and at least 1.
+	round := func(v int32) int32 {
+		if v <= 0 {
+			return 0
 		}
+		return max(1, int32(scaled(float32(v))+0.25))
+	}
+	ints := func(ff, popup int32) {
 		cfg.VFFRequestRate, cfg.KeyUpPopupRate = round(ff), round(popup)
 	}
-	// Diversions: three an hour on Hard with the facility's own traffic,
-	// in the consolidated scenarios only (Sam, 16-12).
+	// Diversions: two an hour on Hard (one on Medium) with the facility's
+	// own traffic, in the full TRACON scenarios only (Sam, 16-12).
 	diversions := func() {
 		if keyUpKindOf(key) == keyUpKindConsolidated {
-			cfg.KeyUpDiversionRate = max(1, int32(scaled(3)+0.5))
+			cfg.KeyUpDiversionRate = round(2)
+		}
+	}
+	// exact sets a line to a rate whatever the difficulty.
+	exact := func(id string, v float32) {
+		if l := byID(id); l != nil {
+			l.setTotal(v)
 		}
 	}
 	scaleBase := func(id string) {
@@ -435,23 +464,36 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level
 	reset()
 	switch preset {
 	case keyUpPresetOnly:
-		set("bnaarr", 40)
-		set("bnadep", 40)
+		if keyUpKindOf(key) == keyUpKindFinals {
+			// A finals scenario: the final busy (Sam, 16-12: about 65
+			// arrivals an hour on Hard).
+			set("bnaarr", 65)
+			scaleBase("bnadep")
+			break
+		}
+		// The OTS files' pace at the facility's airport (Sam, 16-12: the
+		// OTS is Medium, 26 and 18 an hour).
+		set("bnaarr", 35)
+		set("bnadep", 24)
 		diversions()
 		for _, id := range []string{"satdep", "satdepu", "satarr", "satarru", "satvfr", "centervfr", "overflights"} {
 			set(id, 0)
 		}
 		ints(0, 0)
 	case keyUpPresetOTS:
-		set("bnaarr", 38) // 35-40
-		set("bnadep", 28) // 25-30
+		// The OTS files' pace is Medium (Sam, 16-12): 26 arrivals and 18
+		// departures at the facility's airport, 5 and 5 IFR at the
+		// satellites, 4 VFR, a pop-up, a flight following request and a
+		// diversion an hour; Hard a third more, two of each request.
+		set("bnaarr", 35)
+		set("bnadep", 24)
 		diversions()
-		pair("satdep", "satdepu", 2, 2)
-		pair("satarr", "satarru", 2, 2)
+		pair("satdep", "satdepu", 3.5, 3.5)
+		pair("satarr", "satarru", 3.5, 3.5)
 		set("satvfr", keyUpOTSVFR)
-		set("centervfr", 0.5)
+		exact("centervfr", 1) // one an hour at every difficulty
 		scaleBase("overflights")
-		ints(1, 2)
+		ints(2, 2)
 	case keyUpPresetSats:
 		set("bnaarr", 0)
 		set("bnadep", 0)
@@ -570,6 +612,9 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string, presets bool
 			imgui.PopID()
 		}
 		for _, l := range lines {
+			if !keyUpLineUsed(key, l) {
+				continue
+			}
 			total := l.total()
 			row(l.id, l.label+" / hour", total > 0,
 				func() bool {
@@ -610,7 +655,7 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string, presets bool
 					delete(st.offInt, id)
 				})
 		}
-		if cfg.HaveVFRReportingRegions {
+		if cfg.HaveVFRReportingRegions && keyUpKindOf(key) != keyUpKindFinals {
 			intRow("ff", "Flight following requests", &cfg.VFFRequestRate)
 			intRow("popup", "Pop-up IFR requests", &cfg.KeyUpPopupRate)
 		}
