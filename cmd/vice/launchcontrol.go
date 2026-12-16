@@ -175,7 +175,7 @@ func (lc *LaunchControlWindow) Draw(p platform.Platform, config *Config) {
 	// KeyUp: all of the traffic in one place, a line for each kind; vice's
 	// own tables below it, under "Advanced".
 	keyUpChanged, keyUpAdvanced := keyUpTrafficPanel(&lc.client.State.LaunchConfig, lc.client.State.Facility,
-		fmt.Sprintf("launch %p", lc.client), true)
+		fmt.Sprintf("launch %p/%s", lc.client, lc.client.State.ScenarioName), true)
 	changed = keyUpChanged || changed
 	if keyUpAdvanced {
 		imgui.Indent()

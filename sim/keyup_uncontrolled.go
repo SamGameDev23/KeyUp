@@ -71,6 +71,8 @@ type KeyUpArrival struct {
 	Dep KeyUpDeparture
 	// Popup is a pop-up IFR request, and flight following (keyup_popup.go).
 	Popup KeyUpPopup
+	// Div is a diversion (keyup_diversion.go).
+	Div KeyUpDiversion
 
 	// CenterVFR is set on a VFR aircraft on flight following that center
 	// hands off; TowerSwitchAsked once a VFR pilot asked to go to the tower
@@ -208,6 +210,9 @@ func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (i
 			k.FixMissAt = s.State.SimTime
 		}
 		if intent, ok := s.keyUpVFROnCourse(ac, command); ok {
+			return intent, true, nil
+		}
+		if intent, handled := s.keyUpDiversionCommand(ac, command); handled {
 			return intent, true, nil
 		}
 		if intent, handled, err := s.keyUpPopupCommand(ac, command); handled {
@@ -512,6 +517,7 @@ func (s *Sim) keyUpUpdate() {
 	now := s.State.SimTime
 	s.keyUpAutoControl()
 	s.keyUpPopupSpawn()
+	s.keyUpDiversionSpawn()
 	s.keyUpRubricUpdate()
 	if !s.State.LaunchConfig.KeyUpAutoControl { // not on the home screen's background
 		s.keyUpSeparationCheck()
@@ -525,6 +531,7 @@ func (s *Sim) keyUpUpdate() {
 		k := &ac.KeyUp
 		s.keyUpDepartureUpdate(ac)
 		s.keyUpPopupUpdate(ac)
+		s.keyUpDiversionUpdate(ac)
 		s.keyUpCenterUpdate(ac)
 		if s.keyUpVFRArrivalUpdate(ac); s.Aircraft[callsign] == nil {
 			continue // it left the sim at its field

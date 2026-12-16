@@ -16,7 +16,8 @@ package sim
 // keyUpGatedRequest reports whether a transmission is a departure's
 // request that waits for the spacing.
 func (t PendingTransmissionType) keyUpGatedRequest() bool {
-	return t == PendingTransmissionClearanceRequest || t == PendingTransmissionTowerRelease
+	return t == PendingTransmissionClearanceRequest || t == PendingTransmissionTowerRelease ||
+		t == PendingTransmissionDiversionRequest
 }
 
 // keyUpRequestSpaced reports whether a request may be said now.

@@ -461,7 +461,10 @@ func uiHandlePTTKey(p platform.Platform, controlClient *client.ControlClient, co
 	}
 
 	// Start on initial press (ignore repeats by checking our own flags)
-	if keyDown && !ui.pttRecording && !ui.pttGarbling && !ui.pttMicFailed && !ui.testPTTActive {
+	// KeyUp: only in a session; on the home screens PTT does nothing (Sam,
+	// 15-12: TX showed there).
+	if keyDown && !ui.pttRecording && !ui.pttGarbling && !ui.pttMicFailed && !ui.testPTTActive &&
+		controlClient != nil && controlClient.Connected() {
 		if p.IsPlayingSpeech() && p.RemainingSpeechDuration() > pttSpeechGraceWindow {
 			// Audio is playing - garble it instead of recording
 			p.SetSpeechGarbled(true)

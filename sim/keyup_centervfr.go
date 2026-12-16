@@ -274,7 +274,7 @@ func (s *Sim) keyUpRequestWaiting() bool {
 		for _, pc := range pcs {
 			switch pc.Type {
 			case PendingTransmissionFlightFollowingReq, PendingTransmissionFlightFollowingFull, PendingTransmissionPopupRequest,
-				PendingTransmissionClearanceRequest, PendingTransmissionTowerRelease:
+				PendingTransmissionClearanceRequest, PendingTransmissionTowerRelease, PendingTransmissionDiversionRequest:
 				return true
 			}
 		}
@@ -287,7 +287,7 @@ func (s *Sim) keyUpRequestWaiting() bool {
 func (s *Sim) keyUpRequestSaid(t PendingTransmissionType) {
 	switch t {
 	case PendingTransmissionFlightFollowingReq, PendingTransmissionFlightFollowingFull, PendingTransmissionPopupRequest,
-		PendingTransmissionClearanceRequest, PendingTransmissionTowerRelease:
+		PendingTransmissionClearanceRequest, PendingTransmissionTowerRelease, PendingTransmissionDiversionRequest:
 		s.KeyUpLastRequest = s.State.SimTime
 	}
 }

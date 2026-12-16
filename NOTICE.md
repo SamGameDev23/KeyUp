@@ -125,6 +125,22 @@ While controlling, all of Pixabay: music by Dmitrii Kolesnikov (the_mountain;
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-16: Diversions (Sam, 16-12; new file sim/keyup_diversion.go):
+  now and then an IFR arrival to or departure from the facility's airport
+  has an engine failure or a medical emergency and asks to divert to an
+  airport of the facility (most often JWN, BNA, MQY, XNX or MBT, never its
+  own destination); "cleared to the X airport via ..." makes it an arrival
+  there, and "advise when you have the weather and approach request" or
+  "say approach request" has the pilot ask for an approach. Three an hour
+  on Hard with "Only BNA" and "OTS", a slider under Custom, only in the
+  full TRACON scenarios (cmd/vice/keyup_traffic.go, keyup_newsim.go,
+  launchcontrol.go; sim/launch_config.go, sim.go, radio.go, state.go,
+  keyup_uncontrolled.go, keyup_spacing.go, keyup_centervfr.go,
+  keyup_autocontrol.go; speech/stt/context.go takes the diversion
+  airport's approaches). New simulation offers only the presets a
+  scenario has: finals "Only BNA", SATS "Satellite training" and "Pop-up
+  & VFR practice". Push-to-talk does nothing outside a session
+  (cmd/vice/ui.go).
 - 2026-12-15 (night): Fixes after testing, and fixes from vice. The home
   screen is less green. KBNA arrivals on CHSNE3, RYYMN4, PASLY5 and SWFFT3
   appear about 10 NM before their handoff instead of up to 40 NM

@@ -142,13 +142,16 @@ type Sim struct {
 
 	// KeyUp: when each pilot call was first offered to a client, and the
 	// calls already sent back once for being out of date (radio.go).
-	keyUpOffered             map[uint64]Time
-	keyUpRefreshed           map[uint64]bool
-	keyUpCenterOIs           string                   // KeyUp: center's operating initials (keyup_center.go)
-	keyUpPairs               map[string]*keyUpPair    // KeyUp: rubric checks of two aircraft (keyup_rubric.go)
-	keyUpRewind              *keyUpSnaps              // KeyUp: snapshots to rewind to (keyup_rewind.go)
-	keyUpSep                 map[string]*keyUpSepPair // KeyUp: separation of two aircraft (keyup_separation.go)
-	keyUpLOSActive           bool                     // KeyUp: paused for a loss of separation
+	keyUpOffered   map[uint64]Time
+	keyUpRefreshed map[uint64]bool
+	keyUpCenterOIs string                   // KeyUp: center's operating initials (keyup_center.go)
+	keyUpPairs     map[string]*keyUpPair    // KeyUp: rubric checks of two aircraft (keyup_rubric.go)
+	keyUpRewind    *keyUpSnaps              // KeyUp: snapshots to rewind to (keyup_rewind.go)
+	keyUpSep       map[string]*keyUpSepPair // KeyUp: separation of two aircraft (keyup_separation.go)
+	keyUpLOSActive bool                     // KeyUp: paused for a loss of separation
+	// KeyUpNextDiversion is when the next diversion is asked for
+	// (keyup_diversion.go).
+	KeyUpNextDiversion       Time
 	prespawnUncontrolledOnly bool
 	prespawnPatternEligible  bool
 

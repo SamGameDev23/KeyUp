@@ -15,6 +15,7 @@ package main
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -303,13 +304,13 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 	lc := &c.ScenarioSpec.LaunchConfig
 	if _, seen := keyUpTrafficStates[key]; !seen {
 		// The preset chosen last time, else OTS.
+		// Only the presets this kind of scenario has (Sam, 16-12).
+		allowed := keyUpPresetsFor(key)
 		pre := config.KeyUpLastPreset
-		switch pre {
-		case keyUpPresetOnly, keyUpPresetOTS, keyUpPresetSats, keyUpPresetVFR:
-		default:
-			pre = keyUpPresetOTS
+		if pre == keyUpPresetCustom || !slices.Contains(allowed, pre) {
+			pre = util.Select(slices.Contains(allowed, keyUpPresetOTS), keyUpPresetOTS, allowed[0])
 		}
-		if pre == keyUpPresetOnly && !keyUpHasMainTraffic(lc, c.Facility, key) {
+		if pre == keyUpPresetOnly && !keyUpHasMainTraffic(lc, c.Facility, key) && slices.Contains(allowed, keyUpPresetOTS) {
 			pre = keyUpPresetOTS
 		}
 		keyUpApplyPreset(lc, c.Facility, key, pre, keyUpLevelIndex(config.KeyUpLastLevel))
@@ -329,9 +330,9 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 	current := keyUpTrafficPreset(key)
 	level := keyUpTrafficLevel(key)
 	best, haveBest := config.KeyUpBests[c.ScenarioName]
-	presets := []string{keyUpPresetOnly, keyUpPresetOTS, keyUpPresetSats, keyUpPresetVFR, keyUpPresetCustom}
+	presets := keyUpPresetsFor(key)
 	for _, pre := range presets {
-		if pre == keyUpPresetOnly && !keyUpHasMainTraffic(lc, c.Facility, key) {
+		if pre == keyUpPresetOnly && !keyUpHasMainTraffic(lc, c.Facility, key) && len(presets) > 1 {
 			continue
 		}
 		badge := ""
@@ -340,6 +341,9 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 		}
 		// With Custom chosen the cards are short, so its rates show.
 		info := keyUpPresetInfo(pre, c.Facility)
+		if keyUpKindOf(key) == keyUpKindConsolidated && (pre == keyUpPresetOnly || pre == keyUpPresetOTS) {
+			info += " With 3 diversions an hour on Hard."
+		}
 		if current == keyUpPresetCustom && pre != keyUpPresetCustom {
 			info = ""
 		}

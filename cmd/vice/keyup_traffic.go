@@ -24,6 +24,8 @@ package main
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/sim"
@@ -228,6 +230,35 @@ func keyUpPresetLabel(preset, facility string) string {
 	return preset
 }
 
+// The kinds of scenario, by name, as step 1 groups them
+// (keyUpScenarioKind): the presets that make sense differ (Sam, 16-12). A
+// finals scenario has only the facility's own arrivals; a SATS scenario
+// only the satellites; the full TRACON ones everything, and only they have
+// diversions.
+const (
+	keyUpKindConsolidated = 0
+	keyUpKindSats         = 1
+	keyUpKindFinals       = 2
+)
+
+// keyUpKindOf is the kind of the scenario a traffic key is for: its name
+// is what follows the last "/".
+func keyUpKindOf(key string) int {
+	k, _ := keyUpScenarioKind(key[strings.LastIndex(key, "/")+1:])
+	return k
+}
+
+// keyUpPresetsFor is the presets offered for a scenario.
+func keyUpPresetsFor(key string) []string {
+	switch keyUpKindOf(key) {
+	case keyUpKindFinals:
+		return []string{keyUpPresetOnly}
+	case keyUpKindSats:
+		return []string{keyUpPresetSats, keyUpPresetVFR}
+	}
+	return []string{keyUpPresetOnly, keyUpPresetOTS, keyUpPresetSats, keyUpPresetVFR, keyUpPresetCustom}
+}
+
 // keyUpPresetInfo is the line under a preset's name. The numbers are
 // those at Hard; the difficulty makes them lighter or heavier.
 func keyUpPresetInfo(preset, facility string) string {
@@ -341,7 +372,7 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level
 				r.set(l.base[i])
 			}
 		}
-		cfg.VFFRequestRate, cfg.KeyUpPopupRate = st.ff, st.popup
+		cfg.VFFRequestRate, cfg.KeyUpPopupRate, cfg.KeyUpDiversionRate = st.ff, st.popup, 0
 		clear(st.offAt)
 		clear(st.offInt)
 	}
@@ -388,6 +419,13 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level
 		}
 		cfg.VFFRequestRate, cfg.KeyUpPopupRate = round(ff), round(popup)
 	}
+	// Diversions: three an hour on Hard with the facility's own traffic,
+	// in the consolidated scenarios only (Sam, 16-12).
+	diversions := func() {
+		if keyUpKindOf(key) == keyUpKindConsolidated {
+			cfg.KeyUpDiversionRate = max(1, int32(scaled(3)+0.5))
+		}
+	}
 	scaleBase := func(id string) {
 		if l := byID(id); l != nil {
 			l.setTotal(scaled(l.baseTotal()))
@@ -399,6 +437,7 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level
 	case keyUpPresetOnly:
 		set("bnaarr", 40)
 		set("bnadep", 40)
+		diversions()
 		for _, id := range []string{"satdep", "satdepu", "satarr", "satarru", "satvfr", "centervfr", "overflights"} {
 			set(id, 0)
 		}
@@ -406,6 +445,7 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level
 	case keyUpPresetOTS:
 		set("bnaarr", 38) // 35-40
 		set("bnadep", 28) // 25-30
+		diversions()
 		pair("satdep", "satdepu", 2, 2)
 		pair("satarr", "satarru", 2, 2)
 		set("satvfr", keyUpOTSVFR)
@@ -494,6 +534,9 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string, presets bool
 			imgui.EndDisabled()
 		}
 		for _, p := range []string{keyUpPresetOTS, keyUpPresetSats, keyUpPresetVFR} {
+			if !slices.Contains(keyUpPresetsFor(key), p) {
+				continue
+			}
 			imgui.SameLine()
 			button(p, keyUpPresetInfo(p, facility))
 		}
@@ -570,6 +613,9 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string, presets bool
 		if cfg.HaveVFRReportingRegions {
 			intRow("ff", "Flight following requests", &cfg.VFFRequestRate)
 			intRow("popup", "Pop-up IFR requests", &cfg.KeyUpPopupRate)
+		}
+		if keyUpKindOf(key) == keyUpKindConsolidated {
+			intRow("div", "Diversions", &cfg.KeyUpDiversionRate)
 		}
 		imgui.EndTable()
 	}

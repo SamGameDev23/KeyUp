@@ -476,7 +476,7 @@ func (s *Sim) keyUpAutoCenterFor(ac *Aircraft) TCP {
 // place, so give it a copy.
 func KeyUpBackgroundTraffic(lc *LaunchConfig, arrivalsPerHour, departuresPerHour float32) {
 	lc.KeyUpAutoControl = true
-	lc.KeyUpPopupRate, lc.VFFRequestRate = 0, 0
+	lc.KeyUpPopupRate, lc.VFFRequestRate, lc.KeyUpDiversionRate = 0, 0, 0
 	lc.EmergencyAircraftRate, lc.GoAroundRate = 0, 0
 	lc.EnableTowerGoArounds = false
 	// A few VFR targets around, no more.

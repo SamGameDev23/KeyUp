@@ -171,20 +171,28 @@ func (t *Transcriber) BuildAircraftContext(
 		} else if trk.RequestedFlightFollowing {
 			sttAc.State = "vfr flight following"
 		}
+		// KeyUp: an aircraft that asked to divert is about to be an arrival
+		// to that airport (sim/keyup_diversion.go): its clearance says
+		// which approach to expect there.
+		arrival := trk.ArrivalAirport
+		if trk.KeyUpDivertTo != "" {
+			arrival = trk.KeyUpDivertTo
+			sttAc.State = "arrival"
+		}
 
 		// Build candidate approaches for arrivals and local departures
 		// (departures arriving at a TRACON airport need approach commands too)
-		_, arrivingLocally := state.ArrivalAirports[trk.ArrivalAirport]
+		_, arrivingLocally := state.ArrivalAirports[arrival]
 		// KeyUp: or to any airport of the facility, such as a pop-up or a
 		// flight following aircraft going to Nashville in SATS.
-		_, facilityAirport := state.Airports[trk.ArrivalAirport]
-		if trk.ArrivalAirport != "" && (trk.IsArrival() || arrivingLocally || facilityAirport) {
+		_, facilityAirport := state.Airports[arrival]
+		if arrival != "" && (trk.IsArrival() || arrivingLocally || facilityAirport || trk.KeyUpDivertTo != "") {
 			sttAc.CandidateApproaches = make(map[string]string)
 			sttAc.CandidateVisualApproaches = make(map[string]string)
 			sttAc.ApproachFixes = make(map[string]map[string]string)
-			if trk.Approach != "" {
+			if trk.Approach != "" && trk.KeyUpDivertTo == "" {
 				sttAc.AssignedApproach = trk.Approach
-				if ap, ok := state.Airports[trk.ArrivalAirport]; ok {
+				if ap, ok := state.Airports[arrival]; ok {
 					for _, appr := range ap.Approaches {
 						if appr.FullName == trk.Approach {
 							sttAc.ApproachWaypoints = ApproachWaypoints(appr)
@@ -197,7 +205,7 @@ func (t *Transcriber) BuildAircraftContext(
 			seenRunways := make(map[string]bool)
 			// Add active approaches for the arrival airport
 			for _, ar := range state.ArrivalRunways {
-				if ar.Airport != trk.ArrivalAirport {
+				if ar.Airport != arrival {
 					continue
 				}
 				if ap, ok := state.Airports[ar.Airport]; ok {
@@ -239,7 +247,7 @@ func (t *Transcriber) BuildAircraftContext(
 		// approaches, and visuals to all of its runways, so that a pop-up
 		// can expect any of them (Sam, 10-12).
 		if sttAc.CandidateApproaches != nil && len(sttAc.CandidateApproaches) == 0 {
-			keyUpAllApproaches(&sttAc, state, trk.ArrivalAirport)
+			keyUpAllApproaches(&sttAc, state, arrival)
 		}
 
 		// Key by telephony (spoken callsign). Use the true CWT category

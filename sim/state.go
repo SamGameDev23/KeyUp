@@ -244,6 +244,7 @@ func makeDerivedState(s *Sim) DerivedState {
 			RadarLost:                 ac.KeyUp.Landed || ac.keyUpOnGroundForClearance(),
 			KeyUpGround:               ac.keyUpOnGroundForClearance() || (ac.KeyUp.Landed && !ac.KeyUp.IFRCancelled),
 			KeyUpPopup:                ac.KeyUp.Popup.Planned || ac.KeyUp.Popup.Requested,
+			KeyUpDivertTo:             util.Select(ac.KeyUp.Div.Requested && !ac.KeyUp.Div.Cleared, ac.KeyUp.Div.Airport, ""),
 			KeyUpTowerRequest:         ac.KeyUp.Dep.TowerRequested && !ac.Released && !ac.IsAirborne(),
 			KeyUpTowerUnanswered: ac.KeyUp.Dep.TowerRequested && !ac.Released && !ac.IsAirborne() &&
 				ac.KeyUp.Dep.TowerReply == keyUpTowerRequest,
@@ -585,6 +586,10 @@ type Track struct {
 	// KeyUpPopup is set on a pop-up IFR aircraft (keyup_popup.go): its
 	// flight plan is the controller's, never one made up for display.
 	KeyUpPopup bool
+	// KeyUpDivertTo is the airport an aircraft asked to divert to, until it
+	// is cleared there (keyup_diversion.go): speech recognition takes its
+	// approaches.
+	KeyUpDivertTo av.ICAOAirportCode
 	// KeyUpTowerRequest is set while the tower of a satellite waits for an
 	// answer to its release request on the landline.
 	KeyUpTowerRequest bool

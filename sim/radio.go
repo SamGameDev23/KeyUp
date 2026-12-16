@@ -149,6 +149,8 @@ const (
 	PendingTransmissionTowerSwitch                                                     // KeyUp: a VFR pilot asks to go to the tower
 	PendingTransmissionPopupCancel                                                     // KeyUp: a pop-up on top cancels IFR
 	PendingTransmissionCenterLine                                                      // KeyUp: center on the landline (keyup_center.go)
+	PendingTransmissionDiversionRequest                                                // KeyUp: an emergency, request diversion (keyup_diversion.go)
+	PendingTransmissionDiversionWeather                                                // KeyUp: the diversion's weather and approach request
 )
 
 // FutureFrequencyChange represents a pilot switching to a new frequency.
@@ -259,6 +261,10 @@ func (s *Sim) contactApplies(pc PendingContact) bool {
 		return ac.IsAirborne() && ac.IsAssociated() && !ac.GotContactTower
 	case PendingTransmissionPopupCancel:
 		return ac.IsAirborne() && ac.IsAssociated() && ac.FlightRules == av.FlightRulesIFR
+	case PendingTransmissionDiversionRequest:
+		return ac.IsAirborne() && !ac.KeyUp.Div.Cleared
+	case PendingTransmissionDiversionWeather:
+		return ac.IsAirborne() && !ac.Nav.Approach.Cleared
 	case PendingTransmissionCenterRequest:
 		return ac.IsAssociated() && ac.FlightPlan != nil && ac.FlightPlan.HandoffController == "" &&
 			TCP(ac.ControllerFrequency) == TCP(ac.FlightPlan.TrackingController)
@@ -987,6 +993,9 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 
 	case PendingTransmissionTowerSwitch:
 		rt = s.keyUpTowerSwitchTransmission(ac)
+
+	case PendingTransmissionDiversionRequest, PendingTransmissionDiversionWeather:
+		rt = s.keyUpDiversionTransmission(ac, pc.Type)
 
 	case PendingTransmissionArrival:
 		rt = ac.ContactMessage()

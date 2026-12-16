@@ -100,6 +100,8 @@ type LaunchConfig struct {
 	VFFRequestRate        int32
 	// KeyUpPopupRate is the pop-up IFR requests per hour (keyup_popup.go).
 	KeyUpPopupRate int32
+	// KeyUpDiversionRate is the diversions per hour (keyup_diversion.go).
+	KeyUpDiversionRate int32
 	// KeyUpAutoControl has the sim work the human positions itself: the
 	// live background of KeyUp's home screen (keyup_autocontrol.go).
 	KeyUpAutoControl        bool
