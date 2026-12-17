@@ -7,10 +7,10 @@ package sim
 // KeyUp: coach checks from Sam's S3 OTS rubric (12-12), as hints in the
 // coach window:
 //
-//   - Safety alerts (B1, 7110.65 2-1-6): a low altitude alert (an IFR
-//     aircraft below the MVA, or about to be) or a conflict alert (two IFR
-//     aircraft about to come within 3 NM and 1,000 ft) not issued within
-//     20 seconds with "low altitude alert" / "traffic alert".
+//   - Safety alerts (B1, 7110.65 2-1-6): a low altitude alert or a
+//     conflict alert, as the scope shows them (keyup_alerts.go), not
+//     issued within 20 seconds with "low altitude alert" / "traffic
+//     alert".
 //   - An altitude below the MVA assigned to an IFR aircraft (B11b).
 //   - A vector off a climb via or descend via without an altitude (B11c).
 //   - (Loss of separation (B8): keyup_separation.go stops the sim for it.)
@@ -241,19 +241,8 @@ func (s *Sim) keyUpRubricUpdate() {
 func (s *Sim) keyUpLowAltitudeCheck(ac *Aircraft, tcp TCP) {
 	r := &ac.KeyUp.Rubric
 	now := s.State.SimTime
-	alert := false
-	mva := s.keyUpMVA(ac.Position())
-	if ac.FlightRules == av.FlightRulesIFR && !keyUpOnApproach(ac) && !keyUpNearField(ac) && ac.Mode == av.TransponderModeAltitude {
-		ahead, altAhead := s.keyUpAhead(ac, 30)
-		mvaAhead := s.keyUpMVA(ahead)
-		climbing := ac.Nav.FlightState.AltitudeRate > 300
-		if mva > 0 && ac.Altitude() < float32(mva)-100 && !climbing {
-			alert = true
-		} else if mvaAhead > 0 && altAhead < float32(mvaAhead)-100 && ac.Nav.FlightState.AltitudeRate < -200 {
-			alert = true
-			mva = mvaAhead
-		}
-	}
+	// The LA the scope shows (keyup_alerts.go; Sam, 17-12).
+	alert, mva := ac.KeyUp.Alert.LA, ac.KeyUp.Alert.LAMVA
 	switch {
 	case !alert:
 		r.LAStart, r.LAHinted = Time{}, false
@@ -338,32 +327,25 @@ func (s *Sim) keyUpPairCheck(a, b *Aircraft, tcp TCP, pr *keyUpPair) {
 	approach := keyUpOnApproach(a) && keyUpOnApproach(b) && a.ArrivalAirport == b.ArrivalAirport
 	exempt := visual || approach || keyUpNearField(a) || keyUpNearField(b)
 
-	if bothIFR && !exempt {
-		// (A loss of separation itself (B8) stops the sim now:
-		// keyup_separation.go.)
-		// Conflict alert (B1): about to lose separation within 30 seconds.
-		ca := false
-		for t := float32(0); t <= 30; t += 5 {
-			pa, aa := s.keyUpAhead(a, t)
-			pb, ab := s.keyUpAhead(b, t)
-			if math.NMDistance2LL(pa, pb) < 3 && math.Abs(aa-ab) < 800 {
-				ca = true
-				break
-			}
-		}
-		switch {
-		case !ca:
-			pr.CAStart, pr.CAHinted = Time{}, false
-		case pr.CAStart.IsZero():
-			pr.CAStart = now
-		case !pr.CAHinted && now.Sub(pr.CAStart) > 20*time.Second &&
-			a.KeyUp.Rubric.TrafficAlertSaidAt.Before(pr.CAStart) && b.KeyUp.Rubric.TrafficAlertSaidAt.Before(pr.CAStart):
-			pr.CAHinted = true
-			s.keyUpCoachHint(tcp, fmt.Sprintf("%s and %s: conflict alert, issue a safety alert: \"%s, traffic alert, %s, "+
-				"advise you turn ... / climb ... immediately\" (7110.65 2-1-6)", a.ADSBCallsign, b.ADSBCallsign,
-				a.ADSBCallsign, s.keyUpTrafficCall(a, b)))
-		}
-		return
+	// (A loss of separation itself (B8) stops the sim now:
+	// keyup_separation.go.)
+	// Conflict alert (B1): the CA the scope shows (keyup_alerts.go; Sam,
+	// 17-12), whatever the flight rules.
+	ca := slices.Contains(a.KeyUp.Alert.CAWith, b.ADSBCallsign)
+	switch {
+	case !ca:
+		pr.CAStart, pr.CAHinted = Time{}, false
+	case pr.CAStart.IsZero():
+		pr.CAStart = now
+	case !pr.CAHinted && now.Sub(pr.CAStart) > 20*time.Second &&
+		a.KeyUp.Rubric.TrafficAlertSaidAt.Before(pr.CAStart) && b.KeyUp.Rubric.TrafficAlertSaidAt.Before(pr.CAStart):
+		pr.CAHinted = true
+		s.keyUpCoachHint(tcp, fmt.Sprintf("%s and %s: conflict alert, issue a safety alert: \"%s, traffic alert, %s, "+
+			"advise you turn ... / climb ... immediately\" (7110.65 2-1-6)", a.ADSBCallsign, b.ADSBCallsign,
+			a.ADSBCallsign, s.keyUpTrafficCall(a, b)))
+	}
+	if ca || bothIFR && !exempt {
+		return // IFR traffic is separated, not given advisories
 	}
 
 	// A traffic advisory (B8b): converging, within 2 NM and 1,000 ft in

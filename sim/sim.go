@@ -149,6 +149,7 @@ type Sim struct {
 	keyUpRewind    *keyUpSnaps              // KeyUp: snapshots to rewind to (keyup_rewind.go)
 	keyUpSep       map[string]*keyUpSepPair // KeyUp: separation of two aircraft (keyup_separation.go)
 	keyUpLOSActive bool                     // KeyUp: paused for a loss of separation
+	keyUpAlertSeen map[string]Time          // KeyUp: when an alert was last found (keyup_alerts.go)
 	// KeyUpNextDiversion is when the next diversion is asked for
 	// (keyup_diversion.go).
 	KeyUpNextDiversion       Time

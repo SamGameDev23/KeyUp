@@ -59,8 +59,9 @@ func (sp *Scope) updateMSAWs(ctx *scope.Context) {
 			continue
 		}
 
-		mva := sp.mvaGrid.GetMVA(state.track.Location)
-		warn := mva > 0 && alt < mva
+		// KeyUp: the sim's low altitude alert, which looks ahead and which
+		// the coach goes by too (sim/keyup_alerts.go; Sam, 17-12).
+		warn := trk.KeyUpLA
 
 		if !warn && state.InhibitMSAW {
 			// The warning has cleared, so the inhibit is disabled (p.7-25)
@@ -182,9 +183,9 @@ func (sp *Scope) updateCAAircraft(ctx *scope.Context) {
 			return false
 		}
 
-		return math.NMDistance2LL(ra.Location, rb.Location) <= LateralMinimum &&
-			math.Abs(ra.TransponderAltitude-rb.TransponderAltitude) <= VerticalMinimum-5 && /*small slop for fp error*/
-			!sp.diverging(ctx, trka, trkb)
+		// KeyUp: the sim's conflict alert, which looks ahead and which the
+		// coach goes by too (sim/keyup_alerts.go; Sam, 17-12).
+		return slices.Contains(trka.KeyUpCAWith, callsignb) || slices.Contains(trkb.KeyUpCAWith, callsigna)
 	}
 
 	// Assume that the second one is the untracked one.

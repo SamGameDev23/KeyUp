@@ -92,6 +92,8 @@ type KeyUpArrival struct {
 	Center KeyUpCenter
 	// Rubric is what the OTS rubric checks keep (keyup_rubric.go).
 	Rubric KeyUpRubric
+	// Alert is its CA and LA (keyup_alerts.go).
+	Alert KeyUpAlert
 
 	// AdvisoryApproved is set once the controller approved the change to
 	// the advisory frequency.
@@ -518,6 +520,7 @@ func (s *Sim) keyUpUpdate() {
 	s.keyUpAutoControl()
 	s.keyUpPopupSpawn()
 	s.keyUpDiversionSpawn()
+	s.keyUpAlertUpdate()
 	s.keyUpRubricUpdate()
 	if !s.State.LaunchConfig.KeyUpAutoControl { // not on the home screen's background
 		s.keyUpSeparationCheck()

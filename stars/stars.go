@@ -56,8 +56,6 @@ type Scope struct {
 
 	visibleTracks []sim.Track
 
-	mvaGrid *db.MVAGrid
-
 	Monitor string
 	Colors  MonitorColors
 
@@ -369,8 +367,6 @@ func (sp *Scope) LoadedSim(client *client.ControlClient, pl platform.Platform, l
 	sp.makeMaps(client, lg)
 	sp.makeSignificantPoints(client.State)
 
-	sp.mvaGrid = db.MakeMVAGrid(db.DB.MVAs[client.State.Facility])
-
 	var ok bool
 	if sp.Colors, ok = monitorColorSets[client.State.FacilityAdaptation.Monitor]; !ok {
 		// This should have been caught during validation of the FacilityAdaptation...
@@ -437,7 +433,6 @@ func (sp *Scope) ResetSim(client *client.ControlClient, pl platform.Platform, lg
 	sp.lastHistoryTrackUpdate = sim.Time{}
 
 	sp.atmosGrid = nil
-	sp.mvaGrid = db.MakeMVAGrid(db.DB.MVAs[client.State.Facility])
 
 	sp.weatherRadar.Reset(lg)
 

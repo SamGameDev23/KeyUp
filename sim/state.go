@@ -250,6 +250,8 @@ func makeDerivedState(s *Sim) DerivedState {
 				ac.KeyUp.Dep.TowerReply == keyUpTowerRequest,
 			VirtuallyControlled: ac.FlightPlan != nil &&
 				s.isVirtualController(ac.FlightPlan.TrackingController),
+			KeyUpLA:     ac.KeyUp.Alert.LA,
+			KeyUpCAWith: slices.Clone(ac.KeyUp.Alert.CAWith),
 		}
 
 		if perf, ok := db.DB.AircraftPerformance[ac.AircraftType]; ok {
@@ -596,7 +598,12 @@ type Track struct {
 	// KeyUpTowerUnanswered is set while that request has had no answer
 	// at all ("released" or "hold for release").
 	KeyUpTowerUnanswered bool
-	VirtuallyControlled  bool // tracked by a virtual controller rather than a human one
+	// KeyUpLA and KeyUpCAWith are the aircraft's low altitude alert and
+	// the aircraft it is in conflict alert with (keyup_alerts.go): the
+	// scope shows these.
+	KeyUpLA             bool
+	KeyUpCAWith         []av.ADSBCallsign
+	VirtuallyControlled bool // tracked by a virtual controller rather than a human one
 }
 
 func (t *Track) IsAssociated() bool {

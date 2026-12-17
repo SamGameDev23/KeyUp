@@ -125,6 +125,18 @@ While controlling, all of Pixabay: music by Dmitrii Kolesnikov (the_mountain;
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-17 (night): Conflict alert and low altitude alert worked out once in
+  the sim (new file sim/keyup_alerts.go) for both the scope and the coach
+  (Sam, 17-12: the coach called alerts the scope never showed). They look 30
+  seconds ahead, as a real STARS does: each aircraft turning to its assigned
+  heading or flying its route, levelling off at the altitude it is cleared
+  to. The CA uses the separation the two need (the same as the loss of
+  separation check), not when they are diverging (5-5-7), on final for the
+  same runway, or taking off or landing; the LA is for IFR aircraft below
+  the MVA or descending below it. An alert stays on 6 seconds after it was
+  last found, so that it does not flicker. The scope's CA and LA in the data
+  block and their sound come from these; the coach hints only at an alert
+  the scope shows.
 - 2026-12-17: Fixes and traffic after Sam's 17-12 sessions.
   - Frequency time: the pause before the next pilot calls is 1 second after a
     readback and 5 seconds after a pilot call (vice: 3 and 8), both set in
