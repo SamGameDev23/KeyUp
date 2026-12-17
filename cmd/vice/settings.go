@@ -190,6 +190,12 @@ func keyUpSettingsAudio(config *Config, p platform.Platform) {
 	if imgui.SliderFloatV("Speaking speed", &config.TTSPlaybackSpeed, 1.0, 2.5, "%.2fx", 0) {
 		tts.SetPlaybackSpeed(config.TTSPlaybackSpeed)
 	}
+	// The pauses before the next pilot calls (Sam, 17-12).
+	a := imgui.SliderFloatV("Pause after a readback", &config.KeyUpPauseAfterReadback, 0.5, 3, "%.1f s", 0)
+	b := imgui.SliderFloatV("Pause after a pilot call", &config.KeyUpPauseAfterPilotCall, 2, 8, "%.1f s", 0)
+	if a || b {
+		keyUpApplyPauses(config)
+	}
 	if noAudio {
 		imgui.EndDisabled()
 	}
@@ -523,4 +529,17 @@ func resample16kTo44k(input []int16) []int16 {
 		}
 	}
 	return output
+}
+
+// keyUpApplyPauses sets the pauses before the next pilot calls from the
+// settings, the defaults where they were never set.
+func keyUpApplyPauses(config *Config) {
+	if config.KeyUpPauseAfterReadback == 0 {
+		config.KeyUpPauseAfterReadback = float32(client.KeyUpDefaultPauseAfterReadback.Seconds())
+	}
+	if config.KeyUpPauseAfterPilotCall == 0 {
+		config.KeyUpPauseAfterPilotCall = float32(client.KeyUpDefaultPauseAfterPilotCall.Seconds())
+	}
+	client.KeyUpSetPauses(time.Duration(config.KeyUpPauseAfterReadback*float32(time.Second)),
+		time.Duration(config.KeyUpPauseAfterPilotCall*float32(time.Second)))
 }

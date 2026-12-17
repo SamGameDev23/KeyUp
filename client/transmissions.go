@@ -7,6 +7,7 @@ package client
 import (
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	av "github.com/mmp/vice/aviation"
@@ -92,11 +93,34 @@ const (
 	pilotCallTake                     // take it from the server; pass the answer to PilotCallTaken
 )
 
+// KeyUp: the pauses are settings (Sam, 17-12: with vice's 8 and 3 seconds
+// a busy frequency had no time left; arrivals checked in on final).
 const (
-	// pauseAfterPilotCall gives the controller time to respond.
-	pauseAfterPilotCall = 8 * time.Second
-	// pauseAfterReadback is a brief pause before the next pilot calls.
-	pauseAfterReadback = 3 * time.Second
+	// KeyUpDefaultPauseAfterPilotCall gives the controller time to respond
+	// before the next pilot calls (vice: 8 seconds).
+	KeyUpDefaultPauseAfterPilotCall = 5 * time.Second
+	// KeyUpDefaultPauseAfterReadback is the pause before the next pilot
+	// calls (vice: 3 seconds).
+	KeyUpDefaultPauseAfterReadback = 1 * time.Second
+)
+
+var keyUpPauseAfterPilotCall, keyUpPauseAfterReadback atomic.Int64
+
+func init() {
+	KeyUpSetPauses(KeyUpDefaultPauseAfterReadback, KeyUpDefaultPauseAfterPilotCall)
+}
+
+// KeyUpSetPauses sets the pauses after a readback and after a pilot call
+// before the next pilot calls.
+func KeyUpSetPauses(afterReadback, afterPilotCall time.Duration) {
+	keyUpPauseAfterReadback.Store(int64(afterReadback))
+	keyUpPauseAfterPilotCall.Store(int64(afterPilotCall))
+}
+
+func pauseAfterPilotCall() time.Duration { return time.Duration(keyUpPauseAfterPilotCall.Load()) }
+func pauseAfterReadback() time.Duration  { return time.Duration(keyUpPauseAfterReadback.Load()) }
+
+const (
 	// pilotCallLeadTime is how long before a pause ends the next pilot call
 	// is synthesized, so that it is ready to play when the pause does.
 	// Synthesis takes about a second, and the call reports the aircraft's
@@ -159,7 +183,7 @@ func (tm *TransmissionManager) Update(p audio.Engine, paused, sttActive bool) {
 	qt := tm.queue[0]
 	tm.queue = tm.queue[1:]
 
-	if err := tm.startPlayback(p, qt.Callsign, qt.PCM, pauseAfterReadback); errors.Is(err, audio.ErrCurrentlyPlayingSpeech) {
+	if err := tm.startPlayback(p, qt.Callsign, qt.PCM, pauseAfterReadback()); errors.Is(err, audio.ErrCurrentlyPlayingSpeech) {
 		// Audio engine is busy. Put it back at the front so we'll retry on
 		// the next Update.
 		tm.queue = append([]queuedTransmission{qt}, tm.queue...)
@@ -279,14 +303,14 @@ func (tm *TransmissionManager) PilotCallTaken(p audio.Engine, pc *pilotCall, tak
 	}
 
 	if pc.pcm != nil {
-		err := tm.startPlayback(p, callsign, pc.pcm, pauseAfterPilotCall)
+		err := tm.startPlayback(p, callsign, pc.pcm, pauseAfterPilotCall())
 		if err == nil {
 			return
 		}
 		tm.lg.Warnf("SPEECH playback failed for %s: %v (shown only)", callsign, err)
 	}
 	tm.lastCallsign = callsign
-	tm.holdUntil = time.Now().Add(pauseAfterPilotCall)
+	tm.holdUntil = time.Now().Add(pauseAfterPilotCall())
 	tm.radioUses++
 }
 

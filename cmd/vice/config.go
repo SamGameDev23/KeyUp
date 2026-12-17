@@ -66,7 +66,11 @@ type Config struct {
 	NotifiedTargetGenMode  bool
 	DisableTextToSpeech    bool
 	TTSPlaybackSpeed       float32
-	EnableTowerGoArounds   bool
+	// KeyUp: the pauses before the next pilot calls, seconds (0: the
+	// default).
+	KeyUpPauseAfterReadback  float32
+	KeyUpPauseAfterPilotCall float32
+	EnableTowerGoArounds     bool
 
 	// STTReporterID is a random ID that the voice transmissions that this
 	// configuration reports carry, so that reviewers can group them.
@@ -478,6 +482,7 @@ func LoadOrMakeDefaultConfig(lg *log.Logger) (config *Config, configErr error) {
 		config.TTSPlaybackSpeed = tts.DefaultPlaybackSpeed
 	}
 	tts.SetPlaybackSpeed(config.TTSPlaybackSpeed)
+	keyUpApplyPauses(config)
 	config.Version = server.ViceSerializeVersion
 
 	imgui.LoadIniSettingsFromMemory(config.ImGuiSettings)

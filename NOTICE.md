@@ -125,6 +125,37 @@ While controlling, all of Pixabay: music by Dmitrii Kolesnikov (the_mountain;
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-17: Fixes and traffic after Sam's 17-12 sessions.
+  - Frequency time: the pause before the next pilot calls is 1 second after a
+    readback and 5 seconds after a pilot call (vice: 3 and 8), both set in
+    Settings, Audio. Aircraft checking in are heard before KeyUp's requests
+    (clearance and ready calls, direct requests and the like), so arrivals no
+    longer wait until the final for a gap.
+  - The altimeter: a setting heard without the word "altimeter" ("the
+    national terminal is two nine eight nine") counts as given; pilots no
+    longer ask for it, only the coach gives a hint.
+  - Loss of separation: two departures from one airport, both still on their
+    SIDs and not vectored, need only that their targets do not touch while
+    they get apart on courses 10 degrees or more apart (7110.65 5-8-3,
+    5-5-7), not only within 5 NM of the airport.
+  - Uncontrolled IFR departures: a frequency change before the clearance is
+    refused ("we haven't received our IFR clearance yet"); a clearance
+    request not answered in 2.5 minutes is made again, at most twice.
+  - Traffic: the props apart from the other arrivals, to the facility's
+    airport and to the uncontrolled fields, each a line of its own. The OTS
+    and "Only" presets: 52 arrivals an hour on Medium and 65 on Hard, one
+    prop an hour to the facility's airport; the OTS preset one prop an hour
+    to the uncontrolled fields and no other arrivals there. Satellite
+    training 3 props an hour to the uncontrolled fields; the full TRACON
+    scenarios as they start 3 an hour (bna.json).
+- 2026-12-16 (hotfix): Uncontrolled IFR departure clearances (Sam, 16-12).
+  An altitude in a "cleared to ..." clearance was taken as one given before an
+  approach clearance, so the pilot read back "up to 9,000" and then asked
+  "what altitude?"; it now goes through KeyUp's departure clearance. An "as
+  filed" after the clearance no longer starts the clearance over (the pilot
+  asked again for the departure frequency and the squawk). More ways to say
+  "advise when number one and ready for departure" and "read back correct"
+  are understood.
 - 2026-12-16 (night): The OTS preset's Medium follows the OTS files more
   closely (a file is about 40 minutes: 22 arrivals to BNA, 9 to the
   satellites, a few satellite departures, some 25 BNA departures an hour

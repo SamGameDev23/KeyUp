@@ -85,6 +85,10 @@ type KeyUpDeparture struct {
 	// RecallAt is when a pilot told to stand by or hold for release at the
 	// runway calls ready again.
 	RecallAt Time
+	// CalledAt is when the clearance request was said and not answered
+	// yet; Recalls how often the pilot asked again (Sam, 17-12).
+	CalledAt Time
+	Recalls  int
 	// What was in the clearance, for the coach's CRAFT check.
 	HasRoute, HasFrequency, HasSquawk bool
 
@@ -126,6 +130,10 @@ type KeyUpDeparture struct {
 	batchFirst, batchLast                                 string
 }
 
+// keyUpClearanceRecall is how long a pilot waits for an answer to the
+// clearance request before asking again.
+const keyUpClearanceRecall = 150 * time.Second
+
 // keyUpRequestClearance has a departure from an airport without a tower
 // ask the controller for its IFR clearance, in place of vice's release
 // request. It reports whether it did.
@@ -162,6 +170,14 @@ func (s *Sim) keyUpClearanceTransmission(ac *Aircraft) *speech.RadioTransmission
 	dest := ac.ArrivalAirport
 	if ac.FlightPlan != nil && ac.FlightPlan.ArrivalAirport != "" {
 		dest = ac.FlightPlan.ArrivalAirport
+	}
+	if ac.KeyUp.Dep.Recalls > 0 {
+		// Asking again after no answer (Sam, 17-12).
+		return speech.MakeContactTransmission(
+			"[still on the ground at {airport}, waiting on our IFR clearance to {airport}|"+
+				"we're still waiting on our IFR clearance at {airport}, IFR to {airport}|"+
+				"at {airport}, request IFR to {airport}, ready to copy]",
+			ac.DepartureAirport, dest)
 	}
 	return speech.MakeContactTransmission(
 		"[on the ground at {airport}, IFR to {airport}, ready to copy|at {airport}, request IFR clearance to {airport}|"+
@@ -278,6 +294,11 @@ func (s *Sim) keyUpRunGroundCommand(tcw TCW, ac *Aircraft, command string) (inte
 		return say("[cleared to {airport}|cleared to the {airport} airport]", d.ClearedTo), true, nil
 
 	case command == "ASF":
+		if d.Phase >= depCleared && d.HasRoute {
+			// "As filed" again after the clearance (or heard in "advise
+			// when", Sam 16-12): nothing new, nothing to read back.
+			return nil, true, nil
+		}
 		d.HasRoute = true
 		return say("as filed"), true, nil
 
@@ -346,6 +367,13 @@ func (s *Sim) keyUpRunGroundCommand(tcw TCW, ac *Aircraft, command string) (inte
 		return say("[wilco|we'll advise ready|will call ready]"), true, nil
 
 	case command == "FC" || command == "ADV":
+		if d.Phase == depCalled || d.Phase == depStandby {
+			// No clearance yet: the pilot does not leave without it (Sam,
+			// 17-12: a pilot sent to advisory by mistake called ready
+			// without one).
+			return say("[we haven't received our IFR clearance yet|we still need our IFR clearance|" +
+				"negative, we don't have our clearance yet]"), true, nil
+		}
 		if d.holdFrequency {
 			// Part of the transmission was not understood, or the release
 			// has no void time: the pilot stays to sort it out rather
@@ -490,6 +518,7 @@ func (s *Sim) keyUpDepartureTransmission(callsign av.ADSBCallsign, commands []st
 		return
 	}
 	d := &ac.KeyUp.Dep
+	d.CalledAt = Time{} // the controller answered the clearance request
 	problem, release, void, frequency := false, false, d.HasVoid, false
 	clearance, clearedTo := false, false
 	for _, c := range commands {
@@ -520,7 +549,9 @@ func (s *Sim) keyUpDepartureTransmission(callsign av.ADSBCallsign, commands []st
 	// is read back first even when it was not understood, from the flight
 	// plan (Sam).
 	d.batchFirst, _ = keyUpGroundCommand(commands[0])
-	d.addClearedTo = clearance && !clearedTo && d.Phase <= depCleared
+	// Not once cleared: an "as filed" after the clearance is not a new one
+	// (Sam, 16-12: it reset the frequency and squawk already given).
+	d.addClearedTo = clearance && !clearedTo && d.Phase < depCleared
 }
 
 // keyUpToAdvisory sends the pilot to the advisory frequency: to taxi
@@ -571,6 +602,15 @@ func (s *Sim) keyUpDepartureUpdate(ac *Aircraft) {
 	s.keyUpDirectRequest(ac)
 	s.keyUpHandoffRequest(ac)
 	switch d.Phase {
+	case depCalled:
+		// The clearance request not answered: the pilot asks again, at
+		// most twice (Sam, 17-12).
+		if !d.CalledAt.IsZero() && now.Sub(d.CalledAt) > keyUpClearanceRecall && d.Recalls < 2 {
+			d.CalledAt = Time{}
+			d.Recalls++
+			s.enqueuePilotTransmission(ac.ADSBCallsign, d.TCP, PendingTransmissionClearanceRequest)
+		}
+
 	case depTaxiing:
 		if !d.ReadyAt.IsZero() && now.After(d.ReadyAt) {
 			d.Phase = depReadyCalled
@@ -1071,4 +1111,15 @@ func keyUpRouteWithSID(sid, route string) string {
 		fields = fields[1:]
 	}
 	return strings.Join(append([]string{sid}, fields...), " ")
+}
+
+// keyUpNotApproach reports whether a command that starts with C is one of
+// KeyUp's and not an approach clearance, which the approach parser would
+// take it for: "cleared to the X airport" (CLRT), "clearance on request"
+// (CORQ), "cancel" (CXLR). Taken for an approach, the altitude in a
+// clearance ran as one before an approach clearance and skipped KeyUp's
+// own (Sam, 16-12: "climb and maintain 9,000" read back, then "and what
+// altitude?").
+func keyUpNotApproach(command string) bool {
+	return strings.HasPrefix(command, "CLRT") || command == "CORQ" || command == "CXLR"
 }

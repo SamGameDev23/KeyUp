@@ -235,7 +235,7 @@ func (s *Sim) executionOrder(commands []string) (order []int, clearance bool) {
 			at++
 			continue
 		}
-		if _, _, ok := s.parseApproachClearance(command); ok && at < 0 {
+		if _, _, ok := s.parseApproachClearance(command); ok && at < 0 && !keyUpNotApproach(command) {
 			at = len(order)
 		}
 		order = append(order, i)

@@ -43,18 +43,24 @@ func keyUpNoATIS(ac *Aircraft) bool {
 }
 
 // keyUpCheckAltimeter checks the altimeter setting in a transmission to an
-// arrival, and asks for it on the first transmission if it is needed and
+// arrival, and gives a hint on the first transmission if it is needed and
 // not there.
-func (s *Sim) keyUpCheckAltimeter(ac *Aircraft, before keyUpCoachState, executed []string, said string,
-	questions *[]coachQuestionIntent) {
+func (s *Sim) keyUpCheckAltimeter(ac *Aircraft, before keyUpCoachState, executed []string, said string) {
 	c := &ac.KeyUp.Coach
 	if ac.TypeOfFlight != av.FlightTypeArrival || ac.FlightRules != av.FlightRulesIFR || ac.ArrivalAirport == "" {
 		return
 	}
 	// The pilot reported the ATIS, which has the altimeter setting: giving
 	// it again is not needed (Sam, 15-12). Once a hint.
+	saidSetting, saidOK := keyUpSaidAltimeter(said)
+	if !saidOK && slices.Contains(executed, "ALTM") {
+		// The recognizer heard an altimeter setting without the word
+		// "altimeter" ("the national terminal is two nine eight nine";
+		// Sam, 17-12): the setting is the digits in it.
+		saidSetting, saidOK = keyUpLooseAltimeter(said), true
+	}
 	if ac.ReportedATIS != "" && !c.AskedAltimeter && !c.ATISAltimeterHinted {
-		if _, ok := keyUpSaidAltimeter(said); ok {
+		if saidOK {
 			c.ATISAltimeterHinted, c.AltimeterDone = true, true
 			s.keyUpCoachHint(before.tcp, fmt.Sprintf("%s reported information %s: the altimeter is not needed, the ATIS has it (7110.65 4-7-10)",
 				ac.ADSBCallsign, ac.ReportedATIS))
@@ -67,7 +73,7 @@ func (s *Sim) keyUpCheckAltimeter(ac *Aircraft, before keyUpCoachState, executed
 	dest := ac.ArrivalAirport
 	name := faaID(dest)
 
-	if setting, ok := keyUpSaidAltimeter(said); ok {
+	if setting, ok := saidSetting, saidOK; ok {
 		c.AltimeterDone = true
 		if c.AskedAltimeter && setting != 0 {
 			c.altimeterReadback = setting
@@ -94,12 +100,9 @@ func (s *Sim) keyUpCheckAltimeter(ac *Aircraft, before keyUpCoachState, executed
 	if len(accepted) > 0 {
 		hint += " (" + keyUpListAltimeters(name, accepted) + ")"
 	}
+	// Only the coach says so; the pilot does not ask (Sam, 17-12: on a busy
+	// frequency the questions took too much time).
 	s.keyUpCoachHint(before.tcp, hint+" (7110.65 4-7-10)")
-	*questions = append(*questions, coachQuestionIntent{
-		Text:    "[and say altimeter for {airport}?|and what's the altimeter at {airport}?|and can we get the altimeter for {airport}?]",
-		Airport: dest,
-	})
-	c.AskedAltimeter = true
 }
 
 type keyUpAltimeter struct {
@@ -174,6 +177,34 @@ func keyUpListAltimeters(dest string, alts []keyUpAltimeter) string {
 
 var keyUpDigitWords = map[string]string{"zero": "0", "one": "1", "two": "2", "three": "3", "four": "4",
 	"five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9", "niner": "9", "tree": "3", "fife": "5"}
+
+// keyUpLooseAltimeter finds an altimeter setting in what the controller
+// said without the word "altimeter": four digits in a row that make a
+// setting (27.50 to 31.50), the last such; 0 if there are none. A
+// callsign's digits come first, and the setting after them.
+func keyUpLooseAltimeter(said string) int {
+	words := strings.Fields(strings.NewReplacer(",", " ", "?", " ", ".", " ").Replace(said))
+	setting, digits := 0, ""
+	check := func() {
+		for i := 0; i+4 <= len(digits); i++ {
+			if v, err := strconv.Atoi(digits[i : i+4]); err == nil && v >= 2750 && v <= 3150 {
+				setting = v
+			}
+		}
+	}
+	for _, w := range words {
+		if d, ok := keyUpDigitWords[w]; ok {
+			digits += d
+		} else if strings.Trim(w, "0123456789") == "" {
+			digits += w
+		} else {
+			check()
+			digits = ""
+		}
+	}
+	check()
+	return setting
+}
 
 // keyUpSaidAltimeter finds "altimeter" and the setting after it in what the
 // controller said: "altimeter three zero one two", "altimeter 3012",

@@ -125,7 +125,7 @@ func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, execu
 	c.altimeterReadback = 0
 	if len(executed) == 0 {
 		// Only the altimeter setting can be given without an instruction.
-		s.keyUpCheckAltimeter(ac, before, executed, said, &questions)
+		s.keyUpCheckAltimeter(ac, before, executed, said)
 		c.questions = questions
 		return len(questions) > 0 || c.altimeterReadback != 0
 	}
@@ -146,7 +146,7 @@ func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, execu
 	}
 
 	// The altimeter setting for an arrival without the ATIS (4-7-10).
-	s.keyUpCheckAltimeter(ac, before, executed, said, &questions)
+	s.keyUpCheckAltimeter(ac, before, executed, said)
 
 	// CRAFT in a clearance, the void time in a release; altitude and route
 	// once airborne.

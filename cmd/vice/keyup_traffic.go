@@ -128,6 +128,9 @@ var keyUpTrafficStates = map[string]*keyUpTrafficState{}
 func keyUpTrafficLines(cfg *sim.LaunchConfig, facility string, st *keyUpTrafficState) []*keyUpTrafficLine {
 	main := func(ap string) bool { return keyUpIsMain(av.ICAOAirportCode(ap), facility) }
 	var bnaDep, satDep, satDepU, bnaArr, satArr, satArrU, satVFR, centerVFR, overflights []keyUpRate
+	// The props apart (Sam, 17-12: too many props, to the facility's
+	// airport and the uncontrolled fields; about one an hour on an OTS).
+	var bnaProp, satArrUProp []keyUpRate
 	unc := func(ap string) bool { return sim.KeyUpIsUncontrolledAirport(av.ICAOAirportCode(ap)) }
 
 	for _, ap := range util.SortedMapKeys(cfg.DepartureRates) {
@@ -155,8 +158,12 @@ func keyUpTrafficLines(cfg *sim.LaunchConfig, facility string, st *keyUpTrafficS
 				centerVFR = append(centerVFR, r)
 			case key == "overflights":
 				overflights = append(overflights, r)
+			case main(key) && keyUpPropFlow(flow):
+				bnaProp = append(bnaProp, r)
 			case main(key):
 				bnaArr = append(bnaArr, r)
+			case unc(key) && keyUpPropFlow(flow):
+				satArrUProp = append(satArrUProp, r)
 			case unc(key):
 				satArrU = append(satArrU, r)
 			default:
@@ -174,11 +181,13 @@ func keyUpTrafficLines(cfg *sim.LaunchConfig, facility string, st *keyUpTrafficS
 	name := "K" + facility
 	lines := []*keyUpTrafficLine{
 		{id: "bnadep", label: name + " IFR departures", max: 60, rates: bnaDep, scale: &cfg.DepartureRateScale},
-		{id: "bnaarr", label: name + " arrivals", max: 60, rates: bnaArr, scale: &cfg.InboundFlowRateScale},
+		{id: "bnaarr", label: name + " arrivals", max: 80, rates: bnaArr, scale: &cfg.InboundFlowRateScale},
+		{id: "bnaprop", label: name + " prop arrivals", max: 10, rates: bnaProp, scale: &cfg.InboundFlowRateScale},
 		{id: "satdep", label: "Satellite IFR departures, towered fields", max: 40, rates: satDep, scale: &cfg.DepartureRateScale},
 		{id: "satdepu", label: "Satellite IFR departures, uncontrolled fields", max: 40, rates: satDepU, scale: &cfg.DepartureRateScale},
 		{id: "satarr", label: "Satellite IFR arrivals, towered fields", max: 40, rates: satArr, scale: &cfg.InboundFlowRateScale},
 		{id: "satarru", label: "Satellite IFR arrivals, uncontrolled fields", max: 40, rates: satArrU, scale: &cfg.InboundFlowRateScale},
+		{id: "satarrup", label: "Satellite prop arrivals, uncontrolled fields", max: 20, rates: satArrUProp, scale: &cfg.InboundFlowRateScale},
 		{id: "satvfr", label: "Satellite VFR departures (all fields)", max: 40, rates: satVFR, scale: &cfg.VFRDepartureRateScale},
 		{id: "centervfr", label: "Center VFR on flight following", max: 10, rates: centerVFR, scale: &cfg.InboundFlowRateScale},
 		{id: "overflights", label: "Center overflights", max: 30, rates: overflights, scale: &cfg.InboundFlowRateScale},
@@ -196,6 +205,12 @@ func keyUpTrafficLines(cfg *sim.LaunchConfig, facility string, st *keyUpTrafficS
 		}
 	}
 	return lines
+}
+
+// keyUpPropFlow reports whether an inbound flow is one of props (the
+// scenario names them so: "PROPS", "SATPROP.S").
+func keyUpPropFlow(flow string) bool {
+	return strings.Contains(strings.ToUpper(flow), "PROP")
 }
 
 // keyUpIsMain reports whether ap is the facility's main airport.
@@ -265,7 +280,7 @@ func keyUpPresetsFor(key string) []string {
 // the scenario has traffic for, and for its kind: a finals scenario only
 // the facility's own IFR traffic, a SATS scenario none of it.
 func keyUpLineUsed(key string, l *keyUpTrafficLine) bool {
-	own := l.id == "bnaarr" || l.id == "bnadep"
+	own := l.id == "bnaarr" || l.id == "bnadep" || l.id == "bnaprop"
 	switch keyUpKindOf(key) {
 	case keyUpKindFinals:
 		if !own {
@@ -284,12 +299,13 @@ func keyUpLineUsed(key string, l *keyUpTrafficLine) bool {
 func keyUpPresetInfo(preset, facility string) string {
 	switch preset {
 	case keyUpPresetOnly:
-		return "IFR to and from K" + facility + ": 33 arrivals and 25 departures an hour on Medium (44 and 33 on Hard). No satellites, VFR or pop-ups."
+		return "IFR to and from K" + facility + ": 52 arrivals and 25 departures an hour on Medium (65 and 33 on Hard), 1 prop arrival. No satellites, VFR or pop-ups."
 	case keyUpPresetOTS:
-		return "Medium is the pace of a ZME consolidated OTS: K" + facility + " 33 arrivals and 25 departures, satellites 13 IFR in and 7 out " +
-			"(towered and uncontrolled), 4 VFR departures, 1 pop-up and 1 flight following request an hour. Hard is a third more."
+		return "Medium is the pace of a ZME consolidated OTS: K" + facility + " 52 arrivals and 25 departures, 1 prop arrival, satellites 8 IFR in " +
+			"and 7 out (towered and uncontrolled), 1 prop to the uncontrolled fields, 4 VFR departures, 1 pop-up and 1 flight following request an hour. " +
+			"Hard: 65 arrivals, the rest a third more."
 	case keyUpPresetSats:
-		return "Only the satellites, no K" + facility + " traffic: 12 IFR in, 10 IFR out and 10 VFR out an hour, " +
+		return "Only the satellites, no K" + facility + " traffic: 12 IFR in and 3 props to the uncontrolled fields, 10 IFR out and 10 VFR out an hour, " +
 			"3 flight following requests and 3 pop-ups on Hard."
 	case keyUpPresetVFR:
 		return "Only the VFR work: 8 pop-ups and 8 flight following requests an hour on Hard, with VFR traffic around them."
@@ -351,7 +367,7 @@ func keyUpTrafficPreset(key string) string {
 func keyUpHasMainTraffic(cfg *sim.LaunchConfig, facility, key string) bool {
 	_, lines := keyUpTrafficSetup(cfg, facility, key)
 	for _, l := range lines {
-		if l.id == "bnadep" || l.id == "bnaarr" {
+		if l.id == "bnadep" || l.id == "bnaarr" || l.id == "bnaprop" {
 			return true
 		}
 	}
@@ -449,6 +465,13 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level
 			cfg.KeyUpDiversionRate = round(2)
 		}
 	}
+	// bnaArrivals sets the facility's arrivals at the OTS pace: 52 on
+	// Medium, 65 on Hard (Sam, 17-12), the other difficulties from Hard.
+	bnaArrivals := func() {
+		if l := byID("bnaarr"); l != nil {
+			l.setTotal(util.Select(level == 1, float32(52), scaled(65)))
+		}
+	}
 	// exact sets a line to a rate whatever the difficulty.
 	exact := func(id string, v float32) {
 		if l := byID(id); l != nil {
@@ -471,12 +494,13 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level
 			scaleBase("bnadep")
 			break
 		}
-		// The OTS files' pace at the facility's airport (Sam, 16-12: the
-		// OTS is Medium, 33 arrivals and 25 departures an hour).
-		set("bnaarr", 44)
+		// The OTS pace at the facility's airport (Sam, 17-12: 50 to 55
+		// arrivals an hour; Medium 52, Hard 65), one prop an hour.
+		bnaArrivals()
 		set("bnadep", 33)
+		set("bnaprop", 1)
 		diversions()
-		for _, id := range []string{"satdep", "satdepu", "satarr", "satarru", "satvfr", "centervfr", "overflights"} {
+		for _, id := range []string{"satdep", "satdepu", "satarr", "satarru", "satarrup", "satvfr", "centervfr", "overflights"} {
 			set(id, 0)
 		}
 		ints(0, 0)
@@ -490,27 +514,35 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level
 		// arrivals, 4 towered and 3 uncontrolled departures, 4 VFR, a
 		// pop-up, a flight following request and a diversion an hour.
 		// Hard is a third more, two of each request.
-		set("bnaarr", 44)
+		// Sam, 17-12: the facility's arrivals at the OTS pace, 52 on Medium
+		// and 65 on Hard; one prop an hour to it and one to the uncontrolled
+		// fields, no other arrivals there.
+		bnaArrivals()
 		set("bnadep", 33)
+		set("bnaprop", 1)
 		diversions()
 		pair("satdep", "satdepu", 5, 4)
-		pair("satarr", "satarru", 10, 8)
+		set("satarr", 10)
+		set("satarru", 0)
+		set("satarrup", 1)
 		set("satvfr", keyUpOTSVFR)
 		exact("centervfr", 1) // one an hour at every difficulty
 		scaleBase("overflights")
 		ints(2, 2)
 	case keyUpPresetSats:
 		set("bnaarr", 0)
+		set("bnaprop", 0)
 		set("bnadep", 0)
 		split("satdep", "satdepu", 10)
 		split("satarr", "satarru", 12)
+		set("satarrup", 3) // a few more props than on an OTS (Sam, 17-12)
 		set("satvfr", 10)
 		set("centervfr", 1)
 		scaleBase("overflights")
 		ints(3, 3)
 	case keyUpPresetVFR:
 		// Only the VFR work (Sam, 12-12 and 15-12).
-		for _, id := range []string{"bnaarr", "bnadep", "satdep", "satdepu", "satarr", "satarru", "overflights"} {
+		for _, id := range []string{"bnaarr", "bnaprop", "bnadep", "satdep", "satdepu", "satarr", "satarru", "satarrup", "overflights"} {
 			set(id, 0)
 		}
 		set("satvfr", 8)

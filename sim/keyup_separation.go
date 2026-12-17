@@ -22,8 +22,11 @@ package sim
 //     independent approaches, 5-9-7: the final monitor keeps them out of
 //     the no transgression zone); 1 NM diagonally when 2,500 to 3,600 ft
 //     apart (dependent, 5-9-6); during the turn on, and for converging
-//     finals, the 3 NM or 1,000 ft. Two departures from one airport, within
-//     5 NM of it on courses diverging by 15 degrees or more: 1 NM (5-8-3).
+//     finals, the 3 NM or 1,000 ft. Two departures from one airport, both
+//     on their SIDs (not vectored), within 5 NM of it or getting apart on
+//     courses 10 degrees or more apart: only that the targets do not touch
+//     (5-8-3, 5-5-7); vectored, within 5 NM of it on courses diverging by
+//     15 degrees or more: 1 NM (5-8-3).
 //   - IFR and a VFR aircraft getting radar service from the controller
 //     (flight following, a pop-up, practice approaches): visual
 //     separation, 500 ft, or target resolution (7-6-2 since N JO 7110.803,
@@ -64,6 +67,7 @@ type keyUpSepPair struct {
 	since    Time // since when they are not separated (zero when they are)
 	reported bool // the loss was reported; again only once they were separated again
 	seen     Time
+	lastDist float32 // NM, a second ago: whether they are getting apart
 }
 
 // KeyUpLOS is a loss of separation as the client shows it.
@@ -128,8 +132,10 @@ func (s *Sim) keyUpSeparationCheck() {
 				s.keyUpSep[key] = pr
 			}
 			pr.seen = now
+			diverging := pr.lastDist > 0 && dist > pr.lastDist
+			pr.lastDist = dist
 
-			m, ok := s.keyUpSepMinimaFor(a, b)
+			m, ok := s.keyUpSepMinimaFor(a, b, diverging)
 			vert := math.Abs(a.Altitude() - b.Altitude())
 			lost := ok && dist < m.lat-0.05 && (m.vert == 0 || vert < m.vert-50)
 			if !lost {
@@ -229,7 +235,7 @@ func keyUpVisualSeparated(a, b *Aircraft) bool {
 }
 
 // keyUpSepMinimaFor is the separation a and b need, if any.
-func (s *Sim) keyUpSepMinimaFor(a, b *Aircraft) (keyUpSepMinima, bool) {
+func (s *Sim) keyUpSepMinimaFor(a, b *Aircraft, diverging bool) (keyUpSepMinima, bool) {
 	if s.keyUpOnTowerOrNone(a) || s.keyUpOnTowerOrNone(b) || keyUpVisualSeparated(a, b) {
 		return keyUpSepMinima{}, false
 	}
@@ -237,7 +243,7 @@ func (s *Sim) keyUpSepMinimaFor(a, b *Aircraft) (keyUpSepMinima, bool) {
 
 	switch {
 	case aIFR && bIFR:
-		return s.keyUpIFRMinima(a, b), true
+		return s.keyUpIFRMinima(a, b, diverging), true
 
 	case aIFR && s.keyUpReceivingService(b), bIFR && s.keyUpReceivingService(a):
 		return keyUpSepMinima{lat: keyUpTargetResolution, vert: 500,
@@ -256,7 +262,7 @@ func (s *Sim) keyUpInClassB(ac *Aircraft) bool {
 }
 
 // keyUpIFRMinima is the separation two IFR aircraft need.
-func (s *Sim) keyUpIFRMinima(a, b *Aircraft) keyUpSepMinima {
+func (s *Sim) keyUpIFRMinima(a, b *Aircraft, diverging bool) keyUpSepMinima {
 	standard := keyUpSepMinima{lat: 3, vert: 1000, required: "3 NM or 1,000 ft", rule: "7110.65 5-5-4", kind: "IFR/IFR"}
 
 	fa, aOK := keyUpEstablishedOnFinal(a)
@@ -285,13 +291,30 @@ func (s *Sim) keyUpIFRMinima(a, b *Aircraft) keyUpSepMinima {
 	// Departures from one airport, diverging right after takeoff.
 	if a.IsDeparture() && b.IsDeparture() && a.DepartureAirport == b.DepartureAirport {
 		apt := a.DepartureAirportLocation()
-		if math.NMDistance2LL(a.Position(), apt) < 5 && math.NMDistance2LL(b.Position(), apt) < 5 &&
-			math.HeadingDifference(a.Heading(), b.Heading()) >= 15 {
+		near := math.NMDistance2LL(a.Position(), apt) < 5 && math.NMDistance2LL(b.Position(), apt) < 5
+		apart := math.HeadingDifference(a.Heading(), b.Heading())
+		if keyUpOnSID(a) && keyUpOnSID(b) && (near || diverging && apart >= 10) {
+			// Both still flying their SIDs, not vectored: the SIDs keep
+			// them apart (5-8-3: parallel runways 2,500 ft or more apart,
+			// RNAV SIDs diverging by 10 degrees or more), for as long as
+			// they keep getting apart; the targets must not touch (5-5-7).
+			// Not only within 5 NM (Sam, 17-12: two departures on their
+			// RNAV SIDs, 2.9 NM apart and diverging, were a loss).
+			return keyUpSepMinima{lat: keyUpTargetResolution, vert: 1000, required: "diverging SIDs, targets not touching",
+				rule: "7110.65 5-8-3, 5-5-7", kind: "IFR/IFR"}
+		}
+		if near && apart >= 15 {
 			return keyUpSepMinima{lat: 1, vert: 1000, required: "1 NM diverging, or 1,000 ft",
 				rule: "7110.65 5-8-3", kind: "IFR/IFR"}
 		}
 	}
 	return standard
+}
+
+// keyUpOnSID reports whether a departure is flying its SID as published:
+// it has one, and was given no heading.
+func keyUpOnSID(ac *Aircraft) bool {
+	return ac.SID != "" && ac.Nav.Heading.Assigned == nil
 }
 
 // keyUpFinal is where an aircraft is established on a final approach

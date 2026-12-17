@@ -474,10 +474,38 @@ func (s *Sim) nextContact(positions []TCP) *PendingContact {
 	if pc := s.readyMatching(positions, PendingTransmissionType.keyUpTower); pc != nil {
 		return pc
 	}
-	if pc := s.readyMatching(positions, func(t PendingTransmissionType) bool { return !t.isInitialCheckIn() }); pc != nil {
+	if pc := s.readyMatching(positions, func(t PendingTransmissionType) bool {
+		return !t.isInitialCheckIn() && !t.keyUpNewCall()
+	}); pc != nil {
 		return pc
 	}
-	return s.readyMatching(positions, PendingTransmissionType.isInitialCheckIn)
+	// KeyUp: aircraft checking in before new requests, so that arrivals
+	// do not wait until the final for a gap (Sam, 17-12).
+	if pc := s.readyMatching(positions, PendingTransmissionType.keyUpCheckIn); pc != nil {
+		return pc
+	}
+	return s.readyMatching(positions, func(t PendingTransmissionType) bool {
+		return t.isInitialCheckIn() || t.keyUpNewCall()
+	})
+}
+
+// keyUpCheckIn reports whether the transmission is an aircraft checking in
+// on the frequency.
+func (t PendingTransmissionType) keyUpCheckIn() bool {
+	return t == PendingTransmissionDeparture || t == PendingTransmissionArrival || t == PendingTransmissionPositionCheckIn
+}
+
+// keyUpNewCall reports whether the transmission is one of KeyUp's requests
+// that start something new rather than answer the controller: they wait
+// for the aircraft checking in (an emergency does not).
+func (t PendingTransmissionType) keyUpNewCall() bool {
+	switch t {
+	case PendingTransmissionClearanceRequest, PendingTransmissionReadyForDeparture, PendingTransmissionDirectRequest,
+		PendingTransmissionCenterRequest, PendingTransmissionFFCancel, PendingTransmissionTowerSwitch,
+		PendingTransmissionPopupCancel, PendingTransmissionCancelIFR:
+		return true
+	}
+	return false
 }
 
 // readyMatching returns the longest-waiting pending contact across the given
@@ -551,6 +579,9 @@ func (s *Sim) TakePilotTransmission(tcw TCW, pt PilotTransmission) bool {
 		return false // the client gets it again, as the pilot would say it now
 	}
 	s.keyUpRequestSaid(pc.Type) // KeyUp
+	if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok && pc.Type == PendingTransmissionClearanceRequest {
+		ac.KeyUp.Dep.CalledAt = s.State.SimTime // KeyUp: asked again if not answered
+	}
 	s.deliverContact(*pc, pt)
 	return true
 }

@@ -220,6 +220,7 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("advise [when] ready for departure [and] [number one]", cmd("ADVRDY"))
 	// "Advise when" lost ("... flight number one and ready for departure").
 	p.command("[advise] [when] number one and ready [for departure]", cmd("ADVRDY"))
+	p.command("[advise] [when] [you're|you are] number one [and] ready [for departure]", cmd("ADVRDY"))
 	p.command("released [for] [departure]", cmd("REL"))
 	p.command("release|releases for departure", cmd("REL"))
 	// A release time, the earliest the aircraft may go (7110.65 4-3-4c), in
@@ -288,6 +289,7 @@ func (p *phraseology) defineKeyUpRules() {
 	p.remark(kindInformational, "call me when airborne")
 	p.remark(kindInformational, "[call|report] [me] airborne")
 	p.remark(kindInformational, "readback correct")
+	p.remark(kindInformational, "read back|readback correct")
 
 	// "Direct Shelbyville VOR": the name with "VOR" after it (heard as
 	// "vfr" too).
