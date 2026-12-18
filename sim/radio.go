@@ -141,7 +141,7 @@ const (
 	PendingTransmissionTowerRelease                                                    // KeyUp: a tower asks for a release on the landline
 	PendingTransmissionTowerReply                                                      // KeyUp: the tower's "rolling" or "holding"
 	PendingTransmissionDirectRequest                                                   // KeyUp: a departure long on a heading asks for a direct
-	PendingTransmissionCenterRequest                                                   // KeyUp: a departure not handed off at 15,000 asks about center
+	PendingTransmissionCenterRequest                                                   // KeyUp: a departure not handed off at the top of the TRACON asks about center
 	PendingTransmissionPopupRequest                                                    // KeyUp: "... with a pop-up IFR request"
 	PendingTransmissionPopupDetails                                                    // KeyUp: the pop-up's request after "go ahead"
 	PendingTransmissionPopupReached                                                    // KeyUp: "level 3,000" when asked to advise reaching it
@@ -151,6 +151,7 @@ const (
 	PendingTransmissionCenterLine                                                      // KeyUp: center on the landline (keyup_center.go)
 	PendingTransmissionDiversionRequest                                                // KeyUp: an emergency, request diversion (keyup_diversion.go)
 	PendingTransmissionDiversionWeather                                                // KeyUp: the diversion's weather and approach request
+	PendingTransmissionClassBRequest                                                   // KeyUp: a VFR pilot asks for a Class B clearance (keyup_classb.go)
 )
 
 // FutureFrequencyChange represents a pilot switching to a new frequency.
@@ -259,6 +260,8 @@ func (s *Sim) contactApplies(pc PendingContact) bool {
 		return ac.IsAirborne() && ac.IsAssociated()
 	case PendingTransmissionTowerSwitch:
 		return ac.IsAirborne() && ac.IsAssociated() && !ac.GotContactTower
+	case PendingTransmissionClassBRequest:
+		return ac.keyUpClassBRequestStill()
 	case PendingTransmissionPopupCancel:
 		return ac.IsAirborne() && ac.IsAssociated() && ac.FlightRules == av.FlightRulesIFR
 	case PendingTransmissionDiversionRequest:
@@ -502,7 +505,7 @@ func (t PendingTransmissionType) keyUpNewCall() bool {
 	switch t {
 	case PendingTransmissionClearanceRequest, PendingTransmissionReadyForDeparture, PendingTransmissionDirectRequest,
 		PendingTransmissionCenterRequest, PendingTransmissionFFCancel, PendingTransmissionTowerSwitch,
-		PendingTransmissionPopupCancel, PendingTransmissionCancelIFR:
+		PendingTransmissionPopupCancel, PendingTransmissionCancelIFR, PendingTransmissionClassBRequest:
 		return true
 	}
 	return false
@@ -1024,6 +1027,9 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 
 	case PendingTransmissionTowerSwitch:
 		rt = s.keyUpTowerSwitchTransmission(ac)
+
+	case PendingTransmissionClassBRequest:
+		rt = s.keyUpClassBRequestTransmission(ac)
 
 	case PendingTransmissionDiversionRequest, PendingTransmissionDiversionWeather:
 		rt = s.keyUpDiversionTransmission(ac, pc.Type)

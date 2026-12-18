@@ -344,7 +344,7 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 		info := keyUpPresetInfo(pre, c.Facility)
 		switch {
 		case keyUpKindOf(key) == keyUpKindFinals && pre == keyUpPresetOnly:
-			info = "The final at K" + c.Facility + ": about 65 arrivals an hour on Hard."
+			info = "The final at " + string(sim.KeyUpMainAirport(c.Facility)) + ": about 65 arrivals an hour on Hard."
 		case keyUpKindOf(key) == keyUpKindConsolidated && (pre == keyUpPresetOnly || pre == keyUpPresetOTS):
 			info += " With diversions: 1 an hour on Medium, 2 on Hard."
 		}

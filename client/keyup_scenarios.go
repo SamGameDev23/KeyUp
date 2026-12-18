@@ -4,13 +4,15 @@
 
 package client
 
-import "github.com/mmp/vice/scenario"
+import (
+	"github.com/mmp/vice/scenario"
+	"github.com/mmp/vice/sim"
+)
 
-// KeyUp is made for Nashville TRACON (BNA) only so far; vice's other
-// facilities are not adapted and are hidden from the scenario selection
-// unless KeyUpShowUnsupported is set (Settings: "Show unsupported
-// scenarios"). Memphis (MEM) and ZME center come later.
-var keyUpSupportedFacilities = map[string]bool{"BNA": true}
+// KeyUp is made for Nashville (BNA) and Memphis (M03) TRACON so far
+// (sim.KeyUpSupported); vice's other facilities are not adapted and are
+// hidden from the scenario selection unless KeyUpShowUnsupported is set
+// (Settings: "Show unsupported scenarios"). ZME center comes later.
 
 // KeyUpShowUnsupported shows all of vice's facilities.
 var KeyUpShowUnsupported bool
@@ -24,7 +26,7 @@ func keyUpFilterCatalogs(all map[string]map[string]*scenario.Catalog) map[string
 	}
 	kept := make(map[string]map[string]*scenario.Catalog)
 	for facility, groups := range all {
-		if keyUpSupportedFacilities[facility] {
+		if sim.KeyUpSupported(facility) {
 			kept[facility] = groups
 		}
 	}

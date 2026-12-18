@@ -262,7 +262,7 @@ func (s *Sim) keyUpAirspaceCheck(ac *Aircraft, tcp TCP) {
 	r := &ac.KeyUp.Rubric
 	fp := ac.FlightPlan
 	if r.ExitHinted || r.PointedOut || fp.HandoffController != "" || ac.Nav.Approach.Cleared ||
-		ac.TypeOfFlight == av.FlightTypeDeparture && ac.Altitude() > keyUpHandoffAltitude-1000 {
+		ac.TypeOfFlight == av.FlightTypeDeparture && ac.Altitude() > float32(s.keyUpTopAltitude()-1000) {
 		return
 	}
 	var vols []av.ControllerAirspaceVolume
@@ -273,7 +273,25 @@ func (s *Sim) keyUpAirspaceCheck(ac *Aircraft, tcp TCP) {
 	}
 	var inside bool
 	if len(vols) > 0 {
+		// Laterally inside, within a mile, and below the top of the
+		// TRACON: sector boundaries that ought to meet leave slivers
+		// between them and holes between their altitude layers (Memphis:
+		// the ZUMIT5 runs along the DR-A/AR-W boundary).
 		inside, _ = av.InAirspace(ac.Position(), ac.Altitude(), vols)
+		if !inside && ac.Altitude() < float32(s.keyUpTopAltitude()+500) {
+			for i := -1; i < 8 && !inside; i++ {
+				p := ac.Position()
+				if i >= 0 {
+					p = math.Offset2LL(p, math.TrueHeading(45*i), 1)
+				}
+				for j := range vols {
+					if vols[j].ContainsPoint(p) {
+						inside = true
+						break
+					}
+				}
+			}
+		}
 	} else {
 		// No airspace shapes for the facility (BNA has none): the flight
 		// following area (40 NM around BNA) up to the handoff altitude.
@@ -286,7 +304,7 @@ func (s *Sim) keyUpAirspaceCheck(ac *Aircraft, tcp TCP) {
 		if !covered && !r.InAirspace && len(s.State.FacilityAdaptation.Positions) == 0 {
 			return
 		}
-		inside = covered && ac.Altitude() < keyUpHandoffAltitude+500
+		inside = covered && ac.Altitude() < float32(s.keyUpTopAltitude()+500)
 	}
 	if inside {
 		r.InAirspace = true

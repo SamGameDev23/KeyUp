@@ -53,10 +53,9 @@ type KeyUpDiversion struct {
 	WeatherCallAt Time
 }
 
-// The airports a diversion goes to most often (Sam, 16-12), and how often
-// it is one of them rather than another airport of the facility.
-var keyUpDiversionPreferred = []av.ICAOAirportCode{"KJWN", "KBNA", "KMQY", "KXNX", "KMBT"}
-
+// How often a diversion goes to one of the facility's usual diversion
+// airports (KeyUpFacility.Diversions; Sam, 16-12) rather than another of
+// its airports.
 const keyUpDiversionPreferredShare = 0.8
 
 // keyUpDiversionSpawn asks for a diversion now and then.
@@ -161,13 +160,14 @@ func (s *Sim) keyUpDiversionAirport(ac *Aircraft) av.ICAOAirportCode {
 		return ok && ap != nil && s.keyUpDiversionApproach(icao) != ""
 	}
 	var preferred, others []av.ICAOAirportCode
-	for _, icao := range keyUpDiversionPreferred {
+	usual := s.keyUpFacility().Diversions
+	for _, icao := range usual {
 		if usable(icao) {
 			preferred = append(preferred, icao)
 		}
 	}
 	for _, icao := range util.SortedMapKeys(s.State.Airports) {
-		if usable(icao) && !slices.Contains(keyUpDiversionPreferred, icao) {
+		if usable(icao) && !slices.Contains(usual, icao) {
 			others = append(others, icao)
 		}
 	}

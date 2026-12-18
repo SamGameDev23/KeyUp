@@ -125,6 +125,47 @@ While controlling, all of Pixabay: music by Dmitrii Kolesnikov (the_mountain;
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-18 (night): Memphis TRACON (M03), made like BNA (Sam, 18-12; M03
+  TRACON SOP 3.0.2, MEM ATCT SOP 2.2, the ZME/MEM ATCT/M03 LOA, ZME Minor
+  Field Reference).
+  - New scenario group resources/scenarios/m03.json and configuration
+    resources/configurations/ZME/M03.json, replacing vice's: KMEM North 27,
+    North 9 and South 27 (whole TRACON on Arrival East, 1E), SATS North and
+    South, Final North and South, IMC and VMC (1F/1M, with 1N). Jets on the
+    STARs with the SOP's runway by STAR; turboprops via the arrival fix at
+    8,000 and props direct at 4,000/6,000 (LOA 4); satellite arrivals
+    direct, crossing the TCP at 9,000 (jets), 8,000 and 4,000/6,000; MEM
+    jets on the RNAV SIDs to 5,000 (no climb via), props on the ELVIS4 with
+    the ATCT's headings to 3,000; Olive Branch and Millington with tower
+    releases (initial 2,000), the other satellites with KeyUp's clearance
+    flow; the satellites' runways with an approach in the CIFP. Finals fed
+    as the SOP's feeders do (downwinds to 3,000/4,000, bases at
+    5,000/6,000). The runway 9/27 final's airspace is the arrival radar's
+    when not in use (vice left it to nobody). Center is Razorback, as for
+    BNA.
+  - What KeyUp knows per facility in one place (new sim/keyup_facility.go):
+    city, main airport, top of the airspace (16,000 for M03), towers and
+    their frequencies (MEM by runway), diversion airports, pop-up fields,
+    the SOP's scratchpads and tower switch. The code that took BNA for
+    granted asks it (names on the radio and the landline, the main
+    airport, the traffic presets and their numbers, the controller list).
+  - Class B (new sim/keyup_classb.go): a VFR aircraft needs "cleared into
+    the (Memphis) Class Bravo airspace"; without it the pilot asks once
+    (again after 3 minutes) and keeps clear, below the shelf or by turning,
+    whatever the controller says; the coach says so if one gets in anyway.
+    "Remain outside the Class Bravo airspace" is understood too.
+  - SOP coach checks (new sim/keyup_sop.go): the approach scratchpad (M03
+    SOP 6-1-2, also the satellites') once an arrival is cleared for its
+    approach; the switch to the tower not before 20 DME MEM and not later
+    than the final approach fix (on a visual, the Class B surface area).
+  - Inbound VFR: to the tower about 10 miles out (the pilot still asks at 8),
+    or radar service terminated then without a tower; the coach says so at
+    7 miles. No pattern entry tip any more.
+  - The rubric's "left your airspace" counts a mile around the aircraft and
+    holes between altitude layers as inside (sector boundaries that ought
+    to meet leave slivers).
+  - Speech: the Memphis-area airports by name, "Memphis" heard for the
+    altimeter and the facility, sayairport.json names for them.
 - 2026-12-18: Fixes after the first test on another computer.
   - Speed on slower computers: the two voice engines (readbacks and pilot
     calls) each take half the cores instead of all of them, and the pilot

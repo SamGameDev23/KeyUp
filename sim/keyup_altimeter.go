@@ -120,7 +120,7 @@ func (s *Sim) keyUpAcceptedAltimeters(icao av.ICAOAirportCode) []keyUpAltimeter 
 	}
 	if isUncontrolledAirport(icao) {
 		for ap, metar := range util.SortedMap(s.State.METAR) {
-			if faaID(ap) == s.State.Facility && ap != icao {
+			if s.isMainAirport(ap) && ap != icao {
 				a := keyUpAltimeter{airport: faaID(ap), setting: keyUpSetting(metar.Altimeter_inHg())}
 				if !slices.Contains(accepted, a) { // the nearest may be it already
 					accepted = append(accepted, a)

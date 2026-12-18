@@ -119,7 +119,7 @@ type KeyUpDeparture struct {
 	AirborneAt  Time
 	DirectAsked bool
 	// CenterAsked is set once a departure still not handed off to center
-	// at keyUpHandoffAltitude asked about it.
+	// at the top of the TRACON's airspace asked about it.
 	CenterAsked bool
 
 	// For the transmission being run (keyUpDepartureTransmission):
@@ -739,7 +739,7 @@ func (s *Sim) keyUpClearanceQuestions(ac *Aircraft, executed []string, questions
 // release; it reports whether it did.
 func (s *Sim) keyUpTowerRequestsRelease(ac *Aircraft, fp *FlightPlan) bool {
 	if fp == nil || ac.Released || isUncontrolledAirport(ac.DepartureAirport) ||
-		faaID(ac.DepartureAirport) == s.State.Facility {
+		s.isMainAirport(ac.DepartureAirport) {
 		return false
 	}
 	tcp := fp.InboundHandoffController
@@ -775,7 +775,8 @@ func (s *Sim) keyUpTowerTransmission(ac *Aircraft, reply int) *speech.RadioTrans
 		return speech.MakeContactTransmission("[holding {callsign}|roger, holding {callsign}|{callsign} holding], "+
 			ac.KeyUp.Dep.TowerInitials, cs)
 	}
-	return speech.MakeContactTransmission("[Nashville|Nashville Approach], "+keyUpTowerName(ac.DepartureAirport)+
+	city := s.keyUpCity()
+	return speech.MakeContactTransmission("["+city+"|"+city+" Approach], "+keyUpTowerName(ac.DepartureAirport)+
 		" Tower, [request release|release request], {callsign}, runway {rwy}", cs, string(ac.DepartureRunway))
 }
 
@@ -880,7 +881,7 @@ func (s *Sim) keyUpDepartureNavHint(ac *Aircraft) {
 // departure on a SID (the facility's own, TAZMO5, KRSTA4...) flies the SID
 // and gets neither the hint nor the request for a direct (Sam, 15-12).
 func (s *Sim) keyUpOffRouteDeparture(ac *Aircraft) bool {
-	return ac.SID == "" && faaID(ac.DepartureAirport) != s.State.Facility
+	return ac.SID == "" && !s.isMainAirport(ac.DepartureAirport)
 }
 
 // keyUpDirectRequestAfter is how long a departure flies its release
@@ -924,17 +925,13 @@ func (s *Sim) keyUpDirectRequest(ac *Aircraft) {
 	}
 }
 
-// keyUpHandoffAltitude is the altitude by which a departure should have
-// been handed off to center: the top of Nashville Approach's airspace.
-const keyUpHandoffAltitude = 15000
-
-// keyUpHandoffRequest has a departure the user still has at
-// keyUpHandoffAltitude without a handoff ask about center, once, with a
+// keyUpHandoffRequest has a departure the user still has at the top of
+// the TRACON's airspace (keyUpTopAltitude) without a handoff ask about center, once, with a
 // coach tip.
 func (s *Sim) keyUpHandoffRequest(ac *Aircraft) {
 	d := &ac.KeyUp.Dep
 	if d.CenterAsked || ac.TypeOfFlight != av.FlightTypeDeparture || !ac.IsAirborne() ||
-		ac.Altitude() < keyUpHandoffAltitude-100 || !ac.IsAssociated() || ac.FlightPlan == nil {
+		ac.Altitude() < float32(s.keyUpTopAltitude()-100) || !ac.IsAssociated() || ac.FlightPlan == nil {
 		return
 	}
 	fp := ac.FlightPlan
@@ -947,7 +944,7 @@ func (s *Sim) keyUpHandoffRequest(ac *Aircraft) {
 	}
 	d.CenterAsked = true
 	s.enqueuePilotTransmission(ac.ADSBCallsign, tcp, PendingTransmissionCenterRequest)
-	s.keyUpCoachHint(tcp, string(ac.ADSBCallsign)+": at "+strconv.Itoa(keyUpHandoffAltitude/100*100)+
+	s.keyUpCoachHint(tcp, string(ac.ADSBCallsign)+": at "+strconv.Itoa(s.keyUpTopAltitude())+
 		" and not handed off to center yet: hand off before it leaves your airspace, and transfer communications once center has it")
 }
 
@@ -1015,13 +1012,8 @@ func (s *Sim) keyUpOneInOneOutHint(ac *Aircraft) {
 
 // keyUpTowerName is how a satellite's tower is called.
 func keyUpTowerName(ap av.ICAOAirportCode) string {
-	switch faaID(ap) {
-	case "MQY":
-		return "Smyrna"
-	case "JWN":
-		return "John Tune"
-	case "BNA":
-		return "Nashville"
+	if t, ok := keyUpTowerOf(ap); ok {
+		return t.Name
 	}
 	if a, ok := db.DB.Airports[ap]; ok && a.Name != "" {
 		return a.Name

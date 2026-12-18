@@ -99,7 +99,7 @@ type Sim struct {
 	// (keyup_autocontrol.go); keyUpAutoNext is when it looks again.
 	keyUpAuto map[av.ADSBCallsign]*keyUpAutoAircraft
 	// keyUpAutoStream is the approach all of an airport's arrivals get.
-	keyUpAutoStream map[av.ICAOAirportCode]string
+	keyUpAutoStream map[string]string
 	keyUpAutoNext   Time
 
 	Handoffs map[ACID]Handoff

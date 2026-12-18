@@ -15,7 +15,7 @@ import (
 )
 
 // KeyUp: the names controllers use for the airports in and around the
-// Nashville TRACON, for "cleared to the Lebanon airport" and the like. The
+// Nashville and Memphis TRACONs, for "cleared to the Lebanon airport" and the like. The
 // database gives most of them only a long official name ("City of
 // Murfreesboro Airport") or none at all (M54, 1M5, 3M7, M91), so the
 // decoder never heard "cleared to" for them (Sam, 10-12).
@@ -44,6 +44,24 @@ var keyUpAirportNames = map[string][]string{
 	"KDYR": {"dyersburg"},
 	"KMKL": {"jackson", "mckellar sipes"},
 	"KSRB": {"upper cumberland", "sparta"},
+	// Memphis TRACON (M03) and around it.
+	"KOLV": {"olive branch"},
+	"KNQA": {"millington", "millington memphis", "millington regional"},
+	"KAWM": {"west memphis", "west memphis municipal"},
+	"KUTA": {"tunica", "tunica municipal"},
+	"KFYE": {"fayette county", "fayette"},
+	"2M8":  {"charles baker", "charles w baker", "baker"},
+	"M41":  {"holly springs", "holly springs marshall county"},
+	"M01":  {"dewitt spain", "general dewitt spain"},
+	"M04":  {"covington", "covington municipal"},
+	"7M4":  {"osceola", "osceola municipal"},
+	"KPMU": {"panola county", "batesville"},
+	"KJBR": {"jonesboro"},
+	"KTUP": {"tupelo"},
+	"KLIT": {"little rock", "clinton national"},
+	"KJAN": {"jackson evers", "jackson international"},
+	"KBHM": {"birmingham"},
+	"KGLH": {"greenville"},
 }
 
 // keyUpAirportNameList is keyUpAirportNames as names for the {airport}

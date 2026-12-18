@@ -56,8 +56,8 @@ var keyUpBgFacilities = [][]keyUpBgScene{
 		{"BNA", "KBNA North 2C-2R", "KBNA", "BNA TRACON · 2C-2R"},
 	},
 	{
-		{"M03", "M03 MEM North+9 Sats North", "KMEM", "MEMPHIS TRACON · NORTH"},
-		{"M03", "M03 MEM South+27 Sats South", "KMEM", "MEMPHIS TRACON · SOUTH"},
+		{"M03", "KMEM North 27", "KMEM", "MEMPHIS TRACON · NORTH"},
+		{"M03", "KMEM South 27", "KMEM", "MEMPHIS TRACON · SOUTH"},
 	},
 	{
 		{"HSV", "NORTH", "KHSV", "HUNTSVILLE TRACON · NORTH"},

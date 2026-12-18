@@ -163,13 +163,13 @@ func (c *ControlClient) keyUpLandlineForCenter(said string) bool {
 	if !waiting {
 		return true
 	}
-	for _, w := range []string{"releas", "hold", "tower", "smyrna", "tune", "rolling"} {
+	for _, w := range []string{"releas", "hold", "tower", "smyrna", "tune", "olive", "branch", "millington", "rolling"} {
 		if strings.Contains(said, w) {
 			return false
 		}
 	}
 	if strings.Contains(said, "approach") {
-		return true // "(Razorback), Nashville Approach": the controller calls
+		return true // "(Razorback), Memphis Approach": the controller calls
 	}
 	return !unanswered
 }

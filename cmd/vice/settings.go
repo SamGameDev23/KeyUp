@@ -233,7 +233,7 @@ func keyUpSettingsSimulation(c *client.ControlClient, config *Config) {
 	}
 	imgui.Checkbox("Show the scenario briefing when a scenario starts", &config.KeyUpBriefAtStart)
 	imgui.Checkbox("Controller list (Ctrl+L)", &config.KeyUpShowControllers)
-	if imgui.Checkbox("Show scenarios KeyUp is not made for (KeyUp is made for BNA)", &config.KeyUpShowUnsupportedScenarios) {
+	if imgui.Checkbox("Show scenarios KeyUp is not made for (KeyUp is made for BNA and M03)", &config.KeyUpShowUnsupportedScenarios) {
 		client.KeyUpShowUnsupported = config.KeyUpShowUnsupportedScenarios
 	}
 }

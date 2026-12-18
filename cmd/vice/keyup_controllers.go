@@ -42,6 +42,17 @@ var keyUpPositionNames = map[string]string{
 	"BNA_2_TWR": "Local 2",
 	"BNA_GND":   "Ground",
 	"BNA_DEL":   "Clearance",
+	// M03 TRACON SOP 2-2-1, MEM ATCT SOP 2-1-1.
+	"MEM_E_APP": "Arrival Radar East",
+	"MEM_W_APP": "Arrival Radar West",
+	"MEM_F_APP": "Final Radar West",
+	"MEM_M_APP": "Final Radar East",
+	"MEM_N_APP": "Final Radar 9/27",
+	"MEM_V_DEP": "Departure Radar East",
+	"MEM_A_DEP": "Departure Radar West",
+	"MEM_1_TWR": "Local 1",
+	"MEM_2_TWR": "Local 2",
+	"MEM_3_TWR": "Local 3",
 }
 
 // keyUpFacilityNames are the names of the facilities as CRC heads them.
@@ -51,7 +62,9 @@ var keyUpFacilityNames = map[string]string{
 	"HOP": "Campbell RAPCON",
 	"MQY": "Smyrna ATCT",
 	"JWN": "John Tune ATCT",
-	"MEM": "Memphis TRACON",
+	"MEM": "Memphis TRACON/ATCT",
+	"OLV": "Olive Branch ATCT",
+	"NQA": "Millington ATCT",
 }
 
 // keyUpTowerLines are the towers on the landline (KeyUp's own, not vice
@@ -65,6 +78,8 @@ var keyUpTowerLines = []struct {
 	{"KBNA", "BNA", "1T", "Local 1", "118.600"}, // in the BNA group, below the TRACON
 	{"KMQY", "MQY", "", "Local", "118.500"},
 	{"KJWN", "JWN", "", "Local", "119.450"},
+	{"KOLV", "OLV", "", "Local", "125.720"},
+	{"KNQA", "NQA", "", "Local", "120.250"},
 }
 
 type keyUpControllerLine struct {

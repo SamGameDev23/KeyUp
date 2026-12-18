@@ -55,87 +55,211 @@
     "lists": {
       "coordination": [
         {
-          "name": ".    OLV",
-          "id": "A",
+          "name": "OLV COORD",
+          "id": "O",
           "airports": ["KOLV"]
+        },
+        {
+          "name": "NQA COORD",
+          "id": "Q",
+          "airports": ["KNQA"]
+        },
+        {
+          "name": "SAT COORD",
+          "id": "S",
+          "airports": ["2M8", "7M4", "KAWM", "KFYE", "KUTA", "M01", "M04", "M41"]
         }
       ],
-      "ssa": { "system_altimeter": "KMEM", "altimeters": ["KMEM", "KOLV"] }
+      "ssa": {
+        "system_altimeter": "KMEM",
+        "altimeters": ["KMEM", "KOLV", "KNQA"]
+      }
     },
     "configurations": {
       "N27": {
+        "inbound_assignments": {
+          "BLUZZ.N": "1E",
+          "BLUZZ.S": "1E",
+          "VANZE.N": "1E",
+          "VANZE.S": "1E",
+          "BRBBQ.N": "1W",
+          "BRBBQ.S": "1W",
+          "HOBRK.N": "1W",
+          "HOBRK.S": "1W",
+          "DAWGG.N": "1W",
+          "DAWGG.S": "1W",
+          "WLDER.N": "1E",
+          "WLDER.S": "1E",
+          "MONAA": "1E",
+          "CONDR": "1W"
+        },
+        "departure_assignments": {
+          "KMEM": "1A",
+          "KMEM/PIEPE6": "1A",
+          "KMEM/CHLDR5": "1A",
+          "KMEM/DUCKZ5": "1A",
+          "KMEM/ZUMIT5": "1A",
+          "KMEM/JTEEE5": "1A",
+          "KMEM/SELPH7": "1V",
+          "KMEM/CRSON7": "1V",
+          "KMEM/GOETZ7": "1V",
+          "KMEM/AZONE7": "1V",
+          "KMEM/BBKNG7": "1V",
+          "KOLV": "1N",
+          "KNQA": "1V",
+          "KAWM": "1N",
+          "KUTA": "1A",
+          "7M4": "1A",
+          "M01": "1A",
+          "KFYE": "1V",
+          "M04": "1V",
+          "M41": "1V",
+          "2M8": "1V"
+        },
         "default_consolidation": {
           "1E": ["1W", "1F", "1A"],
           "1A": ["1V"],
           "1F": ["1M", "1N"]
-        },
-        "departure_assignments": {
-          "KMEM": "1A",
-          "KOLV": "1N"
-        },
-        "inbound_assignments": {
-          "BLUZZ5-N": "1E",
-          "BRBBQ3-N": "1W",
-          "CONDR4": "1W",
-          "DAWGG2-N": "1W",
-          "HOBRK4-N": "1W",
-          "HYTHR3": "1E",
-          "UJM6-N": "1W",
-          "MONAA4": "1E",
-          "VANZE3-N": "1E",
-          "WLDER1-N": "1E",
-          "OLV SW": "1W",
-          "CHOOK": "1E"
         }
       },
       "N09": {
+        "inbound_assignments": {
+          "BLUZZ.N": "1E",
+          "BLUZZ.S": "1E",
+          "VANZE.N": "1E",
+          "VANZE.S": "1E",
+          "BRBBQ.N": "1W",
+          "BRBBQ.S": "1W",
+          "HOBRK.N": "1W",
+          "HOBRK.S": "1W",
+          "DAWGG.N": "1W",
+          "DAWGG.S": "1W",
+          "WLDER.N": "1E",
+          "WLDER.S": "1E",
+          "MONAA": "1E",
+          "CONDR": "1W"
+        },
+        "departure_assignments": {
+          "KMEM": "1A",
+          "KMEM/PIEPE6": "1A",
+          "KMEM/CHLDR5": "1A",
+          "KMEM/DUCKZ5": "1A",
+          "KMEM/ZUMIT5": "1A",
+          "KMEM/JTEEE5": "1A",
+          "KMEM/SELPH7": "1V",
+          "KMEM/CRSON7": "1V",
+          "KMEM/GOETZ7": "1V",
+          "KMEM/AZONE7": "1V",
+          "KMEM/BBKNG7": "1V",
+          "KOLV": "1N",
+          "KNQA": "1V",
+          "KAWM": "1N",
+          "KUTA": "1A",
+          "7M4": "1A",
+          "M01": "1A",
+          "KFYE": "1V",
+          "M04": "1V",
+          "M41": "1V",
+          "2M8": "1V"
+        },
         "default_consolidation": {
           "1E": ["1W", "1F", "1A"],
           "1A": ["1V"],
           "1F": ["1M", "1N"]
-        },
-        "departure_assignments": {
-          "KMEM": "1A",
-          "KOLV": "1N"
-        },
-        "inbound_assignments": {
-          "BLUZZ5-N": "1E",
-          "BRBBQ3-N": "1W",
-          "CONDR4": "1W",
-          "DAWGG2-N": "1W",
-          "HOBRK4-N": "1W",
-          "HYTHR3": "1E",
-          "UJM6-N": "1W",
-          "MONAA4": "1E",
-          "VANZE3-N": "1E",
-          "WLDER1-N": "1E",
-          "OLV SW": "1W",
-          "CHOOK": "1E"
         }
       },
       "S27": {
+        "inbound_assignments": {
+          "BLUZZ.N": "1E",
+          "BLUZZ.S": "1E",
+          "VANZE.N": "1E",
+          "VANZE.S": "1E",
+          "BRBBQ.N": "1W",
+          "BRBBQ.S": "1W",
+          "HOBRK.N": "1W",
+          "HOBRK.S": "1W",
+          "DAWGG.N": "1W",
+          "DAWGG.S": "1W",
+          "WLDER.N": "1E",
+          "WLDER.S": "1E",
+          "MONAA": "1E",
+          "CONDR": "1W"
+        },
+        "departure_assignments": {
+          "KMEM": "1A",
+          "KMEM/PIEPE6": "1A",
+          "KMEM/CHLDR5": "1A",
+          "KMEM/DUCKZ5": "1A",
+          "KMEM/ZUMIT5": "1A",
+          "KMEM/JTEEE5": "1A",
+          "KMEM/SELPH7": "1V",
+          "KMEM/CRSON7": "1V",
+          "KMEM/GOETZ7": "1V",
+          "KMEM/AZONE7": "1V",
+          "KMEM/BBKNG7": "1V",
+          "KOLV": "1N",
+          "KNQA": "1V",
+          "KAWM": "1N",
+          "KUTA": "1A",
+          "7M4": "1A",
+          "M01": "1A",
+          "KFYE": "1V",
+          "M04": "1V",
+          "M41": "1V",
+          "2M8": "1V"
+        },
         "default_consolidation": {
           "1E": ["1W", "1F", "1A"],
           "1A": ["1V"],
           "1F": ["1M", "1N"]
+        }
+      },
+      "FIN": {
+        "inbound_assignments": {
+          "BLUZZ_FINALN": "1M",
+          "VANZE_FINALN": "1M",
+          "BRBBQ_FINALN": "1F",
+          "HOBRK_FINALN": "1F",
+          "BLUZZ_FINALS": "1M",
+          "VANZE_FINALS": "1M",
+          "BRBBQ_FINALS": "1F",
+          "HOBRK_FINALS": "1F",
+          "MONAA_FINAL27": "1N",
+          "BLUZZ_FINALNV": "1M",
+          "VANZE_FINALNV": "1M",
+          "BRBBQ_FINALNV": "1F",
+          "HOBRK_FINALNV": "1F",
+          "BLUZZ_FINALSV": "1M",
+          "VANZE_FINALSV": "1M",
+          "BRBBQ_FINALSV": "1F",
+          "HOBRK_FINALSV": "1F",
+          "MONAA_FINAL27V": "1N"
         },
         "departure_assignments": {
           "KMEM": "1A",
-          "KOLV": "1N"
+          "KMEM/PIEPE6": "1A",
+          "KMEM/CHLDR5": "1A",
+          "KMEM/DUCKZ5": "1A",
+          "KMEM/ZUMIT5": "1A",
+          "KMEM/JTEEE5": "1A",
+          "KMEM/SELPH7": "1V",
+          "KMEM/CRSON7": "1V",
+          "KMEM/GOETZ7": "1V",
+          "KMEM/AZONE7": "1V",
+          "KMEM/BBKNG7": "1V",
+          "KOLV": "1N",
+          "KNQA": "1V",
+          "KAWM": "1N",
+          "KUTA": "1A",
+          "7M4": "1A",
+          "M01": "1A",
+          "KFYE": "1V",
+          "M04": "1V",
+          "M41": "1V",
+          "2M8": "1V"
         },
-        "inbound_assignments": {
-          "BLUZZ5-S": "1E",
-          "BRBBQ3-S": "1W",
-          "CONDR4": "1W",
-          "DAWGG2-S": "1W",
-          "HOBRK4-S": "1W",
-          "HYTHR3": "1E",
-          "UJM6-S": "1W",
-          "MONAA4": "1E",
-          "VANZE3-S": "1E",
-          "WLDER1-S": "1E",
-          "OLV SW": "1W",
-          "CHOOK": "1E"
+        "default_consolidation": {
+          "1F": ["1M", "1N"]
         }
       }
     },
@@ -211,6 +335,83 @@
         "secondary_range": 120,
         "silence_angle": 30,
         "slope_angle": 0.175
+      }
+    },
+    "controllers": {
+      "1E": {
+        "flight_following_airspace": [
+          {
+            "id": "FF1E1",
+            "description": "FLIGHT FOLLOWING 1E",
+            "type": "circle",
+            "center": "KMEM",
+            "radius": 40,
+            "floor": 0,
+            "ceiling": 10000
+          }
+        ]
+      }
+    },
+    "restriction_areas": {
+      "151": {
+        "title": "2M8 airport",
+        "text": ["2M8", ""],
+        "hide_id": true,
+        "text_position": "N035.17.25.730,W089.54.39.590"
+      },
+      "152": {
+        "title": "7M4 airport",
+        "text": ["7M4", ""],
+        "hide_id": true,
+        "text_position": "N035.42.11.300,W089.59.17.200"
+      },
+      "153": {
+        "title": "AWM airport",
+        "text": ["AWM", ""],
+        "hide_id": true,
+        "text_position": "N035.08.49.400,W090.12.44.800"
+      },
+      "154": {
+        "title": "FYE airport",
+        "text": ["FYE", ""],
+        "hide_id": true,
+        "text_position": "N035.13.10.900,W089.22.20.800"
+      },
+      "155": {
+        "title": "NQA airport",
+        "text": ["NQA", ""],
+        "hide_id": true,
+        "text_position": "N035.22.07.100,W089.50.54.350"
+      },
+      "156": {
+        "title": "OLV airport",
+        "text": ["OLV", ""],
+        "hide_id": true,
+        "text_position": "N034.59.26.700,W089.45.53.500"
+      },
+      "157": {
+        "title": "UTA airport",
+        "text": ["UTA", ""],
+        "hide_id": true,
+        "text_position": "N034.41.49.400,W090.19.32.800"
+      },
+      "158": {
+        "title": "M01 airport",
+        "text": ["M01", ""],
+        "hide_id": true,
+        "text_position": "N035.12.45.690,W090.01.55.110"
+      },
+      "159": {
+        "title": "M04 airport",
+        "text": ["M04", ""],
+        "hide_id": true,
+        "text_position": "N035.35.43.310,W089.33.54.810"
+      },
+      "160": {
+        "title": "M41 airport",
+        "text": ["M41", ""],
+        "hide_id": true,
+        "text_position": "N034.48.58.900,W089.29.56.800"
       }
     }
   },

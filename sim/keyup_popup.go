@@ -175,20 +175,14 @@ func (s *Sim) keyUpRecentSatelliteDeparture() *Aircraft {
 	return cands[s.Rand.Intn(len(cands))]
 }
 
-// keyUpPopupOutside are fields outside the TRACON a pop-up may go to, or
-// come from; keyUpPopupDepartures only where they come from.
-var (
-	keyUpPopupOutside    = []av.ICAOAirportCode{"KMEM", "KHSV", "KCHA", "KBWG", "KCKV", "KEVV", "KTYS", "KSDF", "KMSL"}
-	keyUpPopupDepartures = []av.ICAOAirportCode{"KCKV", "KBWG", "KTHA", "KMRC", "KCSV", "KHSV", "KDYR", "KMKL", "KSRB"}
-)
-
 // keyUpPopupDestination picks where a pop-up goes: mostly a satellite,
 // sometimes the main airport, seldom a field outside the TRACON (Sam,
 // 10-12).
 func (s *Sim) keyUpPopupDestination() av.ICAOAirportCode {
 	r := s.Rand.Float32()
-	if r < keyUpPopupOutsideShare {
-		return keyUpPopupOutside[s.Rand.Intn(len(keyUpPopupOutside))]
+	outside := s.keyUpFacility().PopupOutside
+	if r < keyUpPopupOutsideShare && len(outside) > 0 {
+		return outside[s.Rand.Intn(len(outside))]
 	}
 	var main av.ICAOAirportCode
 	var sats []av.ICAOAirportCode
@@ -202,8 +196,11 @@ func (s *Sim) keyUpPopupDestination() av.ICAOAirportCode {
 	if main != "" && (r < keyUpPopupOutsideShare+keyUpPopupToMain || len(sats) == 0) {
 		return main
 	}
+	if len(sats) == 0 && len(outside) > 0 {
+		return outside[s.Rand.Intn(len(outside))]
+	}
 	if len(sats) == 0 {
-		return keyUpPopupOutside[s.Rand.Intn(len(keyUpPopupOutside))]
+		return main
 	}
 	return sats[s.Rand.Intn(len(sats))]
 }
@@ -248,8 +245,12 @@ func (s *Sim) keyUpSpawnPopupAircraft() *Aircraft {
 	}
 
 	// It comes from the field outside nearest to where it comes in.
-	dep := keyUpPopupDepartures[0]
-	for _, ap := range keyUpPopupDepartures {
+	deps := s.keyUpFacility().PopupDepartures
+	if len(deps) == 0 {
+		return nil
+	}
+	dep := deps[0]
+	for _, ap := range deps {
 		a, ok := db.DB.Airports[ap]
 		if !ok {
 			continue
@@ -355,7 +356,7 @@ func (s *Sim) keyUpPopupCall(ac *Aircraft) {
 
 // isMainAirport reports whether ap is the facility's own airport (BNA).
 func (s *Sim) isMainAirport(ap av.ICAOAirportCode) bool {
-	return faaID(ap) == s.State.Facility
+	return ap == KeyUpMainAirport(s.State.Facility)
 }
 
 // keyUpRequestPopup has the aircraft call with its pop-up IFR request.

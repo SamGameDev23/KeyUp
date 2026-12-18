@@ -29,6 +29,7 @@ package sim
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	av "github.com/mmp/vice/aviation"
@@ -158,11 +159,17 @@ func (s *Sim) keyUpAutoArrival(ac *Aircraft, st *keyUpAutoAircraft, run func(*Ai
 	if st.approach == "" {
 		// One runway for all of an airport's arrivals: on parallel
 		// runways two streams met side by side at the fixes (Sam, 15-12:
-		// spacing; and a fuller final box).
+		// spacing; and a fuller final box). An arrival expecting a
+		// crossing runway (Memphis 27 with 36L/36R) keeps its own: a
+		// stream per runway direction.
 		if s.keyUpAutoStream == nil {
-			s.keyUpAutoStream = make(map[av.ICAOAirportCode]string)
+			s.keyUpAutoStream = make(map[string]string)
 		}
-		id := s.keyUpAutoStream[ac.ArrivalAirport]
+		stream := string(ac.ArrivalAirport)
+		if a := ap.Approaches[ac.Nav.Approach.AssignedId]; a != nil {
+			stream += "/" + strings.TrimRight(a.Runway, "LCR")
+		}
+		id := s.keyUpAutoStream[stream]
 		if id == "" {
 			id = ac.Nav.Approach.AssignedId
 		}
@@ -175,7 +182,7 @@ func (s *Sim) keyUpAutoArrival(ac *Aircraft, st *keyUpAutoAircraft, run func(*Ai
 		if id == "" {
 			return
 		}
-		s.keyUpAutoStream[ac.ArrivalAirport] = id
+		s.keyUpAutoStream[stream] = id
 		if ac.Nav.Approach.AssignedId != id && !run(ac, st, "E"+id) {
 			return
 		}

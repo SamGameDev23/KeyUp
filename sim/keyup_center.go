@@ -305,7 +305,7 @@ func (s *Sim) keyUpCenterUpdate(ac *Aircraft) {
 	}
 	switch c.Phase {
 	case centerStandby:
-		prefix := "[Nashville, " + s.keyUpCenterName() + ", |" + s.keyUpCenterName() + ", |]"
+		prefix := "[" + s.keyUpCity() + ", " + s.keyUpCenterName() + ", |" + s.keyUpCenterName() + ", |]"
 		if s.Rand.Float32() < 0.85 {
 			s.keyUpCenterApproved(ac, tcp, ac.ADSBCallsign, prefix)
 		} else {

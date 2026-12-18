@@ -94,6 +94,8 @@ type KeyUpArrival struct {
 	Rubric KeyUpRubric
 	// Alert is its CA and LA (keyup_alerts.go).
 	Alert KeyUpAlert
+	// ClassB is what it keeps about the Class B (keyup_classb.go).
+	ClassB KeyUpClassB
 
 	// AdvisoryApproved is set once the controller approved the change to
 	// the advisory frequency.
@@ -171,7 +173,7 @@ func (s *Sim) keyUpInboundAirport(ac *Aircraft, rt *speech.RadioTransmission) {
 	if s.keyUpCenterVFRCheckIn(ac, rt) {
 		return
 	}
-	if ac.TypeOfFlight != av.FlightTypeArrival || ac.ArrivalAirport == "" || faaID(ac.ArrivalAirport) == s.State.Facility {
+	if ac.TypeOfFlight != av.FlightTypeArrival || ac.ArrivalAirport == "" || s.isMainAirport(ac.ArrivalAirport) {
 		return
 	}
 	rt.Add("[inbound|inbound to|landing] {airport}", ac.ArrivalAirport)
@@ -214,6 +216,10 @@ func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (i
 		if intent, ok := s.keyUpVFROnCourse(ac, command); ok {
 			return intent, true, nil
 		}
+		if intent, ok := s.keyUpClassBCommand(ac, command); ok {
+			return intent, true, nil
+		}
+		s.keyUpTowerSwitchEarly(ac, command)
 		if intent, handled := s.keyUpDiversionCommand(ac, command); handled {
 			return intent, true, nil
 		}
@@ -539,6 +545,8 @@ func (s *Sim) keyUpUpdate() {
 		if s.keyUpVFRArrivalUpdate(ac); s.Aircraft[callsign] == nil {
 			continue // it left the sim at its field
 		}
+		s.keyUpClassBUpdate(ac)
+		s.keyUpSOPUpdate(ac)
 		if !k.WeatherReportAt.IsZero() && now.After(k.WeatherReportAt) {
 			k.WeatherReportAt = Time{}
 			tcp := TCP(ac.ControllerFrequency)

@@ -111,6 +111,14 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("[ifr|i] {misheard_words} received", cancelReceived)
 	p.command("radar service terminated", func(captured) string { return "RST" })
 
+	// Class B (sim/keyup_classb.go): "cleared into the Memphis Class Bravo
+	// airspace", "remain outside (of) the Class Bravo airspace".
+	bravo := "[memphis|{facility_word}] [class] bravo [airspace]"
+	p.command("cleared into|in [the] "+bravo, func(captured) string { return "CLB" })
+	p.command("cleared to enter [the] "+bravo, func(captured) string { return "CLB" })
+	p.command("remain outside|clear [of] [the] "+bravo, func(captured) string { return "ROB" })
+	p.command("stay outside|clear [of] [the] "+bravo, func(captured) string { return "ROB" })
+
 	// "Affirmative, you're talking to Nashville Approach", to a pilot who
 	// asked whether this is the facility.
 	affirm := func(captured) string { return "AFF" }
@@ -319,11 +327,14 @@ func (p *phraseology) defineKeyUpRules() {
 	// A rule needs a word to anchor on; slots alone are never read (Sam,
 	// 14-12: "nashville ah three zero one four" gave nothing).
 	p.command("nashville|national|nash|nashfield|natal|nato [ah|uh|um] [altimeter] {altimeter_setting}", altimeter)
+	// The same for Memphis ("memphis three zero one two").
+	p.command("memphis|members|member|memphys [ah|uh|um] [altimeter] {altimeter_setting}", altimeter)
 	p.command("altimeters|altimeter's|meter|setting [ah|uh|um] {altimeter_setting}", altimeter)
 
 	// "Nashville Approach" heard as another word: "departing approach",
 	// "national approach".
 	p.remark(kindPositionID, "departing|national|natural|nationals approach|departure")
+	p.remark(kindPositionID, "members|member|memphys approach|departure")
 	p.command("that is correct", affirm)
 
 	// The purpose of a vector, given when the pilot asks for it.

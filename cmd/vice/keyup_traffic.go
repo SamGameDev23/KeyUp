@@ -10,7 +10,7 @@ package main
 // Each line sets exactly one thing; vice's own tables, per airport, runway
 // and flow, are below it under "Advanced".
 //
-//	BNA          IFR departures, arrivals
+//	BNA (MEM)    IFR departures, arrivals
 //	Satellites   IFR departures, IFR arrivals, VFR departures
 //	VFR services flight following, center VFR on flight following, pop-up IFR
 //	(and center overflights, if the scenario has them)
@@ -18,7 +18,7 @@ package main
 // A line's total is spread over its airports, runways and flows the way
 // the scenario spreads it (evenly if the scenario has none of it). The
 // buttons: "Reset" puts back the rates the dialog or the sim started with;
-// "Only BNA" leaves only the main airport's IFR traffic; "OTS" and
+// "Only BNA" (or MEM) leaves only the main airport's IFR traffic; "OTS" and
 // "Satellite training" set the satellites and the VFR work to so many
 // aircraft an hour (keyUpTrafficPanel).
 
@@ -178,7 +178,7 @@ func keyUpTrafficLines(cfg *sim.LaunchConfig, facility string, st *keyUpTrafficS
 		}
 	}
 
-	name := "K" + facility
+	name := string(sim.KeyUpMainAirport(facility))
 	lines := []*keyUpTrafficLine{
 		{id: "bnadep", label: name + " IFR departures", max: 60, rates: bnaDep, scale: &cfg.DepartureRateScale},
 		{id: "bnaarr", label: name + " arrivals", max: 80, rates: bnaArr, scale: &cfg.InboundFlowRateScale},
@@ -213,13 +213,42 @@ func keyUpPropFlow(flow string) bool {
 	return strings.Contains(strings.ToUpper(flow), "PROP")
 }
 
-// keyUpIsMain reports whether ap is the facility's main airport.
+// keyUpIsMain reports whether ap is the facility's main airport (KMEM for
+// M03).
 func keyUpIsMain(ap av.ICAOAirportCode, facility string) bool {
-	id := string(ap)
-	if len(id) == 4 && id[0] == 'K' {
-		id = id[1:]
+	return ap == sim.KeyUpMainAirport(facility)
+}
+
+// keyUpMainID is the main airport's ID without the K: "MEM" for M03.
+func keyUpMainID(facility string) string {
+	return strings.TrimPrefix(string(sim.KeyUpMainAirport(facility)), "K")
+}
+
+// keyUpPresetNumbers are a facility's preset numbers at Hard (the main
+// airport's arrivals also at Medium, the OTS pace).
+type keyUpPresetNumbers struct {
+	arrMedium, arrHard, dep float32
+	// The satellites on an OTS: towered and uncontrolled departures,
+	// towered and uncontrolled arrivals, props to the uncontrolled fields.
+	satDepT, satDepU, satArrT, satArrU, satArrUP float32
+}
+
+// keyUpPresetNums are the presets' numbers by facility (Sam, 17-12 for
+// BNA; 18-12 for M03: the OTS file has some 30 MEM arrivals and 13
+// satellite aircraft an hour on Medium, half of them departures, and MEM
+// departures as at BNA).
+var keyUpPresetNums = map[string]keyUpPresetNumbers{
+	"BNA": {arrMedium: 52, arrHard: 65, dep: 33, satDepT: 5, satDepU: 4, satArrT: 10, satArrU: 0, satArrUP: 1},
+	"M03": {arrMedium: 30, arrHard: 40, dep: 20, satDepT: 5, satDepU: 4, satArrT: 5, satArrU: 2, satArrUP: 2},
+}
+
+// keyUpPresetNumsFor is a facility's preset numbers (BNA's if it has none
+// of its own).
+func keyUpPresetNumsFor(facility string) keyUpPresetNumbers {
+	if n, ok := keyUpPresetNums[facility]; ok {
+		return n
 	}
-	return id == facility
+	return keyUpPresetNums["BNA"]
 }
 
 // The traffic presets (Sam, 14-12: in the new-sim dialog as cards, and
@@ -238,7 +267,7 @@ const (
 func keyUpPresetLabel(preset, facility string) string {
 	switch preset {
 	case keyUpPresetOnly:
-		return "Only " + facility
+		return "Only " + keyUpMainID(facility)
 	case keyUpPresetScenario:
 		return "As the scenario has it"
 	}
@@ -297,15 +326,20 @@ func keyUpLineUsed(key string, l *keyUpTrafficLine) bool {
 // keyUpPresetInfo is the line under a preset's name. The numbers are
 // those at Hard; the difficulty makes them lighter or heavier.
 func keyUpPresetInfo(preset, facility string) string {
+	n := keyUpPresetNumsFor(facility)
+	main := string(sim.KeyUpMainAirport(facility))
+	med := func(v float32) int { return int(v*keyUpLevelFactor[1] + 0.5) }
 	switch preset {
 	case keyUpPresetOnly:
-		return "IFR to and from K" + facility + ": 52 arrivals and 25 departures an hour on Medium (65 and 33 on Hard), 1 prop arrival. No satellites, VFR or pop-ups."
+		return fmt.Sprintf("IFR to and from %s: %.0f arrivals and %d departures an hour on Medium (%.0f and %.0f on Hard), "+
+			"1 prop arrival. No satellites, VFR or pop-ups.", main, n.arrMedium, med(n.dep), n.arrHard, n.dep)
 	case keyUpPresetOTS:
-		return "Medium is the pace of a ZME consolidated OTS: K" + facility + " 52 arrivals and 25 departures, 1 prop arrival, satellites 8 IFR in " +
-			"and 7 out (towered and uncontrolled), 1 prop to the uncontrolled fields, 4 VFR departures, 1 pop-up and 1 flight following request an hour. " +
-			"Hard: 65 arrivals, the rest a third more."
+		return fmt.Sprintf("Medium is the pace of a ZME consolidated OTS: %s %.0f arrivals and %d departures, 1 prop arrival, "+
+			"satellites %d IFR in and %d out (towered and uncontrolled), %d prop to the uncontrolled fields, 4 VFR departures, "+
+			"1 pop-up and 1 flight following request an hour. Hard: %.0f arrivals, the rest a third more.", main, n.arrMedium,
+			med(n.dep), med(n.satArrT+n.satArrU), med(n.satDepT+n.satDepU), max(1, med(n.satArrUP)), n.arrHard)
 	case keyUpPresetSats:
-		return "Only the satellites, no K" + facility + " traffic: 12 IFR in and 3 props to the uncontrolled fields, 10 IFR out and 10 VFR out an hour, " +
+		return "Only the satellites, no " + main + " traffic: 12 IFR in and 3 props to the uncontrolled fields, 10 IFR out and 10 VFR out an hour, " +
 			"3 flight following requests and 3 pop-ups on Hard."
 	case keyUpPresetVFR:
 		return "Only the VFR work: 8 pop-ups and 8 flight following requests an hour on Hard, with VFR traffic around them."
@@ -467,9 +501,10 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level
 	}
 	// bnaArrivals sets the facility's arrivals at the OTS pace: 52 on
 	// Medium, 65 on Hard (Sam, 17-12), the other difficulties from Hard.
+	nums := keyUpPresetNumsFor(facility)
 	bnaArrivals := func() {
 		if l := byID("bnaarr"); l != nil {
-			l.setTotal(util.Select(level == 1, float32(52), scaled(65)))
+			l.setTotal(util.Select(level == 1, nums.arrMedium, scaled(nums.arrHard)))
 		}
 	}
 	// exact sets a line to a rate whatever the difficulty.
@@ -497,7 +532,7 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level
 		// The OTS pace at the facility's airport (Sam, 17-12: 50 to 55
 		// arrivals an hour; Medium 52, Hard 65), one prop an hour.
 		bnaArrivals()
-		set("bnadep", 33)
+		set("bnadep", nums.dep)
 		set("bnaprop", 1)
 		diversions()
 		for _, id := range []string{"satdep", "satdepu", "satarr", "satarru", "satarrup", "satvfr", "centervfr", "overflights"} {
@@ -518,13 +553,13 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level
 		// and 65 on Hard; one prop an hour to it and one to the uncontrolled
 		// fields, no other arrivals there.
 		bnaArrivals()
-		set("bnadep", 33)
+		set("bnadep", nums.dep)
 		set("bnaprop", 1)
 		diversions()
-		pair("satdep", "satdepu", 5, 4)
-		set("satarr", 10)
-		set("satarru", 0)
-		set("satarrup", 1)
+		pair("satdep", "satdepu", nums.satDepT, nums.satDepU)
+		set("satarr", nums.satArrT)
+		set("satarru", nums.satArrU)
+		set("satarrup", nums.satArrUP)
 		set("satvfr", keyUpOTSVFR)
 		exact("centervfr", 1) // one an hour at every difficulty
 		scaleBase("overflights")

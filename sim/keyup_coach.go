@@ -38,6 +38,12 @@ type KeyUpCoach struct {
 	// IdentifiedTo is the position whose first transmission to the
 	// aircraft has been checked.
 	IdentifiedTo TCP
+	// ApproachClearedAt is when the arrival was first seen cleared for its
+	// approach on a human's frequency; ScratchpadChecked and
+	// TowerSwitchLate are set once those SOP checks are done
+	// (keyup_sop.go).
+	ApproachClearedAt                  Time
+	ScratchpadChecked, TowerSwitchLate bool
 	// Vectored is set once the first vector off the route was checked.
 	Vectored bool
 
@@ -231,7 +237,8 @@ func keyUpSaysFacility(said, radioName string) bool {
 
 // keyUpFacilityMisheard are words speech recognition writes for a
 // facility's name (Sam, 10-12).
-var keyUpFacilityMisheard = map[string][]string{"nashville": {"nine", "niner", "nash", "national", "nashfield"}}
+var keyUpFacilityMisheard = map[string][]string{"nashville": {"nine", "niner", "nash", "national", "nashfield"},
+	"memphis": {"members", "member", "memphys"}}
 
 var keyUpNumberWords = map[string]bool{"zero": true, "one": true, "two": true, "three": true, "four": true,
 	"five": true, "six": true, "seven": true, "eight": true, "nine": true, "niner": true, "left": true,
