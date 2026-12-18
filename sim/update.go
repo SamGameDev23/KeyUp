@@ -66,8 +66,10 @@ func (s *Sim) Update() {
 		startUpdate := time.Now()
 		defer func() {
 			if d := time.Since(startUpdate); d > 200*time.Millisecond {
+				// KeyUp: not the whole sim, written out while it is held
+				// and already slow (Sam, 18-12: 1.5 seconds on a laptop).
 				s.lg.Warn("unexpectedly long Sim Update() call", slog.Duration("duration", d),
-					slog.Any("sim", s))
+					slog.Int("aircraft", len(s.Aircraft)), slog.Time("sim_time", s.State.SimTime.Time()))
 			}
 		}()
 

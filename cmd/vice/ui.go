@@ -424,6 +424,8 @@ const (
 // recording.
 func uiHandlePTTKey(p platform.Platform, controlClient *client.ControlClient, config *Config, lg *log.Logger) {
 	pttKey := config.UserPTTKey
+	// KeyUp: the PTT keys do nothing else on the scope (platform/keymouse.go).
+	platform.KeyUpPTTKeys = []imgui.Key{pttKey, config.KeyUpLandlineKey}
 	if pttKey == imgui.KeyNone {
 		return
 	}

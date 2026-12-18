@@ -84,6 +84,7 @@ var kokoroVoiceNames = []string{
 // localTTS wraps two Kokoro TTS instances for local synthesis.
 // The readback instance runs at normal priority; the contact instance runs
 // at lower OS thread priority so readbacks aren't blocked by contacts.
+// (KeyUp: both at normal priority, each with half the cores; see load.)
 type localTTS struct {
 	sharedWeights    *SharedWeights
 	readbackTTS      *OfflineTts
@@ -151,6 +152,11 @@ func (t *localTTS) load() {
 		return
 	}
 
+	// KeyUp: the two engines share the cores rather than each taking all of
+	// them, and the contact engine runs at normal priority (Sam, 18-12: on
+	// a 4-core laptop the two engines' 16 threads on 8 made a 3-second
+	// readback take 16 seconds and a pilot call up to 52).
+	threads := max(1, runtime.NumCPU()/2)
 	makeConfig := func(lowPriority bool) Config {
 		return Config{
 			ModelPath:    modelDir + "/model.onnx",
@@ -160,14 +166,14 @@ func (t *localTTS) load() {
 			DictDir:      modelDir + "/dict",
 			LexiconPath:  modelDir + "/lexicon-us-en.txt",
 			Lang:         "en-us",
-			NumThreads:   runtime.NumCPU(),
+			NumThreads:   threads,
 			LowPriority:  lowPriority,
 			MaxSentences: 1,
 		}
 	}
 
 	readback := NewOfflineTts(makeConfig(false), shared)
-	contact := NewOfflineTts(makeConfig(true), shared)
+	contact := NewOfflineTts(makeConfig(false), shared) // KeyUp: normal priority (above)
 	if readback == nil || contact == nil {
 		t.loadErr = errors.New("failed to create TTS engine(s)")
 		t.lg.Errorf("TTS unavailable: %v", t.loadErr)

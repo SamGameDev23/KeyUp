@@ -154,6 +154,8 @@ func NewKeyboardState(input string, heldFKeys map[imgui.Key]any) *KeyboardState 
 		keyboard.Pressed[imgui.KeyComma] = nil
 	}
 
+	keyUpDropPTTKeys(keyboard)
+
 	// Shift, Super, Control, Alt
 	if imgui.IsKeyPressedBool(imgui.KeyLeftShift) {
 		keyboard.Pressed[imgui.KeyLeftShift] = nil
@@ -349,4 +351,24 @@ func GetImGuiKeyName(key imgui.Key) string {
 		return name
 	}
 	return ""
+}
+
+// KeyUpPTTKeys are the keys set as push-to-talk (and the landline's); the
+// UI sets them. They do nothing else on the scope (Sam, 18-12: with PTT on
+// Delete, every transmission put the scope in delete mode, and a click
+// then deleted an aircraft).
+var KeyUpPTTKeys []imgui.Key
+
+// keyUpDropPTTKeys takes the push-to-talk keys out of what the scope sees:
+// the key itself and, for a key that types a character, that character.
+func keyUpDropPTTKeys(keyboard *KeyboardState) {
+	for _, k := range KeyUpPTTKeys {
+		if k == imgui.KeyNone {
+			continue
+		}
+		delete(keyboard.Pressed, k)
+		if name := GetImGuiKeyName(k); len(name) == 1 && imgui.IsKeyDown(k) {
+			keyboard.Input = strings.NewReplacer(strings.ToLower(name), "", strings.ToUpper(name), "").Replace(keyboard.Input)
+		}
+	}
 }

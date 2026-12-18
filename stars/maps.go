@@ -166,9 +166,19 @@ func (sp *Scope) makeMaps(client *client.ControlClient, lg *log.Logger) {
 		addMap(vm)
 	}
 
+	// KeyUp: extended centerlines the facility's maps lack (keyup_centerlines.go).
+	keyUpMaps := keyUpCenterlineMaps(ss.Facility, ss.MagneticVariation)
+	for _, vm := range keyUpMaps {
+		addMap(vm)
+	}
+
 	// Start with the video maps associated with the Sim.
 	sp.dcbVideoMaps = nil
-	for _, name := range client.State.ControllerVideoMaps {
+	names := slices.Clone(client.State.ControllerVideoMaps)
+	for _, vm := range keyUpMaps {
+		names = append(names, vm.Name) // KeyUp: in the MAPS menu after the facility's
+	}
+	for _, name := range names {
 		if idx := slices.IndexFunc(sp.allVideoMaps, func(v scope.Map) bool { return v.Name == name }); idx != -1 && name != "" {
 			sp.dcbVideoMaps = append(sp.dcbVideoMaps, &sp.allVideoMaps[idx])
 		} else {

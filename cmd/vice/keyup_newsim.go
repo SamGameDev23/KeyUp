@@ -14,6 +14,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"runtime"
 	"slices"
 	"sort"
@@ -411,11 +412,19 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 		imgui.TextColored(keyUpBad, gui.Icons.ExclamationTriangle+" Two letters")
 	}
 
+	// Readback errors an hour: never at the left, more to the right (Sam,
+	// 18-12: as minutes between errors, just right of "never" was an error
+	// every 0.2 minutes). The sim still takes the minutes between them.
 	imgui.TextUnformatted("Readback errors")
 	imgui.SameLineV(170, 0)
 	imgui.SetNextItemWidth(-1)
-	imgui.SliderFloatV("##errorInterval", &c.PilotErrorInterval, 0, 30,
-		util.Select(c.PilotErrorInterval == 0, "never", "every %.1f min"), imgui.SliderFlagsNone)
+	perHour := int32(0)
+	if c.PilotErrorInterval > 0 {
+		perHour = int32(math.Round(60 / float64(c.PilotErrorInterval)))
+	}
+	if imgui.SliderIntV("##errorRate", &perHour, 0, 20, util.Select(perHour == 0, "never", "%d an hour"), imgui.SliderFlagsNone) {
+		c.PilotErrorInterval = util.Select(perHour == 0, float32(0), 60/float32(perHour))
+	}
 
 	imgui.TextUnformatted("Emergencies")
 	imgui.SameLineV(170, 0)

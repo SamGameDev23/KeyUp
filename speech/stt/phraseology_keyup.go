@@ -233,9 +233,9 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("release|releases for departure at {efc_time} [zulu]", relAt)
 	// A void time as a UTC time: "void if not off by 1550".
 	voidAt := func(c captured) string { return "VOIDZ" + c.str(0) }
-	p.command("[clearance] void [if] [it] [is] not off|up|of by|at {efc_time} [zulu]", voidAt)
+	p.command("[clearance] void [if] [it] [is] not off|up|of|all by|at {efc_time} [zulu]", voidAt)
 	p.command("[clearance] void time {efc_time} [zulu]", voidAt)
-	p.command("[clearance] for|four [if] [it] [is] not off|up|of by|at {efc_time} [zulu]", voidAt)
+	p.command("[clearance] for|four [if] [it] [is] not off|up|of|all by|at {efc_time} [zulu]", voidAt)
 	// Standby or hold for release with the delay: the pilot calls again
 	// after it.
 	stby := func(prefix string) func(c captured) string {
@@ -245,14 +245,14 @@ func (p *phraseology) defineKeyUpRules() {
 	p.command("hold for release [expect] {minutes} minute|minutes [departure] [delay]", stby("HFR"))
 	p.command("hold for release [expect] [departure] delay [of] {minutes} minute|minutes", stby("HFR"))
 	void := func(c captured) string { return "VOID" + strconv.Itoa(c.int(0)) }
-	// "Off" is often heard as "up" or "of".
-	notOff := "not off|up|of [by|in|within]"
+	// "Off" is often heard as "up", "of" or "all" (Sam, 18-12).
+	notOff := "not off|up|of|all [by|in|within]"
 	p.command("[clearance] void [if] [it] [is] "+notOff+" {minutes} minutes", void)
 	// "Void" misheard ("clearance for it is not off by five minutes").
 	p.command("[clearance] {misheard_words} [if] [it] [is] "+notOff+" {minutes} minutes", void)
-	p.command("[clearance] void if not off|up|of by {misheard_words}", cmd("VOID0"))
+	p.command("[clearance] void if not off|up|of|all by {misheard_words}", cmd("VOID0"))
 	// "Void" heard as "for" or "four", which are no misheard words.
-	p.command("[clearance] for|four [if] [it] [is] not off|up|of|above [by|in|within] {minutes} minutes", void)
+	p.command("[clearance] for|four [if] [it] [is] not off|up|of|all|above [by|in|within] {minutes} minutes", void)
 	p.command("[clearance] [void] [if] [it] [is] not above [by|in|within] {minutes} minutes", void)
 	// What to do if not off, after the void time: nothing for the pilot to
 	// do but read it back.
@@ -261,9 +261,9 @@ func (p *phraseology) defineKeyUpRules() {
 	p.remark(kindInformational, "within {misheard_words} minutes [of intentions]")
 	p.remark(kindInformational, "[if] [it] [is] "+notOff+" [{minutes}] [minutes] "+advise+" {misheard_words} intentions [within|in {minutes} minutes]")
 	p.remark(kindInformational, "[if] [it] [is] "+notOff+" [{minutes}] [minutes] "+advise+" {misheard_words} within|in {minutes} minutes [of] [intentions]")
-	p.remark(kindInformational, "[if] [it] [is] "+notOff+" [{minutes}] [minutes] "+advise+" {misheard_words} no later than {minutes} minutes [of] [intentions]")
-	p.remark(kindInformational, advise+" {misheard_words} no later than {minutes} minutes [of] [intentions]")
-	p.remark(kindInformational, "no later than {minutes} minutes [of] [intentions]")
+	p.remark(kindInformational, "[if] [it] [is] "+notOff+" [{minutes}] [minutes] "+advise+" {misheard_words} [no] later than|then {minutes} minutes [of] [intentions]")
+	p.remark(kindInformational, advise+" {misheard_words} [no] later than|then {minutes} minutes [of] [intentions]")
+	p.remark(kindInformational, "[no] later than|then {minutes} minutes [of] [intentions]")
 	p.remark(kindInformational, "time [now] {misheard_words}")
 	// The time check that goes with a UTC void or release time.
 	p.remark(kindInformational, "[time check] time [now] {efc_time} [zulu]")

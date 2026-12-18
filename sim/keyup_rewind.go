@@ -5,7 +5,8 @@
 package sim
 
 // KeyUp: rewinding the sim (Sam, 15-12). Every keyUpSnapEvery of sim time
-// the sim is saved, as it is for "Continue" (JSON), compressed, and the
+// the sim is saved, as it is for "Continue" (JSON) but without what never
+// changes (the airports and inbound flows), compressed, and the
 // last few minutes of those are kept; KeyUpRewind goes back to one of
 // them. Used after a loss of separation (keyup_separation.go): "Rewind
 // 2:00".
@@ -54,7 +55,15 @@ func (s *Sim) keyUpSnapshot() {
 		return
 	}
 	ks.last = now
+	// The airports (their approaches, departures, runways) and the inbound
+	// flows do not change during a sim, and are most of it (5.6 of 6.6
+	// MB): they stay out, and a rewind keeps the running sim's (Sam,
+	// 18-12: on a slow laptop the snapshot held the sim up to 3 seconds).
+	st := s.State
+	airports, flows := st.Airports, st.InboundFlows
+	st.Airports, st.InboundFlows = nil, nil
 	b, err := json.Marshal(s)
+	st.Airports, st.InboundFlows = airports, flows
 	if err != nil {
 		s.lg.Warnf("rewind snapshot: %v", err)
 		return
@@ -128,6 +137,7 @@ func (s *Sim) KeyUpRewind(want time.Duration) (time.Duration, error) {
 	ns.eventStream = s.eventStream
 	ns.pubGen, ns.pubCh, ns.simDoneCh, ns.lastPublishTime = s.pubGen, s.pubCh, s.simDoneCh, s.lastPublishTime
 	ns.State.GenerationIndex = s.State.GenerationIndex
+	ns.State.Airports, ns.State.InboundFlows = s.State.Airports, s.State.InboundFlows // not in the snapshot
 	ns.wxProvider, ns.wxModel = s.wxProvider, s.wxModel
 	ns.traces = s.traces
 	ns.waypointCommands = s.waypointCommands

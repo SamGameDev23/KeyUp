@@ -125,6 +125,22 @@ While controlling, all of Pixabay: music by Dmitrii Kolesnikov (the_mountain;
   stars/commands.go, stars/radar.go) shows those departures on the ground;
   Ctrl+Shift+click on a target starts a track, with a waiting flight plan
   of the same ACID if there is one.
+- 2026-12-18: Fixes after the first test on another computer.
+  - Speed on slower computers: the two voice engines (readbacks and pilot
+    calls) each take half the cores instead of all of them, and the pilot
+    call engine runs at normal priority (a 4-core laptop took 8 to 16
+    seconds to make a readback and up to 52 to make a pilot call). The
+    rewind snapshot every 10 seconds leaves out what never changes (the
+    airports and inbound flows, 85% of it); a rewind keeps the running
+    sim's. A slow sim update is logged without the whole sim.
+  - The key set as push-to-talk (or the landline's) does nothing else on the
+    scope: on Delete, every transmission had put the scope in delete mode.
+  - Readback errors are set as errors an hour (never at the left).
+  - A "SAT CL" video map with the extended centerlines of JWN 2, JWN 20 and
+    MQY 32, 10 NM with a tick mark every NM (stars/keyup_centerlines.go).
+  - Void times: "off" heard as "all"; "no later than" heard as "later then".
+  - Holds in lieu of a procedure turn on RNAV approaches: not flown from the
+    straight-in side also at the center fix of a T (M54, 3M7, KJWN, KBNA).
 - 2026-12-17 (night): Conflict alert and low altitude alert worked out once in
   the sim (new file sim/keyup_alerts.go) for both the scope and the coach
   (Sam, 17-12: the coach called alerts the scope never showed). They look 30

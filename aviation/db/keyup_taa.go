@@ -9,29 +9,21 @@ import (
 )
 
 // keyUpMarkTAANoPT marks the hold in lieu of a procedure turn of an RNAV
-// approach, at a fix that no other initial approach fix feeds, as one that
-// an aircraft coming to the fix from within 90 degrees of the final
-// course does not fly. Such approaches have a terminal arrival area (TAA)
-// whose straight-in area is charted NoPT (AIM 5-4-5); the CIFP does not
-// give the TAA, so this is the common case taken for all of them. A T-bar
-// approach's center fix is marked the same way by markTBarNoPT.
+// approach as one that an aircraft coming to the fix from within 90
+// degrees of the final course does not fly. Such approaches have a
+// terminal arrival area (TAA) whose straight-in area is charted NoPT (AIM
+// 5-4-5); the CIFP does not give the TAA, so this is the common case taken
+// for all of them. Also at the center fix of a T, which the side initial
+// approach fixes feed (Sam, 18-12: aircraft sent direct to it from the
+// straight-in side flew the hold at M54, 3M7 and KJWN, where markTBarNoPT
+// did not find the T).
 func keyUpMarkTAANoPT(kind av.ApproachType, transitions map[string]av.WaypointArray) {
 	if kind != av.RNAVApproach {
 		return
 	}
-	for t, w := range transitions {
+	for _, w := range transitions {
 		for i := range w {
-			pt := w[i].ProcedureTurn()
-			if pt == nil || pt.Entry180NoPT {
-				continue
-			}
-			fed := false
-			for t2, w2 := range transitions {
-				if t2 != "" && t2 != t && t2 != w[i].Fix && len(w2) > 0 && w2[len(w2)-1].Fix == w[i].Fix {
-					fed = true
-				}
-			}
-			if !fed {
+			if pt := w[i].ProcedureTurn(); pt != nil && !pt.Entry180NoPT {
 				w[i].InitExtra().ProcedureTurn.Entry180NoPT = true
 			}
 		}
