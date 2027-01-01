@@ -1,0 +1,629 @@
+{
+  "tracon": "CID",
+  "airports": {
+    "KMXO": {
+      "vfr": {
+        "random_routes": {
+          "rate": 10
+        }
+      }
+    },
+    "KVTI": {
+      "vfr": {
+        "random_routes": {
+          "rate": 10
+        }
+      }
+    },
+    "KTZT": {
+      "vfr": {
+        "random_routes": {
+          "rate": 10
+        }
+      }
+    },
+    "C17": {
+      "vfr": {
+        "random_routes": {
+          "rate": 10
+        }
+      }
+    },
+    "KCID": {
+      "approaches": {
+        "R9": {
+          "cifp_id": "R9"
+        },
+        "I27": {
+          "cifp_id": "I27"
+        },
+        "R27": {
+          "cifp_id": "R27"
+        }
+      },
+      "departure_routes": {
+        "9": {
+          "SGF": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-27/h110 SGF"
+          },
+          "BENNR": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-27/h070 BENNR"
+          },
+          "MNOSO": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-27/h070 MNOSO"
+          },
+          "OBH": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-27/h110 OBH"
+          },
+          "KOOOP": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-27/h110 KOOOP"
+          },
+          "BDF": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-27/h110 BDF"
+          },
+          "GBG": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-27/h110 GBG"
+          },
+          "IOW": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-27/h110 IOW"
+          },
+          "OVR": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-27/h110 OVR"
+          }
+        },
+        "27": {
+          "SGF": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-9/h250 SGF"
+          },
+          "BENNR": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-9/h290 BENNR"
+          },
+          "MNOSO": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-9/h290 MNOSO"
+          },
+          "OBH": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-9/h250 OBH"
+          },
+          "KOOOP": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-9/h250 KOOOP"
+          },
+          "BDF": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-9/h250 BDF"
+          },
+          "GBG": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-9/h250 GBG"
+          },
+          "IOW": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-9/h250 IOW"
+          },
+          "OVR": {
+            "cleared_altitude": 5000,
+            "waypoints": "KCID-9/h250 OVR"
+          }
+        }
+      },
+      "departures": [
+        {
+          "airlines": [
+            {
+              "fleet": "default",
+              "icao": "FDX"
+            }
+          ],
+          "altitude": 34000,
+          "destination": "KMEM",
+          "waypoints": "KOOOP WHOLL BRBBQ3",
+          "exit": "KOOOP"
+        },
+        {
+          "airlines": [
+            {
+              "fleet": "short",
+              "icao": "UAL"
+            },
+            {
+              "fleet": "default",
+              "icao": "FFT"
+            }
+          ],
+          "altitude": 34000,
+          "destination": "KDEN",
+          "waypoints": "OBH BRWRY LAWGR4",
+          "exit": "OBH"
+        },
+        {
+          "airlines": [
+            {
+              "fleet": "default",
+              "icao": "SKW"
+            }
+          ],
+          "altitude": 28000,
+          "destination": "KMSP",
+          "waypoints": "MNOSO BLUEM5",
+          "exit": "MNOSO"
+        },
+        {
+          "airlines": [
+            {
+              "fleet": "default",
+              "icao": "ENY"
+            }
+          ],
+          "altitude": 34000,
+          "destination": "KDFW",
+          "waypoints": "SGF RZC FSM RRNET SEEVR4",
+          "exit": "SGF"
+        },
+        {
+          "airlines": [
+            {
+              "fleet": "default",
+              "icao": "SKW"
+            },
+            {
+              "fleet": "default",
+              "icao": "ENY"
+            }
+          ],
+          "altitude": 21000,
+          "destination": "KORD",
+          "waypoints": "BENNR FYTTE7",
+          "exit": "BENNR"
+        },
+        {
+          "airlines": [
+            {
+              "fleet": "default",
+              "icao": "JIA"
+            }
+          ],
+          "altitude": 37000,
+          "destination": "KDCA",
+          "waypoints": "BDF J64 FWA J178 APE J30 BUCKO FRDMM7",
+          "exit": "BDF"
+        },
+        {
+          "airlines": [
+            {
+              "fleet": "default",
+              "icao": "AAL"
+            },
+            {
+              "fleet": "default",
+              "icao": "JIA"
+            }
+          ],
+          "altitude": 33000,
+          "destination": "KCLT",
+          "waypoints": "GBG AXC LWV MYS SKYWA FILPZ7",
+          "exit": "GBG"
+        },
+        {
+          "airlines": [
+            {
+              "fleet": "default",
+              "icao": "AAY"
+            }
+          ],
+          "altitude": 36000,
+          "destination": "KLAS",
+          "waypoints": "IOW IRK J96 KIDER J96 GCK J110 RSK J64 TBC SQIRE RKSTR4",
+          "exit": "IOW"
+        },
+        {
+          "airlines": [
+            {
+              "fleet": "default",
+              "icao": "AAY"
+            }
+          ],
+          "altitude": 33000,
+          "destination": "KPIE",
+          "waypoints": "IOW STL J151 VUZ ACORI BANGZ2",
+          "exit": "IOW"
+        },
+        {
+          "airlines": [
+            {
+              "fleet": "default",
+              "icao": "DAL"
+            }
+          ],
+          "altitude": 33000,
+          "destination": "KATL",
+          "waypoints": "BDF HITMN NEWBB MTHEW CHPPR1",
+          "exit": "BDF"
+        },
+        {
+          "airlines": [
+            {
+              "fleet": "default",
+              "icao": "SKW"
+            }
+          ],
+          "altitude": 36000,
+          "destination": "KPHX",
+          "waypoints": "OVR KD60A PUMPS GUP EAGUL6",
+          "exit": "OVR"
+        }
+      ],
+      "exit_categories": {
+        "KOOOP": "WEST",
+        "OBH": "WEST",
+        "MNOSO": "EAST",
+        "SGF": "WEST",
+        "BENNR": "EAST",
+        "BDF": "EAST",
+        "GBG": "EAST",
+        "IOW": "WEST",
+        "OVR": "WEST"
+      },
+      "tower_list": 1
+    },
+    "KIOW": {
+      "vfr": {
+        "random_routes": {
+          "rate": 10
+        }
+      },
+      "approaches": {
+        "R25": {
+          "cifp_id": "R25"
+        },
+        "R30": {
+          "cifp_id": "R30"
+        }
+      },
+      "departure_routes": {
+        "25": {
+          "DSM,DBQ,MAPPS": {
+            "cleared_altitude": 5000,
+            "waypoints": "KIOW-7/h252"
+          }
+        },
+        "30": {
+          "DSM,DBQ,MAPPS": {
+            "cleared_altitude": 5000,
+            "waypoints": "KIOW-12/h302"
+          }
+        }
+      },
+      "departures": [
+        {
+          "airlines": [
+            {
+              "fleet": "fastGA",
+              "icao": "N"
+            }
+          ],
+          "altitude": 43000,
+          "destination": "KAPA",
+          "waypoints": "DSM OVR HLC FRAAY DUNNN6",
+          "exit": "DSM"
+        },
+        {
+          "airlines": [
+            {
+              "fleet": "GAturbine",
+              "icao": "N"
+            }
+          ],
+          "altitude": 10000,
+          "destination": "KDSM",
+          "waypoints": "DSM",
+          "exit": "DSM"
+        },
+        {
+          "airlines": [
+            {
+              "fleet": "GAturbine",
+              "icao": "N"
+            }
+          ],
+          "altitude": 9000,
+          "destination": "KDBQ",
+          "waypoints": "DBQ",
+          "exit": "DBQ"
+        },
+        {
+          "airlines": [
+            {
+              "fleet": "GAsinglepiston",
+              "icao": "N"
+            }
+          ],
+          "altitude": 22000,
+          "destination": "KGRI",
+          "waypoints": "DSM",
+          "exit": "DSM"
+        }
+      ],
+      "exit_categories": {
+        "DSM": "WEST",
+        "DBQ": "EAST"
+      },
+      "tower_list": 2
+    }
+  },
+  "inbound_flows": {
+    "EAST CID ARR": {
+      "arrivals": [
+        {
+          "flight_strip_route": "/. EAST CID ARR",
+          "waypoints": "N041.54.15.276,W090.41.48.700 N041.54.08.149,W090.53.39.653/ho CID",
+          "cruise_altitude": 22000,
+          "initial_controller": "C35",
+          "initial_altitude": 13000,
+          "assigned_altitude": 9000,
+          "initial_speed": 250,
+          "expect_approach": null,
+          "airports": ["KCID"],
+          "airlines": {
+            "KCID": [
+              {
+                "icao": "UAL",
+                "fleet": "short",
+                "airport": "KORD"
+              },
+              {
+                "icao": "ENY",
+                "airport": "KORD"
+              },
+              {
+                "icao": "SKW",
+                "airport": "KORD"
+              },
+              {
+                "icao": "JIA",
+                "airport": "KDCA"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "WEST CID ARR": {
+      "arrivals": [
+        {
+          "flight_strip_route": "/. WEST CID ARR",
+          "waypoints": "N041.46.59.270,W092.42.17.319 N041.47.38.189,W092.35.31.182/ho N041.48.50.699,W092.23.44.185 CID",
+          "cruise_altitude": 35000,
+          "initial_controller": "C35",
+          "initial_altitude": 11000,
+          "assigned_altitude": 9000,
+          "initial_speed": 250,
+          "expect_approach": null,
+          "airports": ["KCID"],
+          "airlines": {
+            "KCID": [
+              {
+                "icao": "UAL",
+                "airport": "KDEN"
+              },
+              {
+                "icao": "FFT",
+                "airport": "KDEN"
+              },
+              {
+                "icao": "AAL",
+                "airport": "KPHX"
+              },
+              {
+                "icao": "AAY",
+                "airport": "KLAS"
+              },
+              {
+                "icao": "AAY",
+                "airport": "KIWA"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "NORTH CID ARR": {
+      "arrivals": [
+        {
+          "flight_strip_route": "/. NORTH CID ARR",
+          "waypoints": "N042.29.03.516,W091.56.56.500 N042.21.41.000,W091.54.37.606/ho CID",
+          "cruise_altitude": 23000,
+          "initial_controller": "C35",
+          "initial_altitude": 16000,
+          "assigned_altitude": 9000,
+          "initial_speed": 250,
+          "expect_approach": null,
+          "airports": ["KCID"],
+          "airlines": {
+            "KCID": [
+              {
+                "icao": "SKW",
+                "airport": "KMSP"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "SOUTHEAST CID ARR": {
+      "arrivals": [
+        {
+          "flight_strip_route": "/. SOUTHEAST CID ARR",
+          "waypoints": "N041.19.37.995,W091.02.17.631 N041.23.07.298,W091.06.56.024/ho CID",
+          "cruise_altitude": 36000,
+          "initial_controller": "C35",
+          "initial_altitude": 15000,
+          "assigned_altitude": 9000,
+          "initial_speed": 250,
+          "expect_approach": null,
+          "airports": ["KCID"],
+          "airlines": {
+            "KCID": [
+              {
+                "icao": "DAL",
+                "airport": "KATL"
+              },
+              {
+                "icao": "AAL",
+                "airport": "KCLT"
+              },
+              {
+                "icao": "AAY",
+                "airport": "KPIE"
+              },
+              {
+                "icao": "AAY",
+                "airport": "KSFB"
+              },
+              {
+                "icao": "AAY",
+                "airport": "KSRQ"
+              },
+              {
+                "icao": "FFT",
+                "airport": "KMCO"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "WEST IOW ARR": {
+      "arrivals": [
+        {
+          "flight_strip_route": "/. WEST IOW ARR",
+          "waypoints": "N041.32.55.163,W092.20.44.284 N041.33.00.436,W092.12.16.770/ho IOW",
+          "cruise_altitude": 13000,
+          "initial_controller": "C35",
+          "initial_altitude": 13000,
+          "assigned_altitude": 9000,
+          "initial_speed": 250,
+          "expect_approach": null,
+          "airports": ["KIOW"],
+          "airlines": {
+            "KIOW": [
+              {
+                "icao": "N",
+                "fleet": "GAturbine",
+                "airport": "KDSM"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "default_scenario": "CID - 27",
+  "name": "KCID",
+  "scenarios": {
+    "CID - 27": {
+      "arrival_runways": [
+        {
+          "airport": "KCID",
+          "runway": "27"
+        },
+        {
+          "airport": "KIOW",
+          "runway": "25"
+        }
+      ],
+      "inbound_rates": {
+        "EAST CID ARR": {
+          "KCID": 2
+        },
+        "NORTH CID ARR": {
+          "KCID": 2
+        },
+        "WEST CID ARR": {
+          "KCID": 2
+        },
+        "SOUTHEAST CID ARR": {
+          "KCID": 2
+        },
+        "WEST IOW ARR": {
+          "KIOW": 2
+        }
+      },
+      "configuration": "27X",
+      "default_maps": ["CID RVM"],
+      "departure_runways": [
+        {
+          "airport": "KCID",
+          "rate": 2,
+          "runway": "27"
+        },
+        {
+          "airport": "KIOW",
+          "rate": 1,
+          "runway": "25"
+        }
+      ],
+      "wind": {
+        "direction": "240-300"
+      }
+    },
+    "CID - 9": {
+      "arrival_runways": [
+        {
+          "airport": "KCID",
+          "runway": "9"
+        },
+        {
+          "airport": "KIOW",
+          "runway": "25"
+        }
+      ],
+      "inbound_rates": {
+        "EAST CID ARR": {
+          "KCID": 2
+        },
+        "WEST CID ARR": {
+          "KCID": 2
+        },
+        "NORTH CID ARR": {
+          "KCID": 2
+        },
+        "SOUTHEAST CID ARR": {
+          "KCID": 2
+        },
+        "WEST IOW ARR": {
+          "KIOW": 2
+        }
+      },
+      "configuration": "9XX",
+      "default_maps": ["CID RVM"],
+      "departure_runways": [
+        {
+          "airport": "KCID",
+          "rate": 2,
+          "runway": "9"
+        },
+        {
+          "airport": "KIOW",
+          "rate": 2,
+          "runway": "25"
+        }
+      ],
+      "wind": {
+        "direction": "60-120"
+      }
+    }
+  }
+}

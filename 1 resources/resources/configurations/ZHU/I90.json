@@ -1,0 +1,1084 @@
+{
+  "control_positions": {
+    "1M": {
+      "callsign": "I90_M_DEP",
+      "frequency": 132250,
+      "radio_name": "Houston Departure"
+    },
+    "1L": {
+      "callsign": "I90_L_DEP",
+      "frequency": 127125,
+      "radio_name": "Houston Departure"
+    },
+    "1W": {
+      "callsign": "I90_W_DEP",
+      "frequency": 126675,
+      "radio_name": "Houston Departure"
+    },
+    "1E": {
+      "callsign": "I90_E_DEP",
+      "frequency": 133600,
+      "radio_name": "Houston Departure"
+    },
+    "1R": {
+      "callsign": "I90_R_APP",
+      "frequency": 119700,
+      "radio_name": "Houston Approach"
+    },
+    "1P": {
+      "callsign": "I90_P_APP",
+      "frequency": 123800,
+      "radio_name": "Houston Approach"
+    },
+    "1N": {
+      "callsign": "I90_N_APP",
+      "frequency": 124350,
+      "radio_name": "Houston Approach"
+    },
+    "1X": {
+      "callsign": "I90_X_APP",
+      "frequency": 119175,
+      "radio_name": "Houston Approach"
+    },
+    "1U": {
+      "callsign": "I90_U_APP",
+      "frequency": 134300,
+      "radio_name": "Houston Approach"
+    },
+    "1T": {
+      "callsign": "I90_T_APP",
+      "frequency": 127475,
+      "radio_name": "Houston Approach"
+    },
+    "1Z": {
+      "callsign": "I90_Z_APP",
+      "frequency": 124225,
+      "radio_name": "Houston Approach"
+    },
+    "1B": {
+      "callsign": "I90_B_APP",
+      "frequency": 134450,
+      "radio_name": "Houston Approach"
+    },
+    "1J": {
+      "callsign": "I90_J_APP",
+      "frequency": 121300,
+      "radio_name": "Houston Approach"
+    },
+    "1D": {
+      "callsign": "I90_D_APP",
+      "frequency": 120050,
+      "radio_name": "Houston Approach"
+    },
+    "1G": {
+      "callsign": "I90_G_APP",
+      "frequency": 119625,
+      "radio_name": "Houston Approach"
+    },
+    "1H": {
+      "callsign": "I90_H_APP",
+      "frequency": 133050,
+      "radio_name": "Houston Approach"
+    },
+    "1A": {
+      "callsign": "I90_A_APP",
+      "frequency": 119100,
+      "radio_name": "Houston Approach"
+    },
+    "1I": {
+      "callsign": "I90_I_APP",
+      "frequency": 120650,
+      "radio_name": "Houston Approach"
+    },
+    "1O": {
+      "callsign": "I90_O_APP",
+      "frequency": 134000,
+      "radio_name": "Houston Approach"
+    },
+    "4Z": {
+      "callsign": "IAH_C_TWR",
+      "frequency": 125350,
+      "radio_name": "Houston Tower"
+    },
+    "4O": {
+      "callsign": "HOU_TWR",
+      "frequency": 118700,
+      "radio_name": "Hobby Tower"
+    },
+    "4S": {
+      "callsign": "SGR_TWR",
+      "frequency": 118650,
+      "radio_name": "Sugar Land Tower"
+    },
+    "4X": {
+      "callsign": "EFD_TWR",
+      "frequency": 126050,
+      "radio_name": "Elington Tower"
+    },
+    "4Q": {
+      "callsign": "DWH_TWR",
+      "frequency": 118400,
+      "radio_name": "Hooks Tower"
+    },
+    "4V": {
+      "callsign": "CXO_TWR",
+      "frequency": 124125,
+      "radio_name": "Conroe Tower"
+    },
+    "4L": {
+      "callsign": "CLL_TWR",
+      "frequency": 118500,
+      "radio_name": "Easterwood Tower"
+    },
+    "3T": {
+      "callsign": "BPT_TWR",
+      "frequency": 119500,
+      "radio_name": "Beaumont Tower"
+    },
+    "4G": {
+      "callsign": "GLS_TWR",
+      "frequency": 120575,
+      "radio_name": "Galveston Tower"
+    },
+    "ET": {
+      "callsign": "TME_TWR",
+      "frequency": 126975,
+      "radio_name": "Executive Tower"
+    }
+  },
+  "facility_adaptations": {
+    "airspace_awareness": [
+      {
+        "fixes": ["BLTWY", "CRIED", "MONNT", "WLLIS", "SUSHI", "MUSIQ"],
+        "altitude_range": [0, 999999],
+        "receiving_controller": "C49"
+      },
+      {
+        "fixes": ["HOURN", "JAAYE", "YOKEM"],
+        "altitude_range": [10000, 999999],
+        "receiving_controller": "C36"
+      },
+      {
+        "fixes": ["VUH"],
+        "altitude_range": [0, 999999],
+        "receiving_controller": "C43"
+      },
+      {
+        "fixes": ["RIIGG", "SKUBA"],
+        "altitude_range": [0, 999999],
+        "receiving_controller": "C87"
+      },
+      {
+        "fixes": ["ZUUUU", "BOCCK", "WEEED"],
+        "altitude_range": [8000, 999999],
+        "receiving_controller": "C80"
+      },
+      {
+        "fixes": ["KACT"],
+        "altitude_range": [0, 12000],
+        "receiving_controller": "21L"
+      },
+      {
+        "fixes": ["KGRK"],
+        "altitude_range": [0, 12000],
+        "receiving_controller": "31E"
+      },
+      {
+        "fixes": ["KLCH"],
+        "altitude_range": [0, 10000],
+        "receiving_controller": "11W"
+      }
+    ],
+    "configurations": {
+      "I1M": {
+        "inbound_assignments": {
+          "BAYYY5": "1G",
+          "BAZBL2": "1N",
+          "BELLR6": "1X",
+          "CESAN4": "1D",
+          "DOOBI3": "1D",
+          "ZEEKK3": "1D",
+          "DRLLR5": "1N",
+          "GESNR2": "1D",
+          "GUSHR3": "1N",
+          "HTOWN3": "1X",
+          "KIDDZ5": "1X",
+          "LINKK1": "1G",
+          "MSCOT4": "1N",
+          "NNCEE2": "1G",
+          "PIEGY1": "1Z",
+          "PUCKS4": "1G",
+          "RIICE1.EAST": "1N",
+          "RIICE1.WEST": "1N",
+          "SKNRD5": "1D",
+          "SNDAY1": "1R",
+          "TEJAS5": "1X",
+          "TKNIQ3": "1G",
+          "TSHRT2": "1X",
+          "TTORO3": "1N",
+          "WAPPL7": "1D"
+        },
+        "departure_assignments": {
+          "KCXO": "1R",
+          "KDWH": "1P",
+          "KEFD": "1P",
+          "KGLS": "1B",
+          "KHOU/BLTWY7": "1M",
+          "KHOU/INDIE8": "1M",
+          "KHOU/LURIC8": "1M",
+          "KHOU/WYLSN8": "1M",
+          "KHOU/STRYA8": "1M",
+          "KHOU/STYCK8": "1M",
+          "KHOU/RETYR8": "1W",
+          "KHOU/PTRON9": "1L",
+          "KHOU/PEECE6": "1L",
+          "KHOU/ELOCO6": "1L",
+          "KHOU/HOODO7": "1L",
+          "KIAH/BLTWY7": "1M",
+          "KIAH/INDIE8": "1M",
+          "KIAH/LURIC8": "1M",
+          "KIAH/STRYA8": "1M",
+          "KIAH/STYCK8": "1M",
+          "KIAH/WYLSN8": "1M",
+          "KIAH/BNDTO6": "1W",
+          "KIAH/PITZZ5": "1W",
+          "KIAH/MMUGS4": "1E",
+          "KIAH/GUMBY3": "1E",
+          "KIAH/RITAA7": "1L",
+          "KIAH/FLYZA5": "1L",
+          "KTME": "1P",
+          "KSGR": "1P"
+        },
+        "default_consolidation": {
+          "1M": []
+        }
+      },
+      "I1E": {
+        "inbound_assignments": {
+          "BAYYY5": "1G",
+          "BAZBL2": "1N",
+          "BELLR6": "1X",
+          "CESAN4": "1D",
+          "DOOBI3": "1D",
+          "ZEEKK3": "1D",
+          "DRLLR5": "1N",
+          "GESNR2": "1D",
+          "GUSHR3": "1N",
+          "HTOWN3": "1X",
+          "KIDDZ5": "1X",
+          "LINKK1": "1G",
+          "MSCOT4": "1N",
+          "NNCEE2": "1G",
+          "PIEGY1": "1Z",
+          "PUCKS4": "1G",
+          "RIICE1.EAST": "1N",
+          "RIICE1.WEST": "1N",
+          "SKNRD5": "1D",
+          "SNDAY1": "1R",
+          "TEJAS5": "1X",
+          "TKNIQ3": "1G",
+          "TSHRT2": "1X",
+          "TTORO3": "1N",
+          "WAPPL7": "1D"
+        },
+        "departure_assignments": {
+          "KCXO": "1R",
+          "KDWH": "1P",
+          "KEFD": "1P",
+          "KGLS": "1B",
+          "KHOU/BLTWY7": "1M",
+          "KHOU/INDIE8": "1M",
+          "KHOU/LURIC8": "1M",
+          "KHOU/WYLSN8": "1M",
+          "KHOU/STRYA8": "1M",
+          "KHOU/STYCK8": "1M",
+          "KHOU/RETYR8": "1W",
+          "KHOU/PTRON9": "1L",
+          "KHOU/PEECE6": "1L",
+          "KHOU/ELOCO6": "1E",
+          "KHOU/HOODO7": "1L",
+          "KIAH/BLTWY7": "1M",
+          "KIAH/INDIE8": "1M",
+          "KIAH/LURIC8": "1M",
+          "KIAH/STRYA8": "1M",
+          "KIAH/STYCK8": "1M",
+          "KIAH/WYLSN8": "1M",
+          "KIAH/BNDTO6": "1W",
+          "KIAH/PITZZ5": "1W",
+          "KIAH/MMUGS4": "1E",
+          "KIAH/GUMBY3": "1E",
+          "KIAH/RITAA7": "1L",
+          "KIAH/FLYZA5": "1L",
+          "KTME": "1P",
+          "KSGR": "1P"
+        },
+        "default_consolidation": {
+          "1E": []
+        }
+      },
+      "I1L": {
+        "inbound_assignments": {
+          "BAYYY5": "1G",
+          "BAZBL2": "1N",
+          "BELLR6": "1X",
+          "CESAN4": "1D",
+          "DOOBI3": "1D",
+          "ZEEKK3": "1D",
+          "DRLLR5": "1N",
+          "GESNR2": "1D",
+          "GUSHR3": "1N",
+          "HTOWN3": "1X",
+          "KIDDZ5": "1X",
+          "LINKK1": "1G",
+          "MSCOT4": "1N",
+          "NNCEE2": "1G",
+          "PIEGY1": "1Z",
+          "PUCKS4": "1G",
+          "RIICE1.EAST": "1N",
+          "RIICE1.WEST": "1N",
+          "SKNRD5": "1D",
+          "SNDAY1": "1R",
+          "TEJAS5": "1X",
+          "TKNIQ3": "1G",
+          "TSHRT2": "1X",
+          "TTORO3": "1N",
+          "WAPPL7": "1D"
+        },
+        "departure_assignments": {
+          "KCXO": "1R",
+          "KDWH": "1P",
+          "KEFD": "1P",
+          "KGLS": "1B",
+          "KHOU/BLTWY7": "1M",
+          "KHOU/INDIE8": "1M",
+          "KHOU/LURIC8": "1M",
+          "KHOU/WYLSN8": "1M",
+          "KHOU/STRYA8": "1M",
+          "KHOU/STYCK8": "1M",
+          "KHOU/RETYR8": "1W",
+          "KHOU/PTRON9": "1L",
+          "KHOU/PEECE6": "1L",
+          "KHOU/ELOCO6": "1E",
+          "KHOU/HOODO7": "1L",
+          "KIAH/BLTWY7": "1M",
+          "KIAH/INDIE8": "1M",
+          "KIAH/LURIC8": "1M",
+          "KIAH/STRYA8": "1M",
+          "KIAH/STYCK8": "1M",
+          "KIAH/WYLSN8": "1M",
+          "KIAH/BNDTO6": "1W",
+          "KIAH/PITZZ5": "1W",
+          "KIAH/MMUGS4": "1E",
+          "KIAH/GUMBY3": "1E",
+          "KIAH/RITAA7": "1L",
+          "KIAH/FLYZA5": "1L",
+          "KTME": "1P",
+          "KSGR": "1P"
+        },
+        "default_consolidation": {
+          "1L": []
+        }
+      },
+      "I1W": {
+        "inbound_assignments": {
+          "BAYYY5": "1G",
+          "BAZBL2": "1N",
+          "BELLR6": "1X",
+          "CESAN4": "1D",
+          "DOOBI3": "1D",
+          "ZEEKK3": "1D",
+          "DRLLR5": "1N",
+          "GESNR2": "1D",
+          "GUSHR3": "1N",
+          "HTOWN3": "1X",
+          "KIDDZ5": "1X",
+          "LINKK1": "1G",
+          "MSCOT4": "1N",
+          "NNCEE2": "1G",
+          "PIEGY1": "1Z",
+          "PUCKS4": "1G",
+          "RIICE1.EAST": "1N",
+          "RIICE1.WEST": "1N",
+          "SKNRD5": "1D",
+          "SNDAY1": "1R",
+          "TEJAS5": "1X",
+          "TKNIQ3": "1G",
+          "TSHRT2": "1X",
+          "TTORO3": "1N",
+          "WAPPL7": "1D"
+        },
+        "departure_assignments": {
+          "KCXO": "1R",
+          "KDWH": "1P",
+          "KEFD": "1P",
+          "KGLS": "1B",
+          "KHOU/BLTWY7": "1M",
+          "KHOU/INDIE8": "1M",
+          "KHOU/LURIC8": "1M",
+          "KHOU/WYLSN8": "1M",
+          "KHOU/STRYA8": "1M",
+          "KHOU/STYCK8": "1M",
+          "KHOU/RETYR8": "1W",
+          "KHOU/PTRON9": "1L",
+          "KHOU/PEECE6": "1L",
+          "KHOU/ELOCO6": "1L",
+          "KHOU/HOODO7": "1L",
+          "KIAH/BLTWY7": "1M",
+          "KIAH/INDIE8": "1M",
+          "KIAH/LURIC8": "1M",
+          "KIAH/STRYA8": "1M",
+          "KIAH/STYCK8": "1M",
+          "KIAH/WYLSN8": "1M",
+          "KIAH/BNDTO6": "1W",
+          "KIAH/PITZZ5": "1W",
+          "KIAH/MMUGS4": "1E",
+          "KIAH/GUMBY3": "1E",
+          "KIAH/RITAA7": "1L",
+          "KIAH/FLYZA5": "1L",
+          "KTME": "1P",
+          "KSGR": "1P"
+        },
+        "default_consolidation": {
+          "1W": []
+        }
+      },
+      "IDS": {
+        "inbound_assignments": {
+          "BAYYY5": "1G",
+          "BAZBL2": "1N",
+          "BELLR6": "1X",
+          "CESAN4": "1D",
+          "DOOBI3": "1D",
+          "ZEEKK3": "1D",
+          "DRLLR5": "1N",
+          "GESNR2": "1D",
+          "GUSHR3": "1N",
+          "HTOWN3": "1X",
+          "KIDDZ5": "1X",
+          "LINKK1": "1G",
+          "MSCOT4": "1N",
+          "NNCEE2": "1G",
+          "PIEGY1": "1Z",
+          "PUCKS4": "1G",
+          "RIICE1.EAST": "1N",
+          "RIICE1.WEST": "1N",
+          "SKNRD5": "1D",
+          "SNDAY1": "1R",
+          "TEJAS5": "1X",
+          "TKNIQ3": "1G",
+          "TSHRT2": "1X",
+          "TTORO3": "1N",
+          "WAPPL7": "1D"
+        },
+        "departure_assignments": {
+          "KCXO": "1R",
+          "KDWH": "1P",
+          "KEFD": "1P",
+          "KGLS": "1B",
+          "KHOU/BLTWY7": "1M",
+          "KHOU/INDIE8": "1M",
+          "KHOU/LURIC8": "1M",
+          "KHOU/WYLSN8": "1M",
+          "KHOU/STRYA8": "1M",
+          "KHOU/STYCK8": "1M",
+          "KHOU/RETYR8": "1W",
+          "KHOU/PTRON9": "1L",
+          "KHOU/PEECE6": "1L",
+          "KHOU/ELOCO6": "1L",
+          "KHOU/HOODO7": "1L",
+          "KIAH/BLTWY7": "1M",
+          "KIAH/INDIE8": "1M",
+          "KIAH/LURIC8": "1M",
+          "KIAH/STRYA8": "1M",
+          "KIAH/STYCK8": "1M",
+          "KIAH/WYLSN8": "1M",
+          "KIAH/BNDTO6": "1W",
+          "KIAH/PITZZ5": "1W",
+          "KIAH/MMUGS4": "1E",
+          "KIAH/GUMBY3": "1E",
+          "KIAH/RITAA7": "1L",
+          "KIAH/FLYZA5": "1L",
+          "KTME": "1P",
+          "KSGR": "1P"
+        },
+        "default_consolidation": {
+          "1D": ["1M", "1G", "1N", "1A"],
+          "1N": ["1X"],
+          "1M": ["1W", "1R"],
+          "1W": ["1P", "1L"],
+          "1L": ["1E", "1B"],
+          "1A": ["1I"],
+          "1I": ["1O"],
+          "1X": ["1H"]
+        }
+      },
+      "IDN": {
+        "inbound_assignments": {
+          "BAYYY5": "1G",
+          "BELLR6": "1X",
+          "CESAN4": "1D",
+          "DOOBI3": "1D",
+          "ZEEKK3": "1D",
+          "DRLLR5": "1N",
+          "GESNR2": "1D",
+          "GUSHR3": "1N",
+          "HTOWN3": "1X",
+          "KIDDZ5": "1X",
+          "LINKK1": "1G",
+          "MSCOT4": "1N",
+          "NNCEE2": "1G",
+          "PIEGY1": "1Z",
+          "PUCKS4": "1G",
+          "SKNRD5": "1D",
+          "SNDAY1": "1X",
+          "TEJAS5": "1X",
+          "TKNIQ3": "1X",
+          "TSHRT2": "1X",
+          "TTORO3": "1N",
+          "WAPPL7": "1D"
+        },
+        "departure_assignments": {
+          "KCXO": "1R",
+          "KDWH": "1R",
+          "KEFD": "1P",
+          "KGLS": "1B",
+          "KHOU/BLTWY7": "1M",
+          "KHOU/INDIE8": "1M",
+          "KHOU/LURIC8": "1M",
+          "KHOU/WYLSN8": "1M",
+          "KHOU/STRYA8": "1M",
+          "KHOU/STYCK8": "1M",
+          "KHOU/RETYR8": "1W",
+          "KHOU/PTRON9": "1L",
+          "KHOU/PEECE6": "1L",
+          "KHOU/ELOCO6": "1L",
+          "KHOU/HOODO7": "1L",
+          "KIAH/BLTWY7": "1M",
+          "KIAH/INDIE8": "1M",
+          "KIAH/LURIC8": "1M",
+          "KIAH/STRYA8": "1M",
+          "KIAH/STYCK8": "1M",
+          "KIAH/WYLSN8": "1M",
+          "KIAH/BNDTO6": "1W",
+          "KIAH/PITZZ5": "1W",
+          "KIAH/MMUGS4": "1E",
+          "KIAH/GUMBY3": "1E",
+          "KIAH/RITAA7": "1L",
+          "KIAH/FLYZA5": "1L",
+          "KTME": "1P",
+          "KSGR": "1P"
+        },
+        "default_consolidation": {
+          "1D": ["1M", "1G", "1N", "1A"],
+          "1N": ["1X"],
+          "1M": ["1W", "1R"],
+          "1W": ["1P", "1L"],
+          "1L": ["1E", "1B"],
+          "1A": ["1I"],
+          "1I": ["1O"],
+          "1X": ["1H"]
+        }
+      },
+      "IAH": {
+        "inbound_assignments": {
+          "FINAL.NE GATE.GESNR2&SKNRD5": "1A",
+          "FINAL.NW GATE.DRLLR5&MSCOT4": "1A",
+          "FINAL.DOOBI3": "1I",
+          "FINAL.GESNR2": "1A",
+          "FINAL.GUSHR3": "1I",
+          "FINAL.HTOWN3": "1O",
+          "FINAL.LINKK1": "1O",
+          "FINAL.LINKK1.26L": "1O",
+          "FINAL.MSCOT4": "1A",
+          "FINAL.NNCEE2": "1O",
+          "FINAL.NNCEE2.8R": "1O",
+          "FINAL.TEJAS5": "1O",
+          "FINAL.TEJAS5.26L": "1O",
+          "FINAL.TTORO3": "1I",
+          "FINAL.ZEEKK3": "1A"
+        },
+        "departure_assignments": {
+          "KCXO": "1R",
+          "KDWH": "1R",
+          "KEFD": "1P",
+          "KGLS": "1B",
+          "KHOU/BLTWY7": "1M",
+          "KHOU/INDIE8": "1M",
+          "KHOU/LURIC8": "1M",
+          "KHOU/WYLSN8": "1M",
+          "KHOU/STRYA8": "1M",
+          "KHOU/STYCK8": "1M",
+          "KHOU/RETYR8": "1W",
+          "KHOU/PTRON9": "1L",
+          "KHOU/PEECE6": "1L",
+          "KHOU/ELOCO6": "1L",
+          "KHOU/HOODO7": "1L",
+          "KIAH/BLTWY7": "1M",
+          "KIAH/INDIE8": "1M",
+          "KIAH/LURIC8": "1M",
+          "KIAH/STRYA8": "1M",
+          "KIAH/STYCK8": "1M",
+          "KIAH/WYLSN8": "1M",
+          "KIAH/BNDTO6": "1W",
+          "KIAH/PITZZ5": "1W",
+          "KIAH/MMUGS4": "1E",
+          "KIAH/GUMBY3": "1E",
+          "KIAH/RITAA7": "1L",
+          "KIAH/FLYZA5": "1L",
+          "KTME": "1P",
+          "KSGR": "1P"
+        },
+        "default_consolidation": {
+          "1A": ["1I"],
+          "1I": ["1O"]
+        }
+      },
+      "HOU": {
+        "inbound_assignments": {
+          "BAYYY5": "1G",
+          "BELLR6": "1X",
+          "CESAN4": "1D",
+          "DOOBI3.AUTO": "1D",
+          "ZEEKK3.AUTO": "1D",
+          "DRLLR5.AUTO": "1N",
+          "GESNR2.AUTO": "1D",
+          "GUSHR3.AUTO": "1N",
+          "HTOWN3.AUTO": "1X",
+          "KIDDZ5": "1X",
+          "LINKK1.AUTO": "1G",
+          "MSCOT4": "1N",
+          "NNCEE2.AUTO": "1G",
+          "PUCKS4": "1G",
+          "SKNRD5": "1D",
+          "SNDAY1": "1X",
+          "TEJAS5.AUTO": "1X",
+          "TKNIQ3": "1X",
+          "TSHRT2": "1X",
+          "TTORO3.AUTO": "1N",
+          "WAPPL7": "1D"
+        },
+        "departure_assignments": {
+          "KCXO": "1R",
+          "KDWH": "1R",
+          "KEFD": "1P",
+          "KGLS": "1B",
+          "KHOU/BLTWY7": "1M",
+          "KHOU/INDIE8": "1M",
+          "KHOU/LURIC8": "1M",
+          "KHOU/WYLSN8": "1M",
+          "KHOU/STRYA8": "1M",
+          "KHOU/STYCK8": "1M",
+          "KHOU/RETYR8": "1W",
+          "KHOU/PTRON9": "1L",
+          "KHOU/PEECE6": "1L",
+          "KHOU/ELOCO6": "1L",
+          "KHOU/HOODO7": "1L",
+          "KIAH/BLTWY7": "1M",
+          "KIAH/INDIE8": "1M",
+          "KIAH/LURIC8": "1M",
+          "KIAH/STRYA8": "1M",
+          "KIAH/STYCK8": "1M",
+          "KIAH/WYLSN8": "1M",
+          "KIAH/BNDTO6": "1W",
+          "KIAH/PITZZ5": "1W",
+          "KIAH/MMUGS4": "1E",
+          "KIAH/GUMBY3": "1E",
+          "KIAH/RITAA7": "1L",
+          "KIAH/FLYZA5": "1L",
+          "KTME": "1P",
+          "KSGR": "1P"
+        },
+        "default_consolidation": {
+          "1H": []
+        }
+      }
+    },
+    "center": "KIAH",
+    "radar_sites": {
+      "IAH": {
+        "char": "I",
+        "position": "N029.59.54.925,W095.21.12.299",
+        "elevation": 175,
+        "primary_range": 60,
+        "secondary_range": 120,
+        "silence_angle": 30,
+        "slope_angle": 0.3
+      },
+      "HUB": {
+        "char": "H",
+        "position": "N029.37.05.500,W095.16.14.350",
+        "elevation": 96,
+        "primary_range": 60,
+        "secondary_range": 120,
+        "silence_angle": 30,
+        "slope_angle": 0.3
+      },
+      "BNH": {
+        "char": "H",
+        "position": "N030.13.38.920,W096.22.45.170",
+        "elevation": 389,
+        "primary_range": 60,
+        "secondary_range": 120,
+        "silence_angle": 30,
+        "slope_angle": 0.3
+      },
+      "BPT": {
+        "char": "T",
+        "position": "N029.56.49.270,W094.01.44.110",
+        "elevation": 79,
+        "primary_range": 60,
+        "secondary_range": 120,
+        "silence_angle": 30,
+        "slope_angle": 0.3
+      }
+    },
+    "filters": {
+      "inhibit_ca": [
+        {
+          "id": "IAHNOCA",
+          "description": "IAH CONFLICT SUPPRESS",
+          "type": "circle",
+          "floor": 0,
+          "ceiling": 4000,
+          "radius": 8,
+          "center": "KIAH"
+        },
+        {
+          "id": "IAHE CA",
+          "description": "IAH EAST CONFLICT SUPPRESSION",
+          "type": "polygon",
+          "floor": 0,
+          "ceiling": 6000,
+          "vertices": [
+            "N030.01.32.429,W095.19.31.691",
+            "N030.01.21.834,W094.49.10.433",
+            "N029.57.31.368,W094.49.08.098",
+            "N029.57.34.472,W095.19.25.374"
+          ]
+        },
+        {
+          "id": "IAHW CA",
+          "description": "IAH WEST CONFLICT SUPPRESSION",
+          "type": "polygon",
+          "floor": 0,
+          "ceiling": 6000,
+          "vertices": [
+            "N030.01.24.333,W095.51.41.055",
+            "N030.01.29.785,W095.22.21.348",
+            "N029.57.31.753,W095.21.31.195",
+            "N029.57.29.954,W095.51.44.406"
+          ]
+        },
+        {
+          "id": "HOUNOCA",
+          "description": "IAH CONFLICT SUPPRESS",
+          "type": "circle",
+          "floor": 0,
+          "ceiling": 5000,
+          "radius": 8,
+          "center": "KHOU"
+        }
+      ],
+      "auto_acquisition": [
+        {
+          "id": "ACQ",
+          "description": "I90 AUTO-ACQUISITION",
+          "type": "polygon",
+          "vertices": "N028.13.38.886,W093.42.47.724 N028.12.37.033,W095.23.57.066 N028.16.38.423,W095.59.51.622 N028.53.09.385,W097.02.34.248 N029.46.00.685,W097.38.59.840 N029.46.00.685,W097.38.59.840 N031.31.35.203,W097.20.41.015 N031.49.23.616,W096.09.10.524 N031.27.23.389,W095.45.18.676 N031.17.43.449,W094.20.04.925 N031.16.27.464,W093.26.40.076 N030.58.04.080,W093.03.42.555 N030.03.11.759,W092.52.13.218",
+          "floor": 0,
+          "ceiling": 25000
+        }
+      ]
+    },
+    "scratchpads": {
+      "CRIED": "BLT",
+      "MAJKK": "MON",
+      "GIFFA": "MON",
+      "DOLEY": "WLL",
+      "WTSON": "WLL",
+      "TPAKK": "SUS",
+      "HAWES": "MUS",
+      "ORRTH": "MUS",
+      "DPATY": "MUS",
+      "JBULL": "MUS",
+      "LCH": "HRN",
+      "GUSTI": "JAY",
+      "LLA": "YOK",
+      "ANKRR": "VUH",
+      "MUSYL": "VUH",
+      "KELPP": "VUH",
+      "WWREN": "RIG",
+      "NGP": "RIG",
+      "CRP": "SKU",
+      "PSX": "SKU",
+      "YOMOM": "SKU",
+      "CRGER": "ZUU",
+      "JCT": "BOC",
+      "SAT": "BOC",
+      "MNURE": "BOC",
+      "WAILN": "WEE"
+    },
+    "significant_points": {
+      "BLING": {},
+      "CRGER": {},
+      "CRIED": {},
+      "CRP": {},
+      "DOLEY": {},
+      "DPATY": {},
+      "GUSTI": {},
+      "HAWES": {},
+      "HRV": {},
+      "JCT": {},
+      "LCH": {},
+      "LLA": {},
+      "MAJKK": {},
+      "MNURE": {},
+      "MUSYL": {},
+      "NGP": {},
+      "PSTUR": {},
+      "SAT": {},
+      "SBI": {},
+      "SPINY": {},
+      "TPAKK": {},
+      "WAILN": {},
+      "WEEED": {},
+      "WWREN": {}
+    },
+    "video_map_file": "videomaps/ZHU-stars.mappack",
+    "coordination_fixes": {
+      "BEATL": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ],
+      "GILLL": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ],
+      "HOWLN": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ],
+      "BOPPR": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ],
+      "DOMNO": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ],
+      "SSTAX": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ],
+      "ZEEKK": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ],
+      "WUUDZ": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ],
+      "CATTT": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ],
+      "BBQUE": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ],
+      "JJACK": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ],
+      "BAYYY": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ],
+      "BELLR": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ],
+      "CAASE": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ],
+      "CESAN": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ],
+      "TKNIQ": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ],
+      "WAPPL": [
+        {
+          "type": "route",
+          "to": "I90",
+          "from": "ZHU"
+        }
+      ]
+    },
+    "areas": {
+      "1": {
+        "video_maps": [
+          "I90 BASE MAP",
+          "EAST FLOW SECTOR MARKINGS",
+          "I90 MVA FUS 3",
+          "I90 CLEAN BASE MAP",
+          "WEST FLOW SECTOR MARKINGS",
+          "I90 ROADS",
+          "I90 CLASS B",
+          "IAH FINAL EAST FLOW",
+          "IAH FINAL WEST FLOW",
+          "IAH FINAL E-W FLOW",
+          "IAH 15 FLOW",
+          "IAH 33 FLOW",
+          "HOU FINAL 4",
+          "HOU FINAL 22",
+          "HOU FINAL EAST HOU 13",
+          "HOU FINAL WEST-15-33 HOU 13",
+          "HOU FINAL 31",
+          "EAST FLOW ILS TRANSITIONS STARS",
+          "WEST FLOW ILS TRANSITIONS STARS",
+          "EAST FLOW RNP FIXES",
+          "WEST FLOW RNP FIXES",
+          "CLASS D AIRPORTS",
+          "IAH FINAL EAST FLOW ALT",
+          "IAH FINAL WEST FLOW ALT",
+          "IAH FINAL E-W FLOW ALT",
+          "IAH 15 FLOW ALT",
+          "IAH 33 FLOW ALT",
+          "HOU FINAL 4 ALT",
+          "HOU FINAL 22 ALT",
+          "HOU FINAL EAST HOU 13 ALT",
+          "HOU FINAL WEST-15-33 HOU 13 ALT",
+          "HOU FINAL 31 ALT",
+          "EAST FLOW ILS TRANSITIONS LINES",
+          "WEST FLOW ILS TRANSITIONS LINES",
+          "EAST FLOW RNP LINES",
+          "WEST FLOW RNP LINES"
+        ]
+      }
+    },
+    "datablocks": {
+      "clock_phase": {
+        "sequence": [1, 2, 1, 3],
+        "intervals": [1, 1, 1, 1]
+      }
+    },
+    "lists": {
+      "coordination": [
+        {
+          "name": "BEAUMONT",
+          "id": "BPT",
+          "airports": ["KBPT"]
+        },
+        {
+          "name": "COLLEGE STATION",
+          "id": "CLL",
+          "airports": ["KCLL"]
+        },
+        {
+          "name": "CONROE",
+          "id": "CXO",
+          "airports": ["KCXO"]
+        },
+        {
+          "name": "HOOKS",
+          "id": "DWH",
+          "airports": ["KDWH"]
+        },
+        {
+          "name": "ELINGTON",
+          "id": "EFD",
+          "airports": ["KEFD"]
+        },
+        {
+          "name": "GALVESTON",
+          "id": "GLS",
+          "airports": ["KGLS"]
+        },
+        {
+          "name": "SUGAR LAND",
+          "id": "SGR",
+          "airports": ["KSGR"]
+        }
+      ],
+      "ssa": { "system_altimeter": "KIAH", "altimeters": ["KIAH", "KHOU", "KBPT", "KCLL"] }
+    }
+  },
+  "handoff_ids": [
+    {
+      "id": "ACT",
+      "prefix": "2"
+    },
+    {
+      "id": "AUS",
+      "prefix": "4"
+    },
+    {
+      "id": "GRK",
+      "prefix": "3"
+    },
+    {
+      "id": "LCH",
+      "prefix": "1"
+    },
+    {
+      "id": "ZFW",
+      "prefix": "F"
+    },
+    {
+      "id": "ZHU",
+      "prefix": "C"
+    }
+  ]
+}
