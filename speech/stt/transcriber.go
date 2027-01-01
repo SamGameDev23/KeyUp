@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/mmp/vice/log"
 )
@@ -78,6 +79,7 @@ func (t *Transcriber) decode(aircraft map[string]Aircraft, transcript string) (a
 	logLocalStt("=== DecodeTranscript START ===")
 	logLocalStt("input transcript: %q", transcript)
 
+	transcript = latinOnly(transcript)
 	tokens := tokenize(transcript)
 	a, settled = decodeTransmission(aircraft, tokens)
 	a.Transcript, a.Decoded = transcript, markUrgent(a.Decoded, tokens)
@@ -88,6 +90,23 @@ func (t *Transcriber) decode(aircraft map[string]Aircraft, transcript string) (a
 	}
 	return a, settled
 }
+
+// latinOnly leaves out what the recognizer wrote in another script: it knows
+// more languages than English, and now and then makes "Memphis Ground" into
+// half a word of Cyrillic (Sam, 1-1).
+func latinOnly(s string) string {
+	if !strings.ContainsFunc(s, foreign) {
+		return s
+	}
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if foreign(r) {
+			return ' '
+		}
+		return r
+	}, s)), " ")
+}
+
+func foreign(r rune) bool { return unicode.IsLetter(r) && !unicode.Is(unicode.Latin, r) }
 
 // Inconclusive reports whether the decoder's output for a transmission
 // leaves it unanswered: the output is empty, or it asks for the

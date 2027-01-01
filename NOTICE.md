@@ -35,6 +35,17 @@ While controlling, all of Pixabay: music by Dmitrii Kolesnikov (the_mountain;
 
 ## Changes made in KeyUp (most recent first)
 
+- 2027-01-01, night: an updater, and fixes for a first tester.
+  - KeyUp looks for a newer release on GitHub when it starts, and offers to
+    install it in a small window (cmd/vice/keyup_update*.go,
+    util/keyup_release.go, platform/glfw/keyup_smallwindow.go,
+    windows/keyup.nsi); it can be turned off in the settings.
+  - Ground: a route that goes back along the taxiway off an angled turnoff is
+    taxied that way (sim/keyup_surface.go); jets to a tower scenario have an
+    arrival in their route (sim/keyup_cabflights.go).
+  - Words that the speech recognition writes in another script are left out
+    (speech/stt/transcriber.go).
+
 - 2027-01-01, evening: after the first hours on Memphis tower, and for playing
   together. Most of it is in the files of the entries below.
   - Ground: taxi routes are taken as they are given when they can be taxied

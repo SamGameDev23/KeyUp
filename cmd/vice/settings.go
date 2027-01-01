@@ -233,6 +233,9 @@ func keyUpSettingsSimulation(c *client.ControlClient, config *Config) {
 	}
 	imgui.Checkbox("Show the scenario briefing when a scenario starts", &config.KeyUpBriefAtStart)
 	imgui.Checkbox("Controller list (Ctrl+L)", &config.KeyUpShowControllers)
+	if look := !config.KeyUpNoUpdateCheck; imgui.Checkbox("Look for a new version when KeyUp starts", &look) {
+		config.KeyUpNoUpdateCheck = !look
+	}
 	imgui.Checkbox("Tower: show the RNAV off the ground fix of departures in scratchpad 1", &config.KeyUpROTGFix)
 	if imgui.IsItemHovered() {
 		imgui.SetTooltip("On the ASDE-X and the SAID, when you work the tower and the computer works ground.\nAircraft that monitor the tower then have MON in scratchpad 2.")

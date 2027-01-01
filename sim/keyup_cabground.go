@@ -330,7 +330,7 @@ func (s *Sim) cabRouteToRunway(cab *KeyUpCab, sf *Surface, ac *Aircraft, runway 
 	if len(goals(via)) == 0 {
 		return false
 	}
-	rq := RouteRequest{From: c.P, Heading: c.Hdg, AnyWay: c.V < 2, Via: via, Against: s.cabOncoming(cab, sf, ac)}
+	rq := RouteRequest{From: c.P, Heading: c.Hdg, AnyWay: c.V < 2, Sharp: true, Via: via, Against: s.cabOncoming(cab, sf, ac)}
 	p := sf.cabFindRoute(rq, goals)
 	if p == nil {
 		return false
@@ -388,7 +388,7 @@ func (s *Sim) cabRoutePartial(cab *KeyUpCab, sf *Surface, ac *Aircraft, via []st
 	if len(goals(via)) == 0 {
 		return false
 	}
-	p := sf.cabFindRoute(RouteRequest{From: c.P, Heading: c.Hdg, AnyWay: c.V < 2, Via: via}, goals)
+	p := sf.cabFindRoute(RouteRequest{From: c.P, Heading: c.Hdg, AnyWay: c.V < 2, Sharp: true, Via: via}, goals)
 	if p == nil || p.length() < 60 {
 		return false
 	}
@@ -453,7 +453,7 @@ func (s *Sim) cabRouteToStand(cab *KeyUpCab, sf *Surface, ac *Aircraft, via []st
 		c.Stand = st.ID
 	}
 	st := sf.stand(c.Stand)
-	p := sf.cabFindRoute(RouteRequest{From: c.P, Heading: c.Hdg, AnyWay: c.V < 2, Via: via, Stand: true, Against: s.cabOncoming(cab, sf, ac)},
+	p := sf.cabFindRoute(RouteRequest{From: c.P, Heading: c.Hdg, AnyWay: c.V < 2, Sharp: true, Via: via, Stand: true, Against: s.cabOncoming(cab, sf, ac)},
 		func([]string) map[int]float32 { return map[int]float32{st.Node: 0} })
 	if p == nil {
 		return false

@@ -62,8 +62,9 @@ For Windows 10 and 11. You need a microphone.
    **Run anyway**.
 3. Start KeyUp from the desktop or the Start menu.
 
-**Updating:** run **KeyUp-Update.exe**, which is much smaller, and choose the
-folder that KeyUp is in. Your settings stay as they are.
+**Updating:** when there is a new release, KeyUp says so when it starts and
+installs it with one click. You can also run **KeyUp-Update.exe** yourself and
+choose the folder that KeyUp is in. Your settings stay as they are.
 
 ## First session
 

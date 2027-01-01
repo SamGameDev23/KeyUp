@@ -155,3 +155,16 @@ func TestKeyUpTowerHeard(t *testing.T) {
 		}
 	}
 }
+
+// The recognizer now and then writes a word in another script (Sam, 1-1).
+func TestKeyUpLatinOnly(t *testing.T) {
+	for said, want := range map[string]string{
+		"a memph \u044d\u044d ta":            "a memph ta",
+		"taxi via mike, hold short of bravo": "taxi via mike, hold short of bravo",
+		"caf\u00e9 \u041c\u0435\u043c":       "caf\u00e9",
+	} {
+		if got := latinOnly(said); got != want {
+			t.Errorf("%q: got %q, want %q", said, got, want)
+		}
+	}
+}

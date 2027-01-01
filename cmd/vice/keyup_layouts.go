@@ -68,18 +68,24 @@ func layoutOrder(layouts []*LayoutConfig, monitors int) []*LayoutConfig {
 	return out
 }
 
-// nameField is where a layout gets its name.
+// nameField is where a layout gets its name: a profile, as KeyUp calls it on
+// the screen. Without one you do not go on (Sam, 1-1).
 func (a *arrangeState) nameField(u *lobbyScreen, x, y, w float32) {
-	u.text(x, y+8, 13, false, lobbyGrey, strings.Join(strings.Split("NAME", ""), " "), 0)
+	missing := a.noName && strings.TrimSpace(a.name) == ""
+	u.text(x, y+8, 13, false, util2(missing, lobbyRed, lobbyGrey), strings.Join(strings.Split("PROFILE NAME", ""), " "), 0)
 	gui.PushFont(keyUpFont(max(int(16*u.s+0.5), 11)))
 	imgui.PushStyleColorVec4(imgui.ColFrameBg, imgui.Vec4{X: 1, Y: 1, Z: 1, W: 0.06})
-	imgui.PushStyleColorVec4(imgui.ColBorder, imgui.Vec4{X: 0.29, Y: 0.333, Z: 0.365, W: 1})
+	imgui.PushStyleColorVec4(imgui.ColBorder, util2(missing, lobbyRed, imgui.Vec4{X: 0.29, Y: 0.333, Z: 0.365, W: 1}))
 	imgui.PushStyleVarFloat(imgui.StyleVarFrameRounding, 5)
 	imgui.PushStyleVarFloat(imgui.StyleVarFrameBorderSize, 1)
 	imgui.PushStyleVarVec2(imgui.StyleVarFramePadding, imgui.Vec2{X: 10 * u.s, Y: 8 * u.s})
 	imgui.SetCursorScreenPos(u.pt(x, y+22))
 	imgui.SetNextItemWidth(w * u.s)
-	imgui.InputTextWithHint("##layoutname", a.d.layoutName(), &a.name, 0, nil)
+	if a.focusName {
+		imgui.SetKeyboardFocusHere()
+		a.focusName = false
+	}
+	imgui.InputTextWithHint("##layoutname", "For example: "+a.d.layoutName(), &a.name, 0, nil)
 	imgui.PopStyleVarV(3)
 	imgui.PopStyleColorV(2)
 	gui.PopFont()
@@ -220,7 +226,7 @@ func (a *arrangeState) newLayoutCard(u *lobbyScreen, p platform.Platform, x, y, 
 	hov, click := u.hit(x, y, w, h)
 	u.rect(x, y, w, h, util2(hov, imgui.Vec4{X: 1, Y: 1, Z: 1, W: 0.07}, imgui.Vec4{}), util2(hov, keyUpLink, lobbyEdge), 10, util.Select(hov, float32(1.5), 1))
 	u.text(x+w/2, y+h/2-16, 40, false, util2(hov, lobbyWhite, lobbySoft), "+", 0.5)
-	u.text(x+w/2, y+h/2+22, 17, true, util2(hov, lobbyWhite, lobbySoft), "New layout", 0.5)
+	u.text(x+w/2, y+h/2+22, 17, true, util2(hov, lobbyWhite, lobbySoft), "New profile", 0.5)
 	if click {
 		a.newLayout(p, nil)
 	}

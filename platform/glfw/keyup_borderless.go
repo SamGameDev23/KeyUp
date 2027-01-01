@@ -28,6 +28,7 @@ func (g *glfwPlatform) keyUpFullScreenMonitor() *glfw3.Monitor {
 func (g *glfwPlatform) keyUpEnableFullScreen(fullscreen bool) {
 	monitor := g.keyUpFullScreenMonitor()
 	vm := monitor.GetVideoMode()
+	g.window.SetAttrib(glfw3.Resizable, 1) // after KeyUpSmallWindow
 	if fullscreen {
 		mx, my := monitor.GetPos()
 		g.window.SetAttrib(glfw3.Decorated, 0)

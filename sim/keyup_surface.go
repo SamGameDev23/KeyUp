@@ -560,6 +560,7 @@ type RouteRequest struct {
 	Goals    map[int]float32 // the nodes it may end at, and the cost of each
 	Stand    bool            // the goal is a parking position
 	OnRunway bool            // it starts on a runway and may roll along it
+	Sharp    bool            // a controller's route: back along the taxiway named, off an angled turnoff
 	// Against are the pieces other traffic will come over, by which way it
 	// goes: a route the other way over one is to be avoided.
 	Against map[PathEdge]bool
@@ -692,7 +693,7 @@ func (sf *Surface) Route(rq RouteRequest) *SurfacePath {
 			}
 			ne := &sf.Edges[l.edge]
 			turn := float32(gomath.Abs(float64(turnFrom(in, ne.startHeading(l.forward)))))
-			if turn > 125 {
+			if turn > 125 && !(rq.Sharp && turn < 172 && ne.Name != "" && ne.Name != e.Name && slices.Contains(rq.Via, ne.Name)) {
 				continue
 			}
 			// Not through somebody's parking position.

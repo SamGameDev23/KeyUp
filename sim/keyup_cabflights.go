@@ -12,11 +12,13 @@ package sim
 // afternoon the airlines.
 
 import (
+	"slices"
 	"strings"
 	"time"
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/aviation/db"
+	"github.com/mmp/vice/math"
 	"github.com/mmp/vice/traffic"
 	"github.com/mmp/vice/util"
 )
@@ -222,8 +224,69 @@ func (s *Sim) cabScenarioFlight(cab *KeyUpCab) ScheduledFlight {
 // cabFiledRoute is the route an arrival filed.
 func (s *Sim) cabFiledRoute(from, to av.ICAOAirportCode, aircraftType string) string {
 	hour, known := s.State.localHour(from)
+	route := ""
 	if routes := realDepartureRoutes(from, to, aircraftType, hour, known); len(routes) > 0 {
-		return routes[0].route
+		route = routes[0].route
 	}
-	return ""
+	if engineTypeFor(aircraftType) != "J" {
+		return route
+	}
+	// A jet files an arrival. Some of the routes in the data end well before
+	// it, as in "SOT SYI" from Winston-Salem to Memphis (Sam, 1-1).
+	stars := db.DB.Airports[to].STARs
+	for _, f := range strings.Fields(route) {
+		for name := range stars {
+			if av.ProcedureBase(f) == av.ProcedureBase(name) {
+				return route
+			}
+		}
+	}
+	if star := cabStarFrom(from, to); star != "" {
+		return star
+	}
+	return route
+}
+
+// cabJetStars are the arrivals that jets file to the usual runways: MONAA and
+// CONDR at Memphis are for 27 and 9.
+var cabJetStars = map[av.ICAOAirportCode][]string{
+	"KMEM": {"BLUZZ", "VANZE", "BRBBQ", "HOBRK"},
+	"KBNA": {"RYYMN", "CHSNE", "PASLY", "SWFFT"},
+}
+
+// cabStarFrom is the transition and the arrival that lie best for a flight:
+// of the ones that are about as short, the one that begins farthest out.
+func cabStarFrom(from, to av.ICAOAirportCode) string {
+	org, ok := db.DB.Airports[from]
+	if !ok {
+		return ""
+	}
+	dest := db.DB.Airports[to]
+	type way struct {
+		route    string
+		left, nm float32
+	}
+	var ways []way
+	short := float32(1e9)
+	for name, star := range util.SortedMap(dest.STARs) {
+		if !slices.Contains(cabJetStars[to], av.ProcedureBase(name)) {
+			continue
+		}
+		for tr := range util.SortedMap(star.Transitions) {
+			at, ok := db.DB.LookupWaypoint(tr)
+			if !ok {
+				continue // a runway transition
+			}
+			w := way{route: tr + " " + name, left: math.NMDistance2LL(at, dest.Location)}
+			w.nm = math.NMDistance2LL(org.Location, at) + w.left
+			ways, short = append(ways, w), min(short, w.nm)
+		}
+	}
+	best := way{}
+	for _, w := range ways {
+		if w.nm < short+12 && w.left > best.left {
+			best = w
+		}
+	}
+	return best.route
 }

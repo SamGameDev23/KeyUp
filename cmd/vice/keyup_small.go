@@ -158,7 +158,7 @@ func (d *cabDisplays) smallStart(mode string) *smallPlace {
 		}
 	}
 	sz := d.smallSize(s, smallWindows[mode].usual)
-	r := boxRect{0, 0, sz[0], sz[1]}
+	var r boxRect
 	const in = 0.008
 	switch mode {
 	case displayMessages: // bottom left

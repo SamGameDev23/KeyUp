@@ -9,6 +9,10 @@
 ;
 ;   makensis /DSRC=package /DOUT=KeyUp-Setup.exe /DVERSION=1.0.0.1 [/DUPDATE] keyup.nsi
 ;
+; KeyUp's own updater (cmd/vice/keyup_update.go) starts KeyUp-Update.exe with
+; /AUTO /D=<its folder>: that asks nothing, waits for KeyUp to close, and
+; starts it again when it is done.
+;
 ; It installs for the current user, so that it needs no administrator, and
 ; an update goes over the old version in the same folder. Settings are kept:
 ; they are not in this folder.
@@ -57,15 +61,53 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0"
 !else
   !define MUI_DIRECTORYPAGE_TEXT_TOP "KeyUp goes in this folder. To update a KeyUp you already have, choose its folder."
 !endif
+Var Auto
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfAuto
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckFolder
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfAuto
 !define MUI_FINISHPAGE_RUN "$INSTDIR\KeyUp.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Start KeyUp"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
+
+Function .onInit
+  StrCpy $Auto 0
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/AUTO" $1
+  ${If} ${Errors}
+    Return
+  ${EndIf}
+  StrCpy $Auto 1
+  ${IfNot} ${FileExists} "$INSTDIR\resources\models\*.*"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "There is no KeyUp in $INSTDIR."
+    Abort
+  ${EndIf}
+  ; KeyUp is closing: up to half a minute.
+  StrCpy $2 0
+  ${Do}
+    ClearErrors
+    FileOpen $0 "$INSTDIR\KeyUp.exe" a
+    ${IfNot} ${Errors}
+      FileClose $0
+      Return
+    ${EndIf}
+    Sleep 250
+    IntOp $2 $2 + 1
+  ${LoopUntil} $2 > 120
+  MessageBox MB_OK|MB_ICONEXCLAMATION "KeyUp is still running, or its folder can't be written to. Close KeyUp, and then start it and update again."
+  Abort
+FunctionEnd
+
+Function SkipIfAuto
+  ${If} $Auto == 1
+    Abort
+  ${EndIf}
+FunctionEnd
 
 ; An update needs the rest of KeyUp to be there, and KeyUp must not run.
 Function CheckFolder
@@ -87,6 +129,9 @@ Function CheckFolder
 FunctionEnd
 
 Section "KeyUp"
+  ${If} $Auto == 1
+    SetAutoClose true
+  ${EndIf}
   ; What is no longer in KeyUp must not stay behind: an old scenario that does
   ; not fit the new version keeps KeyUp from starting.
   RMDir /r "$INSTDIR\resources\scenarios"
@@ -113,6 +158,9 @@ Section "KeyUp"
   SetOutPath "$INSTDIR"
   CreateShortcut "$SMPROGRAMS\KeyUp.lnk" "$INSTDIR\KeyUp.exe"
   CreateShortcut "$DESKTOP\KeyUp.lnk" "$INSTDIR\KeyUp.exe"
+  ${If} $Auto == 1
+    Exec '"$INSTDIR\KeyUp.exe"'
+  ${EndIf}
 SectionEnd
 
 Section "Uninstall"

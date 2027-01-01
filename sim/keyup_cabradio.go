@@ -1708,7 +1708,8 @@ func (s *Sim) cabPreferredHint(cab *KeyUpCab, ac *Aircraft, rwy string) {
 		return
 	}
 	c.Told["PREF"] = s.State.SimTime
-	s.cabHint(cab, ac, fmt.Sprintf("%s: the %s departure (%s) normally goes from runway %s", ac.ADSBCallsign, ac.SID, c.Fix, want))
+	s.cabHint(cab, ac, fmt.Sprintf("%s: the %s departure (%s) normally goes from runway %s in %s flow", ac.ADSBCallsign, ac.SID, c.Fix, want,
+		util.Select(cab.North, "north", "south")))
 }
 
 // cabNextGround is the ground an aircraft is sent to: the one whose part it

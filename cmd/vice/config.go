@@ -112,6 +112,11 @@ type Config struct {
 	// Windows absent from the set are pinned by default.
 	UnpinnedWindows map[string]struct{}
 
+	// KeyUpNoUpdateCheck is set by who does not want KeyUp to look for a new
+	// version when it starts; KeyUpUpdated is the release last installed by
+	// it, and the commit it was installed over (keyup_update.go).
+	KeyUpNoUpdateCheck bool
+	KeyUpUpdated       string
 	// KeyUpFlightPlanWindowPos is where the KeyUp flight plan window was
 	// last; it stays there, also after it is closed.
 	KeyUpFlightPlanWindowPos [2]float32

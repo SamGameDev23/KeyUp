@@ -660,9 +660,15 @@ func runGUI(config *Config, configErr error, lg *log.Logger) error {
 		)
 	}()
 
+	update := keyUpLookForUpdate(config, lg) // KeyUp
 	plat, render = initPlatformAndRenderer(config, lg)
 
 	uiInit(render, plat, config, lg)
+
+	// KeyUp: a small window first if there is a new version.
+	if update != nil && update.run(config, plat, lg) {
+		return nil
+	}
 
 	if err := syncResources(gui.NewSyncUI(plat, ui.font)); err != nil {
 		ShowFatalErrorDialog(render, plat, lg, "Error syncing resources: %v", err)

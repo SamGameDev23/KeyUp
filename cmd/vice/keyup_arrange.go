@@ -115,9 +115,11 @@ type arrangeState struct {
 	off   imgui.Vec2
 	moved bool
 
-	name string // of the layout
-	note string
-	help string // what a drag does now
+	name      string // of the layout
+	noName    bool   // one tried to go on without
+	focusName bool
+	note      string
+	help      string // what a drag does now
 }
 
 var keyUpArrange arrangeState
@@ -229,8 +231,8 @@ func (a *arrangeState) draw(mgr *client.ConnectionManager, c *client.ControlClie
 	scale := math32Clamp(min(size.X/1440, size.Y/900), 0.62, 1.7)
 	u := &lobbyScreen{dl: imgui.WindowDrawList(), o: pos, s: scale, w: size.X / scale, h: size.Y / scale, mouse: imgui.MousePos(), frozen: hasActiveModalDialogs()}
 
-	w := min(u.w-56, 1420)
-	x := (u.w - w) / 2
+	const margin = 40 // the title, the name and the buttons are in the corners
+	w, x := u.w-2*margin, float32(margin)
 	if a.choosing {
 		w = min(w, 1280)
 		a.chooseLayout(u, p, (u.w-w)/2, w)
@@ -246,26 +248,28 @@ func (a *arrangeState) draw(mgr *client.ConnectionManager, c *client.ControlClie
 
 	const listW, top = 222, 120
 	rx, rw := x+listW+30, w-listW-30
-	cards := a.cards(u, p, rx, top+108, rw, u.h-top-108-206)
+	cards := a.cards(u, p, rx, top+108, rw, u.h-top-108-190)
 	a.presets(u, cards, rx, top)
 
 	// All of it below is one large button, so that a drag can begin in the
 	// list and end on a monitor.
 	a.help = ""
 	a.list(u, x, top, listW, u.h-top-88)
-	a.preview(u, cards, x, top, listW)
+	// What is under the monitors first: the area to drag in goes around all of
+	// them, and with one that is taller it is over the buttons of the others.
 	a.below(u, p, cards)
+	a.preview(u, cards, x, top, listW)
 
 	help := a.help
 	if help == "" {
-		help = "Drag a display or a window from the left to a monitor. Drag one that is there to move it, and an edge to change its size."
+		help = "Drag a display from the left to a monitor. Drag one that is there to move it, or an edge to resize it."
 	}
-	u.text(rx+rw/2, u.h-104, 15, a.help != "", util2(a.help != "", lobbyWhite, lobbyGrey), help, 0.5)
+	by, bx := u.h-82, x
+	u.text(u.w/2, by+22, 15, a.help != "", util2(a.help != "", lobbyWhite, lobbyGrey), help, 0.5)
 
 	// The buttons.
-	by, bx := u.h-66, x
 	if len(d.saved.Layouts) > 0 {
-		if u.button(bx, by, 160, 44, 16, "Other layouts...", lobbyPlain) {
+		if u.button(bx, by, 160, 44, 16, "Other profiles...", lobbyPlain) {
 			d.save()
 			a.choosing = true
 		}
@@ -288,6 +292,8 @@ func (a *arrangeState) draw(mgr *client.ConnectionManager, c *client.ControlClie
 	finished := u.button(x+w-170, by, 170, 44, 18, label, lobbyMain)
 	if !a.first && u.button(x+w-170-142, by, 130, 44, 16, "Cancel", lobbyPlain) {
 		a.cancel()
+	} else if finished && strings.TrimSpace(a.name) == "" {
+		a.noName, a.focusName = true, true
 	} else if finished {
 		a.done()
 	}

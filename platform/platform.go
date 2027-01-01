@@ -93,6 +93,11 @@ type Window interface {
 	// GetAllMonitorNames.
 	KeyUpMonitors() []KeyUpMonitor
 
+	// KeyUpSmallWindow makes the window a small one of a fixed size in the
+	// middle of its monitor, until EnableFullScreen is called, and returns
+	// the scale of what is drawn in it.
+	KeyUpSmallWindow(width, height int) float32
+
 	// KeyUpFocusMoved reports whether the keyboard just went from one of
 	// the application's windows to another. A key that is held then counts
 	// as released until it repeats.
