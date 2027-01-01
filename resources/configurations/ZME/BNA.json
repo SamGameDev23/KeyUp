@@ -41,9 +41,24 @@
       "radio_name": "Nashville Approach"
     },
     "1T": {
-      "callsign": "BNA_TWR",
+      "callsign": "BNA_1_TWR",
       "frequency": 118600,
       "radio_name": "Nashville Tower"
+    },
+    "2T": {
+      "callsign": "BNA_2_TWR",
+      "frequency": 132350,
+      "radio_name": "Nashville Tower"
+    },
+    "1L": {
+      "callsign": "BNA_GND",
+      "frequency": 121900,
+      "radio_name": "Nashville Ground"
+    },
+    "1I": {
+      "callsign": "BNA_DEL",
+      "frequency": 126050,
+      "radio_name": "Nashville Clearance"
     }
   },
   "facility_adaptations": {
@@ -104,12 +119,7 @@
           "1M5": "1S",
           "3M7": "1S"
         },
-        "default_consolidation": {
-          "1X": ["1W", "1E", "1Y", "1G"],
-          "1W": ["1B"],
-          "1E": ["1F"],
-          "1Y": ["1S"]
-        }
+        "default_consolidation": { "1X": ["1W", "1Y", "1G"], "1W": ["1B"], "1Y": ["1E", "1S"], "1E": ["1F"] }
       },
       "FIN": {
         "inbound_assignments": {
@@ -156,6 +166,101 @@
         },
         "default_consolidation": {
           "1B": ["1F"]
+        }
+      },
+      "CAB": {
+        "inbound_assignments": {},
+        "departure_assignments": {
+          "KBNA": "1X",
+          "KBNA/DRURY5": "1X",
+          "KBNA/DANLS5": "1X",
+          "KBNA/PARDN5": "1X",
+          "KBNA/GDOGG4": "1X",
+          "KBNA/KRSTA4": "1X",
+          "KBNA/TIPPN5": "1Y",
+          "KBNA/FLAME5": "1Y",
+          "KBNA/CHADM5": "1Y",
+          "KBNA/TAZMO5": "1Y"
+        },
+        "default_consolidation": {
+          "1T": ["2T", "1L"]
+        }
+      },
+      "TWR": {
+        "inbound_assignments": {},
+        "departure_assignments": {
+          "KBNA": "1X",
+          "KBNA/DRURY5": "1X",
+          "KBNA/DANLS5": "1X",
+          "KBNA/PARDN5": "1X",
+          "KBNA/GDOGG4": "1X",
+          "KBNA/KRSTA4": "1X",
+          "KBNA/TIPPN5": "1Y",
+          "KBNA/FLAME5": "1Y",
+          "KBNA/CHADM5": "1Y",
+          "KBNA/TAZMO5": "1Y"
+        },
+        "default_consolidation": {
+          "1T": ["2T"]
+        }
+      },
+      "GND": {
+        "inbound_assignments": {},
+        "departure_assignments": {
+          "KBNA": "1X",
+          "KBNA/DRURY5": "1X",
+          "KBNA/DANLS5": "1X",
+          "KBNA/PARDN5": "1X",
+          "KBNA/GDOGG4": "1X",
+          "KBNA/KRSTA4": "1X",
+          "KBNA/TIPPN5": "1Y",
+          "KBNA/FLAME5": "1Y",
+          "KBNA/CHADM5": "1Y",
+          "KBNA/TAZMO5": "1Y"
+        },
+        "default_consolidation": {
+          "1L": []
+        }
+      },
+      "TAC": {
+        "inbound_assignments": {
+          "CHSNE.N": "1W",
+          "CHSNE.NC": "1W",
+          "CHSNE.S": "1W",
+          "RYYMN.N": "1W",
+          "RYYMN.NC": "1W",
+          "RYYMN.S": "1W",
+          "PASLY.N": "1E",
+          "PASLY.S": "1E",
+          "SWFFT.N": "1E",
+          "SWFFT.S": "1E"
+        },
+        "departure_assignments": {
+          "KBNA": "1X",
+          "KBNA/DRURY5": "1X",
+          "KBNA/DANLS5": "1X",
+          "KBNA/PARDN5": "1X",
+          "KBNA/GDOGG4": "1X",
+          "KBNA/KRSTA4": "1X",
+          "KBNA/TIPPN5": "1Y",
+          "KBNA/FLAME5": "1Y",
+          "KBNA/CHADM5": "1Y",
+          "KBNA/TAZMO5": "1Y",
+          "KJWN": "1G",
+          "M91": "1G",
+          "KMQY": "1S",
+          "KMBT": "1S",
+          "KXNX": "1S",
+          "M54": "1S",
+          "1M5": "1S",
+          "3M7": "1S"
+        },
+        "default_consolidation": {
+          "1X": ["1W", "1Y", "1G", "1T"],
+          "1W": ["1B"],
+          "1Y": ["1E", "1S"],
+          "1E": ["1F"],
+          "1T": ["2T", "1L"]
         }
       }
     },

@@ -5308,7 +5308,6 @@
       }
     },
     "KLNC": {
-      "hold_for_release": true,
       "approaches": {
         "R31": {
           "cifp_id": "R31"
@@ -7691,6 +7690,7 @@
       }
     },
     "KGVT": {
+      "tower_hours": "0730-1600 MON-FRI",
       "vfr": {
         "random_routes": {
           "rate": 1,

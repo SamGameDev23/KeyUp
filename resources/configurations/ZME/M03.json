@@ -49,6 +49,26 @@
       "callsign": "MEM_3_TWR",
       "frequency": 118300,
       "radio_name": "Memphis Tower"
+    },
+    "1D": {
+      "callsign": "MEM_DEL",
+      "frequency": 125200,
+      "radio_name": "Memphis Clearance"
+    },
+    "1G": {
+      "callsign": "MEM_1_GND",
+      "frequency": 121650,
+      "radio_name": "Memphis Ground"
+    },
+    "3G": {
+      "callsign": "MEM_3_GND",
+      "frequency": 121000,
+      "radio_name": "Memphis Ground"
+    },
+    "2G": {
+      "callsign": "MEM_2_GND",
+      "frequency": 121900,
+      "radio_name": "Memphis Ground"
     }
   },
   "facility_adaptations": {
@@ -116,11 +136,49 @@
           "M41": "1V",
           "2M8": "1V"
         },
-        "default_consolidation": {
-          "1E": ["1W", "1F", "1A"],
-          "1A": ["1V"],
-          "1F": ["1M", "1N"]
-        }
+        "default_consolidation": { "1E": ["1W", "1V", "1F", "1N"], "1W": ["1A"], "1F": ["1M"] }
+      },
+      "NTA": {
+        "inbound_assignments": {
+          "BLUZZ.N": "1E",
+          "BLUZZ.S": "1E",
+          "VANZE.N": "1E",
+          "VANZE.S": "1E",
+          "BRBBQ.N": "1W",
+          "BRBBQ.S": "1W",
+          "HOBRK.N": "1W",
+          "HOBRK.S": "1W",
+          "DAWGG.N": "1W",
+          "DAWGG.S": "1W",
+          "WLDER.N": "1E",
+          "WLDER.S": "1E",
+          "MONAA": "1E",
+          "CONDR": "1W"
+        },
+        "departure_assignments": {
+          "KMEM": "1A",
+          "KMEM/PIEPE6": "1A",
+          "KMEM/CHLDR5": "1A",
+          "KMEM/DUCKZ5": "1A",
+          "KMEM/ZUMIT5": "1A",
+          "KMEM/JTEEE5": "1A",
+          "KMEM/SELPH7": "1V",
+          "KMEM/CRSON7": "1V",
+          "KMEM/GOETZ7": "1V",
+          "KMEM/AZONE7": "1V",
+          "KMEM/BBKNG7": "1V",
+          "KOLV": "1N",
+          "KNQA": "1V",
+          "KAWM": "1N",
+          "KUTA": "1A",
+          "7M4": "1A",
+          "M01": "1A",
+          "KFYE": "1V",
+          "M04": "1V",
+          "M41": "1V",
+          "2M8": "1V"
+        },
+        "default_consolidation": { "1E": ["1W", "1V", "1F", "1N", "2T"], "1W": ["1A"], "1F": ["1M"], "2T": ["1T", "2G"], "1T": ["3T"], "2G": ["1G"], "1G": ["3G"] }
       },
       "N09": {
         "inbound_assignments": {
@@ -162,11 +220,7 @@
           "M41": "1V",
           "2M8": "1V"
         },
-        "default_consolidation": {
-          "1E": ["1W", "1F", "1A"],
-          "1A": ["1V"],
-          "1F": ["1M", "1N"]
-        }
+        "default_consolidation": { "1E": ["1W", "1V", "1F", "1N"], "1W": ["1A"], "1F": ["1M"] }
       },
       "S27": {
         "inbound_assignments": {
@@ -208,11 +262,49 @@
           "M41": "1V",
           "2M8": "1V"
         },
-        "default_consolidation": {
-          "1E": ["1W", "1F", "1A"],
-          "1A": ["1V"],
-          "1F": ["1M", "1N"]
-        }
+        "default_consolidation": { "1E": ["1W", "1V", "1F", "1N"], "1W": ["1A"], "1F": ["1M"] }
+      },
+      "STA": {
+        "inbound_assignments": {
+          "BLUZZ.N": "1E",
+          "BLUZZ.S": "1E",
+          "VANZE.N": "1E",
+          "VANZE.S": "1E",
+          "BRBBQ.N": "1W",
+          "BRBBQ.S": "1W",
+          "HOBRK.N": "1W",
+          "HOBRK.S": "1W",
+          "DAWGG.N": "1W",
+          "DAWGG.S": "1W",
+          "WLDER.N": "1E",
+          "WLDER.S": "1E",
+          "MONAA": "1E",
+          "CONDR": "1W"
+        },
+        "departure_assignments": {
+          "KMEM": "1A",
+          "KMEM/PIEPE6": "1A",
+          "KMEM/CHLDR5": "1A",
+          "KMEM/DUCKZ5": "1A",
+          "KMEM/ZUMIT5": "1A",
+          "KMEM/JTEEE5": "1A",
+          "KMEM/SELPH7": "1V",
+          "KMEM/CRSON7": "1V",
+          "KMEM/GOETZ7": "1V",
+          "KMEM/AZONE7": "1V",
+          "KMEM/BBKNG7": "1V",
+          "KOLV": "1N",
+          "KNQA": "1V",
+          "KAWM": "1N",
+          "KUTA": "1A",
+          "7M4": "1A",
+          "M01": "1A",
+          "KFYE": "1V",
+          "M04": "1V",
+          "M41": "1V",
+          "2M8": "1V"
+        },
+        "default_consolidation": { "1E": ["1W", "1V", "1F", "1N", "2T"], "1W": ["1A"], "1F": ["1M"], "2T": ["1T", "2G"], "1T": ["3T"], "2G": ["1G"], "1G": ["3G"] }
       },
       "FIN": {
         "inbound_assignments": {
@@ -261,12 +353,102 @@
         "default_consolidation": {
           "1F": ["1M", "1N"]
         }
+      },
+      "CAB": {
+        "inbound_assignments": {},
+        "departure_assignments": {
+          "KMEM": "1A",
+          "KMEM/PIEPE6": "1A",
+          "KMEM/CHLDR5": "1A",
+          "KMEM/DUCKZ5": "1A",
+          "KMEM/ZUMIT5": "1A",
+          "KMEM/JTEEE5": "1A",
+          "KMEM/SELPH7": "1V",
+          "KMEM/CRSON7": "1V",
+          "KMEM/GOETZ7": "1V",
+          "KMEM/AZONE7": "1V",
+          "KMEM/BBKNG7": "1V"
+        },
+        "default_consolidation": { "2T": ["1T", "2G"], "1T": ["3T"], "2G": ["1G"], "1G": ["3G"] }
+      },
+      "TWR": {
+        "inbound_assignments": {},
+        "departure_assignments": {
+          "KMEM": "1A",
+          "KMEM/PIEPE6": "1A",
+          "KMEM/CHLDR5": "1A",
+          "KMEM/DUCKZ5": "1A",
+          "KMEM/ZUMIT5": "1A",
+          "KMEM/JTEEE5": "1A",
+          "KMEM/SELPH7": "1V",
+          "KMEM/CRSON7": "1V",
+          "KMEM/GOETZ7": "1V",
+          "KMEM/AZONE7": "1V",
+          "KMEM/BBKNG7": "1V"
+        },
+        "default_consolidation": { "2T": ["1T"], "1T": ["3T"] }
+      },
+      "GND": {
+        "inbound_assignments": {},
+        "departure_assignments": {
+          "KMEM": "1A",
+          "KMEM/PIEPE6": "1A",
+          "KMEM/CHLDR5": "1A",
+          "KMEM/DUCKZ5": "1A",
+          "KMEM/ZUMIT5": "1A",
+          "KMEM/JTEEE5": "1A",
+          "KMEM/SELPH7": "1V",
+          "KMEM/CRSON7": "1V",
+          "KMEM/GOETZ7": "1V",
+          "KMEM/AZONE7": "1V",
+          "KMEM/BBKNG7": "1V"
+        },
+        "default_consolidation": { "2G": ["1G"], "1G": ["3G"] }
       }
     },
     "center": "N035.02.58.68,W089.58.53.71",
     "range": 50,
     "video_map_file": "videomaps/ZME-stars.mappack",
     "areas": {
+      "2": {
+        "default_airport": "KMEM",
+        "video_maps": [
+          "M03_NORTH",
+          "M03_SOUTH",
+          "M03_36C FINAL",
+          "M03_18C FINAL",
+          "M03_CLASS B AIRSPACE",
+          "M03_EMERGENCY OBSTRUCTION",
+          "M03_GPS NE",
+          "M03_GPS NW",
+          "M03_GPS SE",
+          "M03_GPS SW",
+          "M03_MVA",
+          "M03_RNAV DAY",
+          "M03_RNAV MID",
+          "M03_9-27 FINAL BOXES",
+          "M03_AWM",
+          "M03_FINAL MONITOR",
+          "M03_GPS APPROACHES",
+          "M03_MID STAR",
+          "M03_JET AIRWAYS",
+          "M03_IR ROUTES",
+          "M03_HELIPORTS",
+          "M03_NORTH STAR",
+          "M03_NQA",
+          "M03_OLV",
+          "M03_PRIVATE AIRPORTS",
+          "M03_SATELLITE",
+          "M03_SOUTH STAR",
+          "M03_VICTOR AIRWAYS",
+          "M03_ARTCC BOUNDARY",
+          "M03_ZME HOLDING PROTECTION",
+          "",
+          "M03_TWR CLASS B",
+          "M03_DP NORTH",
+          "M03_DP SOUTH"
+        ]
+      },
       "1": {
         "default_airport": "KMEM",
         "video_maps": [

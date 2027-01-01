@@ -86,6 +86,7 @@
       }
     },
     "KXMR": {
+      "tower_hours": "24 MON-FRI",
       "vfr": {
         "random_routes": {
           "rate": 10
@@ -2050,8 +2051,7 @@
         "ASTOR.P": "Prop",
         "KDAB": "Inter"
       },
-      "tower_list": 4,
-      "hold_for_release": true
+      "tower_list": 4
     }
   },
   "inbound_flows": {

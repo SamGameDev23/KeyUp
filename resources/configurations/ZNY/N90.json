@@ -7,7 +7,7 @@
     },
     "1F": {
       "callsign": "LGA_F_APP",
-      "frequency": 134950,
+      "frequency": 134900,
       "radio_name": "New York Approach"
     },
     "1L": {
@@ -307,7 +307,8 @@
           "KJPX": "3I",
           "KOXC": "3Z",
           "KPOU": "5H",
-          "KSWF": "5H"
+          "KSWF": "5H",
+          "KHWV": "3I"
         },
         "default_consolidation": {
           "4P": ["4A", "4M", "4N", "4Q", "4U", "4W"],
@@ -964,7 +965,8 @@
         },
         "inbound_assignments": {
           "VADDR1": "1V",
-          "Finals-EMPYR-ILS22/D13-R": "1F"
+          "Finals-EMPYR-ILS22/D13-R": "1F",
+          "Finals-EMPYR-ILS22/D31-L": "1F"
         },
         "default_consolidation": {
           "1V": ["1F"]
@@ -1136,14 +1138,18 @@
           "Intra-TRACON Via MAD": "3O",
           "LOVES1": "3R",
           "NELIE4": "3B",
-          "SARDI1": "3H"
+          "SARDI1": "3H",
+          "(ISP) HFD T216 SALEM CCC": "3B",
+          "(ISP) SEY ORCHA CCC": "3B",
+          "(ISP) T303 BELTT": "3O"
         },
         "departure_assignments": {
           "KHVN": "3H",
           "KISP": "3H",
           "KBDR": "3Z",
           "KFOK": "3I",
-          "KOXC": "3Z"
+          "KOXC": "3Z",
+          "KHWV": "3I"
         },
         "default_consolidation": {
           "3B": ["3I"],
@@ -1708,11 +1714,11 @@
         },
         "2": {
           "ranges": ["0501-0577"],
-          "backup_pool_list": "234"
+          "backup_pool_list": "134"
         },
         "3": {
           "ranges": ["0601-0677"],
-          "backup_pool_list": "234"
+          "backup_pool_list": "124"
         },
         "4": {
           "ranges": ["0701-0777"],

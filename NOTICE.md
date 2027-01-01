@@ -35,96 +35,135 @@ While controlling, all of Pixabay: music by Dmitrii Kolesnikov (the_mountain;
 
 ## Changes made in KeyUp (most recent first)
 
-- 2026-12-08: The main window shows the KeyUp icon (platform/glfw). On the
-  ground, "IFR cancellation received" (with "frequency change approved") is
-  all the pilot needs (7110.65 5-1-9: radar service ends with the landing);
-  "squawk VFR" heard alone after an airborne cancellation counts as "radar
-  service terminated". The coach's facility check is less strict and uses
-  the same name as the pilot; "affirmative, you're talking to Nashville
-  Approach" gets a roger. "We have the weather at Murfreesboro".
-- 2026-12-08: Placeholder KeyUp icon (a radar antenna patch) in place of the
-  vice icon: cmd/vice/icons/windows/*.png, cmd/vice/icons/generic/*.png, source
-  cmd/vice/icons/generic/keyup-icon.svg.
-- 2026-12-08: Windows (Settings, Messages, Launch Control and the rest) stay
-  inside the main window as in CRC; one dragged outside it becomes its own
-  window without a taskbar button (cmd/vice/ui.go). A pilot who asked for
-  the purpose of a vector acknowledges the answer ("vector for spacing")
-  (speech/stt/phraseology_lateral.go).
-- 2026-12-08: KeyUp coach (sim/keyup_coach.go, hooked into
-  sim/command_run.go): for spoken transmissions, the pilot asks about what
-  was left out and a hint is posted: the purpose of the first vector off the
-  route (7110.65 5-6-2), the facility name on the first transmission to an
-  aircraft (2-4-8), and for an approach clearance on a vector the position
-  from a fix on the final approach course and an altitude until established
-  (5-9-4). The question comes at the end of the full readback, after the
-  callsign (sim/radio.go).
-- 2026-12-08: An IFR arrival to an airport without a tower that is close in
-  and not yet released asks to switch to advisory, not to tower. An aircraft
-  on the ground waiting to cancel IFR is no longer shown on the scope (below
-  radar coverage) but can still be answered (sim/state.go, stars/radar.go). A
-  go-around before the cancellation starts the arrival over
-  (sim/goaround.go). The abbreviated callsign pilots use is "November" and
-  the last three.
-- 2026-12-08: RNAV approaches with a hold in lieu of a procedure turn at an
-  initial approach fix that no other one feeds are treated as having a TAA
-  straight-in area: an aircraft that comes to the fix from within 90 degrees
-  of the final course does not fly the hold (aviation/db/keyup_taa.go,
-  aviation/db/arinc424_procs.go).
-- 2026-12-08: "Advise when you have the weather and approach request": the
-  pilot calls back with the weather and an approach request (or has it
-  already). A pilot released to the advisory frequency in VMC may cancel IFR
-  right away in the readback; one that cancels in the air says so. The
-  readback of "radar service terminated" always includes "squawk VFR". "November"
-  and the last three characters are understood as an abbreviated callsign,
-  and once the controller has abbreviated a GA callsign the pilot uses the
-  abbreviated form when calling too (AIM 4-2-4). Files: sim/radio.go,
-  speech/intent_clearance.go, speech/telephony.go, speech/stt/context.go.
-- 2026-12-08: In STARS, the Delete key followed by a click on an aircraft
-  deletes it (stars/commands.go). Arrivals to an airport other than the
-  facility's own say where they are landing when they check in ("at six
-  thousand, inbound Portland").
-  Asked for their approach request, pilots ask for an ILS or RNAV approach
-  more often and a visual about one time in six (sim/approach.go).
-  The SSA altimeter list shows an airport without a weather report of its
-  own with the altimeter setting of the nearest airport that has one
-  (stars/keyup_ssa.go, stars/ssa.go).
-- 2026-12-08: Flight plan window laid out like CRC's Flight Plan Editor
-  (cmd/vice/keyup_fpwindow.go, scope/keyup_fpwindow.go,
-  sim/keyup_flightplan.go; hooks in sim/flightplan.go, stars/commands.go,
-  cmd/vice/ui.go and cmd/vice/config.go). Ctrl+click on a track opens it:
-  AID, CID and BCN are shown, the button next to BCN gives the plan a new
-  beacon code; TYP, EQ, DEP, DEST, SPD, ALT ("VFR/045" for VFR), RTE and RMK
-  can be edited, values centered as in CRC. Amend (or Enter) changes the
-  flight plan (the strip) only; an aircraft without one gets an empty plan
-  that Create makes as it is, with a beacon code. IFR arrivals whose plan
-  only has "/. STAR" are shown a made-up route (VORs between the airports,
-  the entry fix, the STAR) and a cruise altitude for their type and
-  distance by the hemispheric rule instead of the altitude they come in at;
-  plans without an equipment suffix show one by aircraft type. Fields take
-  only what CRC takes (ALT: three digits, or VFR/ and three digits), and a
-  new destination also changes the arrival's destination in its datablock.
-  One window,
-  resizable, whose position and size are kept. Ctrl+click no longer
-  highlights a track (the middle button still does), and the aircraft
-  information box shown while paused is removed. FlightPlan has a Remarks
-  field and FlightPlanSpecifier sets the departure and arrival airports,
-  cruise speed, route and remarks.
-- 2026-12-09: IFR departures from airports without a tower, as in a ZME
-  OTS (sim/keyup_departure.go; hooks in sim/keyup_uncontrolled.go,
-  sim/spawn_departures.go, sim/radio.go, sim/state.go, sim/keyup_coach.go,
-  speech/stt/phraseology_keyup.go and phraseology_radio.go). A departure
-  held for release asks for its IFR clearance on the ground instead of
-  appearing in a list. "Clearance on request", the clearance (cleared to,
-  as filed / radar vectors / direct, maintain, departure frequency,
-  squawk, hold for release), "advise ready", the pilot's ready call with
-  the runway, the release with the void time and "upon entering
-  controlled airspace fly heading", and the airborne call are spoken and
-  read back; the pilot asks for what a clearance leaves out of CRAFT and
-  for a missing void time. "Radar contact" is a command (RCT).
-- 2026-12-09: Top-down mode (Ctrl+T, stars/keyup_tdm.go, platform/keymouse.go,
-  stars/commands.go, stars/radar.go) shows those departures on the ground;
-  Ctrl+Shift+click on a target starts a track, with a waiting flight plan
-  of the same ACID if there is one.
+- 2027-01-01, later: Nashville tower and ground, and more of the ground.
+  - Eight scenarios for Nashville (KBNA TWR + GND, Tower, Ground and TRACON +
+    ATCT, South and North; resources/scenarios/bna.json,
+    resources/configurations/ZME/BNA.json) with the airport's taxiways, hold
+    lines, ramps and gates (resources/surface/KBNA.json, drawn from vZME's
+    video maps and the FAA airport diagram). What differs per airport is in
+    sim/keyup_cabairport.go. Nashville has a SAID in the place of the ASDE-X
+    (cmd/vice/keyup_asdex.go, keyup_displays.go, keyup_safetylogic.go).
+  - RNAV off the ground: "RNAV to FRNCS, runway 2L, cleared for takeoff"
+    (speech/stt/phraseology_tower.go, sim/keyup_cabradio.go,
+    sim/keyup_cabcoach.go). Pushback with the nose or the tail to a side,
+    give way, behind and follow (sim/keyup_cabground.go). Helicopters leave
+    from and land at a ramp at their own risk.
+  - VFR arrivals come in on 1200 and get their code from the controller
+    (sim/keyup_cabstate.go, sim/nas.go). Mostly airliners, limits on what
+    waits and on the pattern (sim/keyup_cab.go, sim/keyup_cabflights.go,
+    resources/scenarios/m03.json); tower scenarios start in good weather.
+  - A TRACON's scope opens without video maps the first time, and keeps its
+    maps, center and range after that (stars/prefs.go).
+  - From vice after release 0.15.5, as they were: the scenarios and
+    configurations a80, btv, chs, cid, cos, d10, dab, eug, hsv, ilm, jax, l30,
+    lex, m98, m98_historic, mfr, orf, p50, pct shd, san, sav, sct, zlae, zlcc,
+    zmawsc, BGR, COS, D01 and CHS; faster decoding of speech
+    (speech/stt/decode.go, grammar.go, transcriber.go), "+" entries of ATPA
+    scratchpads, checks of beacon code pools, less memory for departure
+    routes, traces compressed once, and starting from a terminal on macOS.
+    "expect_runway" and "tower_hours" of newer scenarios are read
+    (aviation/arrival.go, aviation/airport.go).
+
+- 2027-01-01: Positions, playing together, and the TRACON with its tower.
+  - The TRACON and the tower of Memphis in one sim (KMEM TRACON + ATCT North
+    and South; resources/scenarios/m03.json,
+    resources/configurations/ZME/M03.json): arrivals of the TRACON land and
+    taxi in, departures of the tower go to the TRACON, and go-arounds go back
+    (sim/keyup_cabtracon.go). A third ground position at Memphis.
+  - The computer can work a whole layer, TRACON, tower or ground: taxi routes
+    that are planned so that the aircraft do not meet (sim/keyup_cabplan.go,
+    keyup_cabai.go, keyup_cabground.go), and wake turbulence on the runways
+    (sim/keyup_cabwake.go).
+  - A screen to pick positions, with the order of consolidation of the SOPs
+    and a map of the sectors or of the airport (cmd/vice/keyup_multi.go,
+    keyup_lobbymap.go; resources/lobby, drawn from the video maps and the
+    SOPs of vZME; sim/keyup_multi.go).
+  - Playing together in place of vice's own screens for that: one hosts and
+    the others join with the host's address and port, or with a code by a
+    relay (server/keyup_lobby.go, keyup_host.go, client/keyup_lobby.go,
+    cmd/keyuprelay). Requests to hand positions over, observers, positions
+    that go to the host when somebody leaves. The server of a sim of one's
+    own is only reachable from the computer itself (server/server.go,
+    http.go); what friends can call is limited to the game.
+  - Changed for the above: client/client.go, connectmgr.go,
+    server/dispatcher.go, manager.go, session.go, sim/schedule.go, pattern.go,
+    spawn_vfr.go, sim.go, stars/prefs.go and cmd/vice/ui.go, dialogs.go,
+    simconfig.go and config.go.
+
+- 2026-12-31: Memphis tower and ground, the first version.
+  - Six scenarios (KMEM TWR + GND, Tower and Ground, North and South;
+    resources/scenarios/m03.json, resources/configurations/ZME/M03.json) with
+    the airport's taxiways, runways and parking positions
+    (resources/surface/KMEM.json, sim/keyup_surface.go). Aircraft park, push
+    back, taxi, hold short, cross, take off, fly the pattern, land and exit
+    (sim/keyup_cab*.go, with hooks in sim/aircraft.go, sim/launch_config.go,
+    sim/nas.go, sim/radio.go, sim/sim.go, sim/spawn.go, sim/state.go and
+    sim/update.go). Where historical flights are available the traffic is what
+    really flew, with the routes filed. The position that the controller does
+    not work is played by the sim.
+  - Displays as in CRC (cmd/vice/keyup_displays.go, keyup_asdex.go,
+    keyup_asdexfont.go, keyup_towercab.go, keyup_cabcommon.go,
+    keyup_cabtiles.go, keyup_safetylogic.go; scope/keyup_pane.go;
+    renderer/keyup_copy.go and renderer/ogl21/keyup_copy.go): ASDE-X with
+    hold bars and safety logic, the tower cab, a tower STARS
+    (stars/keyup_tower.go), in windows with tabs. The tower cab's imagery is
+    fetched while it is shown and is not part of KeyUp.
+    A new airport starts with its main display alone, as a new profile in CRC;
+    other windows and tabs can be added, and setups of them can be
+    saved under a name. The ASDE-X's text is a font of KeyUp's own, drawn from
+    lines (keyup_asdexfont.go).
+  - The words of ground and local control
+    (speech/stt/phraseology_tower.go) and of the landline between ground,
+    local and departure (client/keyup_cabline.go, sim/keyup_cabline.go).
+  - The coach for ground and tower (sim/keyup_cabcoach.go): head to head,
+    collisions, an occupied runway, separation in the air, runway crossings
+    that were not coordinated, and taxi routes that do not work. The panel of
+    a loss of separation shows these as well (cmd/vice/keyup_los.go).
+  - Autotrack can be turned off per airport (cmd/vice/keyup_newsim.go,
+    sim/nas.go); the controller list has the Memphis tower apart from the
+    TRACON.
+  - From vice after release 0.15.5, taken over by hand or as they were:
+    straight-in visual approaches to runways without an approach, fixes of
+    turn prediction and turn directions, holds in wind, crossings after an
+    approach clearance, descend via with an except altitude, VFR routes near
+    the field, malformed historical callsigns, callsign mix-ups at most every
+    two minutes, runway transitions, ERAM route lines, geomaps and altimeters,
+    and the scenarios, facility configurations, routes and FAA data that the
+    vice contributors updated, FSM (Jake) among them. Fields that need newer
+    vice code were left out.
+
+- 2026-12-21: Fixes after Sam's 21-12 sessions, and a clean-up.
+  - "Correction" naming another aircraft no longer undoes the previous
+    transmission (sim/command_run.go): that pilot read it back and flies it.
+    An arrival stayed at 7,000 after "descend and maintain 4,000" because a
+    later "correction, November 6JU, contact tower" silently undid it. Only
+    an explicit retraction ("disregard", "that was not for you",
+    "negative, that was for ...") undoes it; the decoder marks those
+    ROLLBACK (speech/stt/transcriber.go), and the messages window says
+    which aircraft's instruction was cancelled.
+  - Finals scenarios: an arrival that comes from another approach position
+    of the TRACON (the virtual ARW/ARE) has the altimeter setting already;
+    no hint (sim/keyup_altimeter.go, hook in sim/radio.go).
+  - Loss of separation: visual approaches to parallel runways 2,500 ft or
+    more apart need only that the targets don't touch once both aircraft
+    are on an intercept of their own extended centerline of 30 degrees or
+    less, one cleared for a visual and the other for a visual or an
+    instrument approach (7110.65 7-4-4; sim/keyup_separation.go).
+  - BNA and M03 scenarios: each satellite has its own short list of
+    departures (one per destination, no copies of one big list), no
+    traffic_routes at the satellites, satellite jet arrivals that differed
+    only in airlines merged, route coordinates written as vice writes them,
+    clear descriptions. BNA: center hands STAR arrivals off about 6 NM
+    before the corner post; satellite props and turboprops cross the TCP
+    at the BNA LOA altitudes (turboprops 7,000 from sector 42, else 8,000;
+    props 5,000 / 6,000); two KBNA departures got their destination STAR
+    back. M03: satellite turboprops at 8,000 (LOA).
+  - Clean-up: unused code and fields removed (KeyUpFacilityInfo, the pilot's
+    altimeter question that was switched off on 17-12, write-only fields),
+    one list of spoken digits, one helper for the final approach geometry,
+    stale comments fixed, tests brought in line with what KeyUp does
+    (approach requests, flight following position reports, corrections),
+    and these notes sorted by date.
 - 2026-12-18 (night): Memphis TRACON (M03), made like BNA (Sam, 18-12; M03
   TRACON SOP 3.0.2, MEM ATCT SOP 2.2, the ZME/MEM ATCT/M03 LOA, ZME Minor
   Field Reference).
@@ -621,6 +660,22 @@ While controlling, all of Pixabay: music by Dmitrii Kolesnikov (the_mountain;
   (stars/keyup_markers.go). "... airspace 270 frequency change approved"
   is heard whole (speech/stt/phraseology_keyup.go). The RTE and RMK text
   sits 5 px under the top of its box, as in CRC.
+- 2026-12-09: IFR departures from airports without a tower, as in a ZME
+  OTS (sim/keyup_departure.go; hooks in sim/keyup_uncontrolled.go,
+  sim/spawn_departures.go, sim/radio.go, sim/state.go, sim/keyup_coach.go,
+  speech/stt/phraseology_keyup.go and phraseology_radio.go). A departure
+  held for release asks for its IFR clearance on the ground instead of
+  appearing in a list. "Clearance on request", the clearance (cleared to,
+  as filed / radar vectors / direct, maintain, departure frequency,
+  squawk, hold for release), "advise ready", the pilot's ready call with
+  the runway, the release with the void time and "upon entering
+  controlled airspace fly heading", and the airborne call are spoken and
+  read back; the pilot asks for what a clearance leaves out of CRAFT and
+  for a missing void time. "Radar contact" is a command (RCT).
+- 2026-12-09: Top-down mode (Ctrl+T, stars/keyup_tdm.go, platform/keymouse.go,
+  stars/commands.go, stars/radar.go) shows those departures on the ground;
+  Ctrl+Shift+click on a target starts a track, with a waiting flight plan
+  of the same ACID if there is one.
 - 2026-12-09: Fourth round of fixes after testing build A. A clearance's
   readback starts with "cleared to <destination>", from the flight plan
   when the limit was not understood, and an uncontrolled departure sent to
@@ -705,6 +760,80 @@ While controlling, all of Pixabay: music by Dmitrii Kolesnikov (the_mountain;
   sayairline.json.
 - 2026-12-09: Flight plan window no smaller than CRC's, with room after
   BCN.
+- 2026-12-08: The main window shows the KeyUp icon (platform/glfw). On the
+  ground, "IFR cancellation received" (with "frequency change approved") is
+  all the pilot needs (7110.65 5-1-9: radar service ends with the landing);
+  "squawk VFR" heard alone after an airborne cancellation counts as "radar
+  service terminated". The coach's facility check is less strict and uses
+  the same name as the pilot; "affirmative, you're talking to Nashville
+  Approach" gets a roger. "We have the weather at Murfreesboro".
+- 2026-12-08: Placeholder KeyUp icon (a radar antenna patch) in place of the
+  vice icon: cmd/vice/icons/windows/*.png, cmd/vice/icons/generic/*.png, source
+  cmd/vice/icons/generic/keyup-icon.svg.
+- 2026-12-08: Windows (Settings, Messages, Launch Control and the rest) stay
+  inside the main window as in CRC; one dragged outside it becomes its own
+  window without a taskbar button (cmd/vice/ui.go). A pilot who asked for
+  the purpose of a vector acknowledges the answer ("vector for spacing")
+  (speech/stt/phraseology_lateral.go).
+- 2026-12-08: KeyUp coach (sim/keyup_coach.go, hooked into
+  sim/command_run.go): for spoken transmissions, the pilot asks about what
+  was left out and a hint is posted: the purpose of the first vector off the
+  route (7110.65 5-6-2), the facility name on the first transmission to an
+  aircraft (2-4-8), and for an approach clearance on a vector the position
+  from a fix on the final approach course and an altitude until established
+  (5-9-4). The question comes at the end of the full readback, after the
+  callsign (sim/radio.go).
+- 2026-12-08: An IFR arrival to an airport without a tower that is close in
+  and not yet released asks to switch to advisory, not to tower. An aircraft
+  on the ground waiting to cancel IFR is no longer shown on the scope (below
+  radar coverage) but can still be answered (sim/state.go, stars/radar.go). A
+  go-around before the cancellation starts the arrival over
+  (sim/goaround.go). The abbreviated callsign pilots use is "November" and
+  the last three.
+- 2026-12-08: RNAV approaches with a hold in lieu of a procedure turn at an
+  initial approach fix that no other one feeds are treated as having a TAA
+  straight-in area: an aircraft that comes to the fix from within 90 degrees
+  of the final course does not fly the hold (aviation/db/keyup_taa.go,
+  aviation/db/arinc424_procs.go).
+- 2026-12-08: "Advise when you have the weather and approach request": the
+  pilot calls back with the weather and an approach request (or has it
+  already). A pilot released to the advisory frequency in VMC may cancel IFR
+  right away in the readback; one that cancels in the air says so. The
+  readback of "radar service terminated" always includes "squawk VFR". "November"
+  and the last three characters are understood as an abbreviated callsign,
+  and once the controller has abbreviated a GA callsign the pilot uses the
+  abbreviated form when calling too (AIM 4-2-4). Files: sim/radio.go,
+  speech/intent_clearance.go, speech/telephony.go, speech/stt/context.go.
+- 2026-12-08: In STARS, the Delete key followed by a click on an aircraft
+  deletes it (stars/commands.go). Arrivals to an airport other than the
+  facility's own say where they are landing when they check in ("at six
+  thousand, inbound Portland").
+  Asked for their approach request, pilots ask for an ILS or RNAV approach
+  more often and a visual about one time in six (sim/approach.go).
+  The SSA altimeter list shows an airport without a weather report of its
+  own with the altimeter setting of the nearest airport that has one
+  (stars/keyup_ssa.go, stars/ssa.go).
+- 2026-12-08: Flight plan window laid out like CRC's Flight Plan Editor
+  (cmd/vice/keyup_fpwindow.go, scope/keyup_fpwindow.go,
+  sim/keyup_flightplan.go; hooks in sim/flightplan.go, stars/commands.go,
+  cmd/vice/ui.go and cmd/vice/config.go). Ctrl+click on a track opens it:
+  AID, CID and BCN are shown, the button next to BCN gives the plan a new
+  beacon code; TYP, EQ, DEP, DEST, SPD, ALT ("VFR/045" for VFR), RTE and RMK
+  can be edited, values centered as in CRC. Amend (or Enter) changes the
+  flight plan (the strip) only; an aircraft without one gets an empty plan
+  that Create makes as it is, with a beacon code. IFR arrivals whose plan
+  only has "/. STAR" are shown a made-up route (VORs between the airports,
+  the entry fix, the STAR) and a cruise altitude for their type and
+  distance by the hemispheric rule instead of the altitude they come in at;
+  plans without an equipment suffix show one by aircraft type. Fields take
+  only what CRC takes (ALT: three digits, or VFR/ and three digits), and a
+  new destination also changes the arrival's destination in its datablock.
+  One window,
+  resizable, whose position and size are kept. Ctrl+click no longer
+  highlights a track (the middle button still does), and the aircraft
+  information box shown while paused is removed. FlightPlan has a Remarks
+  field and FlightPlanSpecifier sets the departure and arrival airports,
+  cruise speed, route and remarks.
 - 2026-12-08: Altimeter setting for arrivals (7110.65 4-7-10), in
   sim/keyup_altimeter.go with hooks in sim/keyup_coach.go,
   sim/command_run.go and sim/radio.go. Arrivals report the ATIS of their

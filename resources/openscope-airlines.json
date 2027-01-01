@@ -4633,7 +4633,7 @@
       "name": "General Aviation Canada",
       "callsign": {
         "name": "Charlie",
-        "callsignFormats": ["@@@@"]
+        "callsignFormats": ["F@@@", "G@@@"]
       },
       "fleets": {
         "default": [
@@ -4706,7 +4706,7 @@
       "name": "General Aviation Canada",
       "callsign": {
         "name": "Charlie",
-        "callsignFormats": ["@@@@"]
+        "callsignFormats": ["@@@"]
       },
       "fleets": {
         "default": [
@@ -4754,7 +4754,7 @@
       "name": "General Aviation Canada",
       "callsign": {
         "name": "Charlie",
-        "callsignFormats": ["@@@@"]
+        "callsignFormats": ["@@@"]
       },
       "fleets": {
         "default": [
