@@ -58,7 +58,7 @@ func (sm *SimManager) launchHTTPServer() {
 	var port int
 	for i := range 10 {
 		port = ViceHTTPServerPort + i
-		if listener, err = net.Listen("tcp", ":"+strconv.Itoa(port)); err == nil {
+		if listener, err = net.Listen("tcp", keyUpLocalAddress(sm.local)+":"+strconv.Itoa(port)); err == nil {
 			sm.httpPort = port
 			fmt.Printf("Launching HTTP server on port %d\n", port)
 			break

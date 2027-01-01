@@ -67,16 +67,16 @@ func (p *PreferenceSet) selectedPrefs() *Preferences {
 // Reset ends up being called when a new Sim is started. It is responsible
 // for resetting all of the preference values in the PreferenceSet that we
 // don't expect to persist on a restart (e.g. quick look positions.)
-func (p *PreferenceSet) Reset(ss client.SimState, sp *Scope) {
+func (p *PreferenceSet) Reset(ss client.SimState, sp *Scope, first bool) {
 	// Only reset Current; leave everything as is in the saved prefs.
-	p.Current.Reset(ss, sp)
+	p.Current.Reset(ss, sp, first)
 }
 
 // ResetDefault resets the current preferences to the system defaults.
 func (p *PreferenceSet) ResetDefault(ss client.SimState, pl platform.Platform, sp *Scope) {
 	// Start with the full-on STARS defaults and then update for the current Sim.
 	p.Current = *makeDefaultPreferences()
-	p.Reset(ss, sp)
+	p.Reset(ss, sp, true)
 
 	p.Selected = nil
 	p.Current.Activate(pl, sp)
@@ -289,14 +289,19 @@ type RestrictionAreaSettings struct {
 	ForceBlinkingText bool
 }
 
-func (p *Preferences) Reset(ss client.SimState, sp *Scope) {
+func (p *Preferences) Reset(ss client.SimState, sp *Scope, first bool) {
 	// Get the scope centered and set the range according to the Sim's initial values.
+	// KeyUp: only the first time at this TRACON. After that the maps, the
+	// center and the range are as they were left, as with a profile in CRC
+	// (Sam, 1-1).
 	p.DefaultCenter = ss.GetInitialCenter()
-	p.UserCenter = p.DefaultCenter
-	p.UseUserCenter = false
-	p.RangeRingsUserCenter = p.DefaultCenter
-	p.UseUserRangeRingsCenter = false
-	p.Range = initialSTARSRange(ss)
+	if first || p.Range == 0 {
+		p.UserCenter = p.DefaultCenter
+		p.UseUserCenter = false
+		p.RangeRingsUserCenter = p.DefaultCenter
+		p.UseUserRangeRingsCenter = false
+		p.Range = initialSTARSRange(ss)
+	}
 	p.QuickLookTCPs = nil
 	p.DisabledQLRegions = nil
 
@@ -309,8 +314,18 @@ func (p *Preferences) Reset(ss client.SimState, sp *Scope) {
 
 	clear(p.RestrictionAreaSettings)
 
-	// Make the scenario's default video maps visible
+	// KeyUp: a TRACON's scope opens without a map the first time, as it does
+	// in CRC; the tower's has its own.
+	if !first {
+		if p.VideoMapVisible == nil {
+			p.VideoMapVisible = make(map[int]any)
+		}
+		return
+	}
 	p.VideoMapVisible = make(map[int]any)
+	if !ss.KeyUpTowerScope() {
+		return
+	}
 
 	for _, dm := range ss.ControllerDefaultVideoMaps {
 		if idx := slices.IndexFunc(sp.allVideoMaps, func(v scope.Map) bool { return v.Name == dm }); idx != -1 {
@@ -620,8 +635,10 @@ func (p *Preferences) Upgrade(from, to int) {
 	}
 }
 
-func (sp *Scope) initPrefsForLoadedSim(ss client.SimState, pl platform.Platform) {
-	prefSet, ok := sp.TRACONPreferenceSets[ss.Facility]
+// initPrefsForLoadedSim reports whether this is the first time at the TRACON.
+func (sp *Scope) initPrefsForLoadedSim(ss client.SimState, pl platform.Platform) bool {
+	key := keyUpPrefsKey(ss) // KeyUp: the tower has its own
+	prefSet, ok := sp.TRACONPreferenceSets[key]
 	if !ok {
 		// First time we've seen this TRACON. Start out with system defaults.
 		prefSet = &PreferenceSet{
@@ -653,7 +670,10 @@ func (sp *Scope) initPrefsForLoadedSim(ss client.SimState, pl platform.Platform)
 			prefSet.Current.CommonPreferences = sp.prefSet.Current.CommonPreferences
 		}
 
-		sp.TRACONPreferenceSets[ss.Facility] = prefSet
+		if ss.KeyUpTowerScope() {
+			prefSet.Current.keyUpTowerDefaults(ss)
+		}
+		sp.TRACONPreferenceSets[key] = prefSet
 	}
 
 	// Cache the PreferenceSet for use throughout the rest of the Scope
@@ -663,15 +683,16 @@ func (sp *Scope) initPrefsForLoadedSim(ss client.SimState, pl platform.Platform)
 		sp.prefSet.Current.Range = initialSTARSRange(ss)
 	}
 	sp.prefSet.Current.Activate(pl, sp)
+	return !ok
 }
 
 // This is called when a new Sim is started from scratch.
 func (sp *Scope) resetPrefsForNewSim(ss client.SimState, pl platform.Platform) {
-	sp.initPrefsForLoadedSim(ss, pl)
+	first := sp.initPrefsForLoadedSim(ss, pl)
 
 	// Clear out the preference-related state (e.g. quicklooks) that we
 	// don't expect to persist across Sim restarts.
-	sp.prefSet.Reset(ss, sp)
+	sp.prefSet.Reset(ss, sp, first)
 
 	// KeyUp: no weather on the scope when a sim starts (Sam, 14-12); the
 	// DCB's WX buttons still turn it on.

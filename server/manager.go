@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -58,6 +59,10 @@ type SimManager struct {
 	startTime time.Time
 	httpPort  int
 	local     bool
+
+	// keyUpLobby is the game with friends, if there is one.
+	keyUpLobby   *lobby
+	keyUpLobbyMu sync.Mutex
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -352,6 +357,8 @@ func (sm *SimManager) AddLocal(req *AddLocalRequest, result *NewSimResult) error
 	defer sm.lg.CatchAndReportCrash()
 
 	req.Sim.Activate(sm.lg, sm.wxProvider)
+	// KeyUp: a game with friends goes on alone.
+	req.Sim.KeyUpAlone()
 	session := makeLocalSimSession(req.Sim, sm.lg)
 	if !sm.local {
 		sm.lg.Errorf("Called AddLocal with sm.local == false")
@@ -580,6 +587,9 @@ func (sm *SimManager) SignOff(token string) error {
 	if !ok {
 		return ErrNoSimForControllerToken
 	}
+	if l := session.keyUpLobby; l != nil {
+		go l.signedOff(token)
+	}
 	return nil
 }
 
@@ -712,6 +722,16 @@ type controllerContext struct {
 	sim      *sim.Sim
 	eventSub *sim.EventsSubscription
 	session  *simSession
+	observer bool // KeyUp: only watches
+}
+
+// hostOnly is why a controller may not do what only the host of a game may:
+// stop the clock, turn it back or change the traffic.
+func (c *controllerContext) hostOnly() error {
+	if h := c.session.keyUpHostToken; h != "" && h != c.token || c.observer {
+		return ErrLobbyHostOnly
+	}
+	return nil
 }
 
 func (sm *SimManager) LookupController(token string) *controllerContext {

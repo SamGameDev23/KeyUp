@@ -79,11 +79,11 @@ func (sp *Scope) drawVideoMaps(ctx *scope.Context, transforms scope.Transformati
 	for _, vm := range draw {
 		if vm.Group == 0 {
 			cidx := math.Clamp(vm.Color-1, 0, len(sp.Colors.MapA)-1) // switch to 0-based indexing
-			color := ps.Brightness.VideoGroupA.ScaleRGB(sp.Colors.MapA[cidx])
+			color := ps.Brightness.VideoGroupA.ScaleRGB(keyUpMapColor(ctx, sp.Colors.MapA[cidx]))
 			cb.SetRGB(color)
 		} else {
 			cidx := math.Clamp(vm.Color-1, 0, len(sp.Colors.MapB)-1) // switch to 0-based indexing
-			color := ps.Brightness.VideoGroupB.ScaleRGB(sp.Colors.MapB[cidx])
+			color := ps.Brightness.VideoGroupB.ScaleRGB(keyUpMapColor(ctx, sp.Colors.MapB[cidx]))
 			cb.SetRGB(color)
 		}
 		cb.Call(vm.CommandBuffer)

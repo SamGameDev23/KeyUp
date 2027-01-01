@@ -43,6 +43,10 @@ var keyUpDigitWords = map[string]string{"zero": "0", "one": "1", "two": "2", "th
 func (c *ControlClient) keyUpHandleLandline(text, timing string, lg *log.Logger) {
 	c.transmissions.Unhold()
 	said := strings.ToLower(text)
+	if c.State.KeyUpWorksCab() && (!c.State.KeyUpWorksTRACON() || keyUpCabLineWords(said)) {
+		c.keyUpCabLandline(text, timing, lg)
+		return
+	}
 	if c.keyUpLandlineForCenter(said) {
 		c.keyUpCenterLandline(text, timing, lg)
 		return

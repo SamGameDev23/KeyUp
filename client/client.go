@@ -22,6 +22,9 @@ import (
 )
 
 type ControlClient struct {
+	// KeyUpObserver: one only watches, at the position of somebody else.
+	KeyUpObserver bool
+
 	controllerToken string
 	client          *RPCClient
 	remoteServer    *RPCClient // Remote server for STT reports
@@ -260,6 +263,9 @@ func (c *ControlClient) Status() string {
 		return "[disconnected]"
 	} else {
 		stats := c.SessionStats
+		if c.State.KeyUpCab != nil && !c.State.KeyUpCab.Combined { // KeyUp: they are the TRACON's counts
+			return string(c.State.UserTCW) + c.State.SimDescription
+		}
 		deparr := fmt.Sprintf(" [ %d departures %d arrivals %d intrafacility %d overflights ]",
 			stats.Departures, stats.Arrivals, stats.IntraFacility, stats.Overflights)
 		return string(c.State.UserTCW) + c.State.SimDescription + deparr
@@ -327,7 +333,11 @@ func (c *ControlClient) GetUpdates(p audio.Engine, onErr func(error)) {
 	c.transmissions.Update(p, c.State.Paused, c.sttActive)
 	// The next step for the pilot call may be an RPC, which is issued after
 	// releasing the lock.
-	pilotCallStep, pilotCall := c.transmissions.AdvancePilotCall(c.State.NextPilotTransmission,
+	next := c.State.NextPilotTransmission
+	if c.KeyUpObserver {
+		next = nil // the controller's to hear
+	}
+	pilotCallStep, pilotCall := c.transmissions.AdvancePilotCall(next,
 		c.State.Paused, c.sttActive, c.ttsEnabled())
 
 	if callbackErr == nil {

@@ -566,7 +566,7 @@ func (nav *Nav) outboundCourse(wp av.Waypoint) (hdg math.MagneticHeading, turn a
 			} else {
 				hdg = math.MagneticHeading(h.Heading)
 			}
-			turn = h.Turn
+			turn = routeTurn(fs.Heading, hdg, h.Turn)
 			track = h.Track
 		} else if wp.Arc() != nil {
 			// Joining a DME arc after the heading
@@ -574,7 +574,7 @@ func (nav *Nav) outboundCourse(wp av.Waypoint) (hdg math.MagneticHeading, turn a
 		} else if len(nav.Waypoints) > 1 {
 			// Otherwise, find the heading to the following fix.
 			hdg = courseTo(nav.Waypoints[1].Location)
-			turn = nav.Waypoints[1].Turn()
+			turn = routeTurn(fs.Heading, hdg, nav.Waypoints[1].Turn())
 		} else {
 			// No more waypoints (likely about to land), so just
 			// plan to stay on the current heading.
@@ -612,6 +612,9 @@ func (nav *Nav) passWaypoint(callsign string, wp av.Waypoint, simTime Time) Upda
 	}
 	if wp.AirworkMinutes() > 0 {
 		nav.Airwork = StartAirwork(wp)
+		// Airwork flies its own altitudes, so a descent the aircraft was
+		// making doesn't carry past it.
+		nav.DescentRate = 0
 	}
 
 	nav.dropWaypoint(wp)
@@ -739,7 +742,8 @@ func (nav *Nav) actionGroupHeading(wp av.Waypoint, next *av.Waypoint) *Heading {
 			hdg = math.NormalizeHeading(hdg)
 			return &Heading{Assigned: &hdg}
 		}
-		hdg, turn := math.MagneticHeading(h.Heading), h.Turn
+		hdg := math.MagneticHeading(h.Heading)
+		turn := routeTurn(nav.FlightState.Heading, hdg, h.Turn)
 		return &Heading{Assigned: &hdg, Turn: &turn}
 	}
 	return &Heading{Maneuvers: nav.makeActionGroupManeuvers(wp, next)}

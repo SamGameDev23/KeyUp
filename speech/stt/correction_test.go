@@ -29,7 +29,7 @@ func TestCorrectionTranscripts(t *testing.T) {
 		{"correction", ""},
 		{"that was not for you", "UAL123 ROLLBACK"},
 		{"United one two three that was not for you", "UAL123 ROLLBACK"},
-		{"that was not for you Delta four five six heading one two zero", "DAL456 CORRECTION H120"},
+		{"that was not for you Delta four five six heading one two zero", "DAL456 ROLLBACK H120"},
 		// Nothing for the aircraft it was meant for: all the controller has
 		// said is that the previous transmission was wrong. Saying which aircraft
 		// it was meant for retracts outright, so unlike a bare "correction" it
@@ -37,9 +37,9 @@ func TestCorrectionTranscripts(t *testing.T) {
 		{"negative that was for Delta four five six", "UAL123 ROLLBACK"},
 		{"negative that was for Delta four five six blorf", "UAL123 ROLLBACK"},
 		{"negative that was for Delta four five six descend and maintain blorf",
-			"DAL456 CORRECTION SAYAGAIN/ALTITUDE"},
+			"DAL456 ROLLBACK SAYAGAIN/ALTITUDE"},
 		{"negative that was for Delta four five six turn left heading zero niner zero",
-			"DAL456 CORRECTION L090"},
+			"DAL456 ROLLBACK L090"},
 		{"United one two three heading one two zero correction Delta four five six heading one five zero", "DAL456 H150"},
 		{"United one two three correction Delta four five six heading one five zero", "DAL456 H150"},
 		{"United one two three heading one two zero correction one five zero", "UAL123 H150"},

@@ -24,6 +24,10 @@ type simSession struct {
 	// sim (the home screen's, worked by the sim itself): unlike other
 	// local sims, it ends then.
 	keyUpDone atomic.Bool
+	// keyUpLobby is the lobby the sim came from, and keyUpHostToken the
+	// host's: in a game with friends only the host stops the clock.
+	keyUpLobby     *lobby
+	keyUpHostToken string
 
 	name          string
 	scenarioGroup string
@@ -85,6 +89,7 @@ type connectionState struct {
 	initials            string
 	lastUpdateCall      time.Time
 	warnedNoUpdateCalls bool
+	observer            bool // KeyUp: only watches
 	stateUpdateEventSub *sim.EventsSubscription
 
 	// lastSentGen is the most recent publication generation that has been
@@ -254,6 +259,7 @@ func (ss *simSession) makeControllerContext(token string) *controllerContext {
 		sim:      ss.sim,
 		eventSub: conn.stateUpdateEventSub,
 		session:  ss,
+		observer: conn.observer,
 	}
 }
 

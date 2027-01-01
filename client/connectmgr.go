@@ -44,6 +44,11 @@ type ConnectionManager struct {
 	navTraces       chan []byte
 	navTraceUploads chan navTraceUpload
 
+	// keyUpLobby is the game with friends one is in (keyup_lobby.go), and
+	// KeyUpEnded why the last one ended, until it is shown.
+	keyUpLobby *Lobby
+	KeyUpEnded string
+
 	client              *ControlClient
 	connectionStartTime time.Time
 	ttsEnabled          func() bool // Evaluated per command so the user's setting can change at runtime
@@ -114,7 +119,7 @@ func (cm *ConnectionManager) launchLocalServer(serverAddress string, lg *log.Log
 	rpcPort, errorLogger := server.LaunchServerAsync(config, lg)
 
 	if !errorLogger.HaveErrors() {
-		client, err := getClient(net.JoinHostPort("localhost", strconv.Itoa(rpcPort)), lg)
+		client, err := getClient(net.JoinHostPort("127.0.0.1", strconv.Itoa(rpcPort)), lg)
 		if err != nil {
 			errorLogger.Error(err)
 		} else {
@@ -226,6 +231,7 @@ func (cm *ConnectionManager) LoadLocalSim(s *sim.Sim, initials string, lg *log.L
 
 func (cm *ConnectionManager) CreateNewSim(config server.NewSimRequest, initials string, srv *Server, lg *log.Logger) error {
 	var result server.NewSimResult
+	cm.KeyUpLeaveLobby()
 
 	if err := srv.CallWithTimeout(server.NewSimRPC, config, &result); err != nil {
 		err = TryDecodeError(err)
@@ -294,6 +300,7 @@ func (cm *ConnectionManager) Disconnect() {
 	if cm.client != nil {
 		cm.client.Disconnect()
 		cm.client = nil
+		cm.KeyUpLeaveLobby()
 		if cm.onNewClient != nil {
 			cm.onNewClient(nil)
 		}
@@ -387,6 +394,12 @@ func (cm *ConnectionManager) Update(p audio.Engine, lg *log.Logger) {
 	cm.sendNavTraces()
 	cm.startSTTBenchmark(lg)
 
+	if cm.keyUpSyncLobby() {
+		_, cm.KeyUpEnded = cm.keyUpLobby.Get()
+		cm.Disconnect()
+		cm.KeyUpLeaveLobby()
+	}
+
 	if cm.client != nil {
 		client := cm.client
 		client.GetUpdates(p,
@@ -395,6 +408,19 @@ func (cm *ConnectionManager) Update(p audio.Engine, lg *log.Logger) {
 					Type:        sim.StatusMessageEvent,
 					WrittenText: "Error getting update from server: " + err.Error(),
 				})
+				if l := cm.keyUpLobby; l != nil && l.remote && (err == server.ErrNoSimForControllerToken || err == server.ErrRPCTimeout || util.IsRPCServerError(err)) {
+					// The host has gone, or ended the game.
+					_, cm.KeyUpEnded = l.Get()
+					if cm.KeyUpEnded == "" {
+						cm.KeyUpEnded = "The connection with the host is gone."
+					}
+					cm.client = nil
+					cm.KeyUpLeaveLobby()
+					if cm.onNewClient != nil {
+						cm.onNewClient(nil)
+					}
+					return
+				}
 				if err == server.ErrRPCTimeout || util.IsRPCServerError(err) {
 					// Disconnect (and its sign-off attempt) first: for a
 					// multi-controller sim cm.client shares this connection with

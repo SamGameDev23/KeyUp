@@ -117,6 +117,10 @@ type Arrival struct {
 
 	ExpectApproach util.OneOf[string, map[ICAOAirportCode]string] `json:"expect_approach"`
 
+	// ExpectRunway is the runway the arrival's aircraft are expecting, in
+	// newer scenarios of vice. KeyUp: see takeExpectedRunway.
+	ExpectRunway util.OneOf[string, map[ICAOAirportCode]string] `json:"expect_runway"`
+
 	// Airports the arrival brings traffic to, in sorted order. Required,
 	// except for an arrival that names a STAR the FAA CIFP charts for some of
 	// the scenario's airports: it takes those. Every airport in Airlines must
@@ -360,13 +364,14 @@ func starWaypointsFrom(star STAR, fix string, e *util.ErrorLogger) WaypointArray
 }
 
 // starRunwayWaypoints returns a copy of the STAR's transition to the runway.
-// One charted for both parallels, "16B", serves each of them.
+// One charted for parallel runways, "16B", serves each of them, but not a
+// runway with no side letter.
 func starRunwayWaypoints(star STAR, rwy string) (WaypointArray, bool) {
 	if wps, ok := star.RunwayWaypoints[rwy]; ok {
 		return wps.Clone(), true
 	}
-	if len(rwy) > 1 {
-		if wps, ok := star.RunwayWaypoints[rwy[:len(rwy)-1]+"B"]; ok {
+	if n := len(rwy); n > 1 && strings.ContainsRune("LCR", rune(rwy[n-1])) {
+		if wps, ok := star.RunwayWaypoints[rwy[:n-1]+"B"]; ok {
 			return wps.Clone(), true
 		}
 	}
@@ -699,11 +704,40 @@ func (ar *Arrival) checkChartedSTARRoute(db Database, nmPerLongitude float32, ma
 		spelled, ar.STAR, strings.Join(give, " and "))
 }
 
+// takeExpectedRunway turns "expect_runway" into the approach to expect: the
+// ILS to that runway, or else the visual.
+func (ar *Arrival) takeExpectedRunway(airports map[ICAOAirportCode]*Airport) {
+	if ar.ExpectApproach.A != nil || ar.ExpectApproach.B != nil {
+		return
+	}
+	approach := func(airport ICAOAirportCode, rwy string) string {
+		if ap, ok := airports[airport]; ok {
+			for _, id := range util.SortedMapKeys(ap.Approaches) {
+				if appr := ap.Approaches[id]; appr != nil && appr.Runway == rwy && appr.Type == ILSApproach {
+					return id
+				}
+			}
+		}
+		return visualApproachPrefix + rwy
+	}
+	if ar.ExpectRunway.A != nil && len(ar.Airports) == 1 {
+		id := approach(ar.Airports[0], *ar.ExpectRunway.A)
+		ar.ExpectApproach.A = &id
+	} else if ar.ExpectRunway.B != nil {
+		m := make(map[ICAOAirportCode]string)
+		for airport, rwy := range *ar.ExpectRunway.B {
+			m[airport] = approach(airport, rwy)
+		}
+		ar.ExpectApproach.B = &m
+	}
+}
+
 func (ar *Arrival) Finalize(db Database, nmPerLongitude float32, magneticVariation float32,
 	airports map[ICAOAirportCode]*Airport, controlPositions map[ControlPosition]*Controller, checkScratchpad func(string) bool,
 	e *util.ErrorLogger) {
 	defer e.CheckDepth(e.CurrentDepth())
 
+	ar.takeExpectedRunway(airports)
 	historicalManual := ar.HistoricalProcedure && len(ar.Waypoints) > 0
 
 	if ar.IsSTAR == nil {
@@ -978,13 +1012,8 @@ func (ar *Arrival) Finalize(db Database, nmPerLongitude float32, magneticVariati
 			return
 		}
 		if rwy, ok := strings.CutPrefix(id, visualApproachPrefix); ok {
-			// A visual approach is flown by reference to the airport's
-			// other approaches to the runway.
 			if _, ok := LookupRunway(db, airport, rwy); !ok {
 				e.ErrorString(`arrival airport %q doesn't have a runway %q for "expect_approach" %q`, airport, rwy, id)
-			} else if len(ap.ApproachesToRunway(rwy)) == 0 {
-				e.ErrorString(`arrival airport %q has no approach to runway %q for the visual approach in "expect_approach"`,
-					airport, rwy)
 			}
 		} else if _, ok := ap.Approaches[id]; !ok {
 			e.ErrorString(`arrival airport %q doesn't have a %q approach for "expect_approach"`, airport, id)

@@ -33,10 +33,13 @@ type Airport struct {
 	DepartureController ControlPosition `json:"departure_controller"`
 	HoldForRelease      bool            `json:"hold_for_release"`
 
+	// TowerHours is when a part-time tower is open, in newer scenarios of
+	// vice. KeyUp's towers are always open: it is only read.
+	TowerHours string `json:"tower_hours"`
+
 	ExitCategories map[ExitID]string `json:"exit_categories"`
 
-	// runway -> (exit -> routes)
-	DepartureRoutes map[RunwayID]map[ExitID]ExitRoutes `json:"departure_routes"`
+	DepartureRoutes DepartureRoutes `json:"departure_routes"`
 
 	// TrafficRoutes gives the routes published traffic between this airport
 	// and specific other airports flies.
@@ -247,7 +250,7 @@ func (ap *Airport) Finalize(icao ICAOAirportCode, db Database, nmPerLongitude fl
 			e.ErrorString("missing opposite runway")
 		}
 
-		for exitList, routes := range rwyRoutes {
+		for exitList, routes := range joinSharedExits(rwyRoutes) {
 			e.Push("Exit " + string(exitList))
 			if len(routes) == 0 {
 				e.ErrorString("no departure routes given")
@@ -351,6 +354,16 @@ func (ap *Airport) Finalize(icao ICAOAirportCode, db Database, nmPerLongitude fl
 		e.Pop()
 	}
 	ap.DepartureRoutes = splitDepartureRoutes
+
+	// The routes are finished, so their waypoints can share action groups.
+	sharedGroups := make(map[WaypointActionGroup][]WaypointActionGroup)
+	for _, exitRoutes := range ap.DepartureRoutes {
+		for _, routes := range exitRoutes {
+			for _, route := range routes {
+				route.Waypoints.shareActionGroups(sharedGroups)
+			}
+		}
+	}
 
 	ap.checkExits(db, e)
 
@@ -651,7 +664,7 @@ func (ap *Airport) Finalize(icao ICAOAirportCode, db Database, nmPerLongitude fl
 		e.Pop()
 	}
 
-	ap.finalizeATPAVolumes(icao, db, nmPerLongitude, magneticVariation, e)
+	ap.finalizeATPAVolumes(icao, db, nmPerLongitude, magneticVariation, checkScratchpad, e)
 }
 
 func (ap Airport) HasIFROperations() bool {

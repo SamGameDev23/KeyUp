@@ -295,7 +295,7 @@ func controllerArg(arg any) (*av.Controller, error) {
 
 func shortenController(n string) string {
 	n = strings.ToLower(n)
-	for _, pos := range []string{"tower", "departure", "approach", "center"} {
+	for _, pos := range []string{"tower", "ground", "departure", "approach", "center"} {
 		if strings.Contains(n, pos) {
 			return pos
 		}

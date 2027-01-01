@@ -192,7 +192,7 @@ func makeServer(config LaunchConfig, lg *log.Logger) (int, func(), util.ErrorLog
 	var errorLogger util.ErrorLogger
 	var rpcPort int
 	if config.Port == 0 {
-		if listener, err = net.Listen("tcp", ":0"); err != nil {
+		if listener, err = net.Listen("tcp", keyUpLocalAddress(config.IsLocal)+":0"); err != nil {
 			errorLogger.Error(err)
 			return 0, nil, errorLogger
 		}
@@ -219,6 +219,10 @@ func makeServer(config LaunchConfig, lg *log.Logger) (int, func(), util.ErrorLog
 		}
 		if err := server.RegisterName("Sim", &dispatcher{sm: sm}); err != nil {
 			lg.Errorf("unable to register dispatcher: %v", err)
+			os.Exit(1)
+		}
+		if err := server.RegisterName("Lobby", &lobbyService{sm}); err != nil { // KeyUp
+			lg.Errorf("unable to register lobby: %v", err)
 			os.Exit(1)
 		}
 
@@ -255,4 +259,14 @@ func makeServer(config LaunchConfig, lg *log.Logger) (int, func(), util.ErrorLog
 	}
 
 	return rpcPort, serverFunc, errorLogger
+}
+
+// keyUpLocalAddress is what the server listens on: one that runs inside
+// KeyUp is for this computer only. Friends come in through a listener of
+// their own (keyup_host.go).
+func keyUpLocalAddress(local bool) string {
+	if local {
+		return "127.0.0.1"
+	}
+	return ""
 }

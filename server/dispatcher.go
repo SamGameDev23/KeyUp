@@ -6,6 +6,8 @@ package server
 
 import (
 	"fmt"
+	"path/filepath"
+	"strings"
 	"time"
 
 	av "github.com/mmp/vice/aviation"
@@ -16,6 +18,17 @@ import (
 
 type dispatcher struct {
 	sm *SimManager
+	// guest: these are the calls of friends who joined a game.
+	guest bool
+}
+
+// lookup finds the controller that makes a call; nil for an observer, who
+// can't change anything.
+func (sd *dispatcher) lookup(token string) *controllerContext {
+	if c := sd.sm.LookupController(token); c != nil && !c.observer {
+		return c
+	}
+	return nil
 }
 
 // runSimCommand applies a controller's request to the sim and packages the
@@ -28,6 +41,10 @@ func (sd *dispatcher) runSimCommand(token string, update *SimStateUpdate, f func
 	c := sd.sm.LookupController(token)
 	if c == nil {
 		return ErrNoSimForControllerToken
+	}
+	if c.observer {
+		update.SimErrorMessage = ErrLobbyObserver.Error()
+		return nil
 	}
 	if err := c.session.apply(func() error { return f(c) }); err != nil {
 		update.SimErrorMessage = err.Error()
@@ -72,9 +89,12 @@ const SetSimRateRPC = "Sim.SetSimRate"
 func (sd *dispatcher) SetSimRate(r *SetSimRateArgs, _ *struct{}) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
-	c := sd.sm.LookupController(r.ControllerToken)
+	c := sd.lookup(r.ControllerToken)
 	if c == nil {
 		return ErrNoSimForControllerToken
+	}
+	if err := c.hostOnly(); err != nil {
+		return err // KeyUp
 	}
 	var err error
 	c.session.withSim(func() { err = c.sim.SetSimRate(c.tcw, r.Rate) })
@@ -91,9 +111,12 @@ const SetLaunchConfigRPC = "Sim.SetLaunchConfig"
 func (sd *dispatcher) SetLaunchConfig(lc *SetLaunchConfigArgs, _ *struct{}) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
-	c := sd.sm.LookupController(lc.ControllerToken)
+	c := sd.lookup(lc.ControllerToken)
 	if c == nil {
 		return ErrNoSimForControllerToken
+	}
+	if err := c.hostOnly(); err != nil {
+		return err // KeyUp
 	}
 	// The flights are looked up inside the step as well, so that no other
 	// launch config change can come between deciding whether the traffic
@@ -109,9 +132,12 @@ const TogglePauseRPC = "Sim.TogglePause"
 func (sd *dispatcher) TogglePause(token string, _ *struct{}) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
-	c := sd.sm.LookupController(token)
+	c := sd.lookup(token)
 	if c == nil {
 		return ErrNoSimForControllerToken
+	}
+	if err := c.hostOnly(); err != nil {
+		return err // KeyUp
 	}
 
 	c.session.withSim(func() {
@@ -127,9 +153,12 @@ const RequestFlightFollowingRPC = "Sim.RequestFlightFollowing"
 func (sd *dispatcher) RequestFlightFollowing(token string, _ *struct{}) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
-	c := sd.sm.LookupController(token)
+	c := sd.lookup(token)
 	if c == nil {
 		return ErrNoSimForControllerToken
+	}
+	if err := c.hostOnly(); err != nil {
+		return err // KeyUp
 	}
 	return c.session.apply(c.sim.RequestFlightFollowing)
 }
@@ -144,7 +173,7 @@ const AddMETARAirportRPC = "Sim.AddMETARAirport"
 func (sd *dispatcher) AddMETARAirport(args *AddMETARAirportArgs, _ *struct{}) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
-	c := sd.sm.LookupController(args.ControllerToken)
+	c := sd.lookup(args.ControllerToken)
 	if c == nil {
 		return ErrNoSimForControllerToken
 	}
@@ -167,9 +196,12 @@ const TriggerEmergencyRPC = "Sim.TriggerEmergency"
 func (sd *dispatcher) TriggerEmergency(args *TriggerEmergencyArgs, _ *struct{}) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
-	c := sd.sm.LookupController(args.ControllerToken)
+	c := sd.lookup(args.ControllerToken)
 	if c == nil {
 		return ErrNoSimForControllerToken
+	}
+	if err := c.hostOnly(); err != nil {
+		return err // KeyUp
 	}
 	return c.session.apply(func() error {
 		c.sim.TriggerEmergency(args.EmergencyName)
@@ -182,9 +214,12 @@ const FastForwardRPC = "Sim.FastForward"
 func (sd *dispatcher) FastForward(token string, update *SimStateUpdate) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
-	c := sd.sm.LookupController(token)
+	c := sd.lookup(token)
 	if c == nil {
 		return ErrNoSimForControllerToken
+	}
+	if err := c.hostOnly(); err != nil {
+		return err // KeyUp
 	}
 	// Not recorded as a request: the ticks it runs are recorded.
 	c.session.withSim(func() {
@@ -289,7 +324,7 @@ const UpdateATISGITextRPC = "Sim.UpdateATISGIText"
 func (sd *dispatcher) UpdateATISGIText(args *UpdateATISGITextArgs, update *SimStateUpdate) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
-	c := sd.sm.LookupController(args.ControllerToken)
+	c := sd.lookup(args.ControllerToken)
 	if c == nil {
 		return ErrNoSimForControllerToken
 	}
@@ -437,7 +472,7 @@ const GlobalMessageRPC = "Sim.GlobalMessage"
 func (sd *dispatcher) GlobalMessage(gm *GlobalMessageArgs, _ *struct{}) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
-	c := sd.sm.LookupController(gm.ControllerToken)
+	c := sd.lookup(gm.ControllerToken)
 	if c == nil {
 		return ErrNoSimForControllerToken
 	}
@@ -505,6 +540,9 @@ func (sd *dispatcher) DeleteAllAircraft(da *DeleteAircraftArgs, update *SimState
 	defer sd.sm.lg.CatchAndReportCrash()
 
 	return sd.runSimCommand(da.ControllerToken, update, func(c *controllerContext) error {
+		if err := c.hostOnly(); err != nil {
+			return err // KeyUp
+		}
 		return c.sim.DeleteAllAircraft(c.tcw)
 	})
 }
@@ -583,7 +621,7 @@ const RunAircraftCommandsRPC = "Sim.RunAircraftCommands"
 func (sd *dispatcher) RunAircraftCommands(cmds *AircraftCommandsArgs, result *AircraftCommandsResult) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
-	c := sd.sm.LookupController(cmds.ControllerToken)
+	c := sd.lookup(cmds.ControllerToken)
 	if c == nil {
 		return ErrNoSimForControllerToken
 	}
@@ -645,7 +683,7 @@ const SetWaypointCommandsRPC = "Sim.SetWaypointCommands"
 func (sd *dispatcher) SetWaypointCommands(args *SetWaypointCommandsArgs, _ *struct{}) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
-	c := sd.sm.LookupController(args.ControllerToken)
+	c := sd.lookup(args.ControllerToken)
 	if c == nil {
 		return ErrNoSimForControllerToken
 	}
@@ -663,6 +701,9 @@ func (sd *dispatcher) LaunchAircraft(ls *LaunchAircraftArgs, update *SimStateUpd
 	defer sd.sm.lg.CatchAndReportCrash()
 
 	return sd.runSimCommand(ls.ControllerToken, update, func(c *controllerContext) error {
+		if err := c.hostOnly(); err != nil {
+			return err // KeyUp
+		}
 		return c.sim.LaunchAircraft(c.tcw, ls.Flight)
 	})
 }
@@ -675,6 +716,9 @@ func (sd *dispatcher) RecycleLaunchAircraft(rs *RecycleLaunchAircraftArgs, updat
 	defer sd.sm.lg.CatchAndReportCrash()
 
 	return sd.runSimCommand(rs.ControllerToken, update, func(c *controllerContext) error {
+		if err := c.hostOnly(); err != nil {
+			return err // KeyUp
+		}
 		return c.sim.RecycleLaunchAircraft(c.tcw, rs.Flight)
 	})
 }
@@ -731,6 +775,9 @@ const GetMapLibraryRPC = "Sim.GetMapLibrary"
 func (sd *dispatcher) GetMapLibrary(vm *MapLibraryArgs, vmf *videomaps.Library) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
+	if sd.guest && (strings.Contains(vm.Filename, "..") || filepath.IsAbs(vm.Filename) || strings.ContainsAny(vm.Filename, `:\\`)) {
+		return fmt.Errorf("%s: no such maps", vm.Filename)
+	}
 	if v, err := videomaps.LoadLibrary(vm.Filename); err == nil {
 		*vmf = *v
 		return nil
@@ -766,6 +813,9 @@ func (sd *dispatcher) ConsolidateTCP(args *ConsolidateTCPArgs, update *SimStateU
 	defer sd.sm.lg.CatchAndReportCrash()
 
 	return sd.runSimCommand(args.ControllerToken, update, func(c *controllerContext) error {
+		if c.session.keyUpShared() {
+			return ErrLobbyPositionsMenu // KeyUp
+		}
 		return c.sim.ConsolidateTCP(args.ReceivingTCW, args.SendingTCP, args.Type)
 	})
 }
@@ -781,6 +831,9 @@ func (sd *dispatcher) DeconsolidateTCP(args *DeconsolidateTCPArgs, update *SimSt
 	defer sd.sm.lg.CatchAndReportCrash()
 
 	return sd.runSimCommand(args.ControllerToken, update, func(c *controllerContext) error {
+		if c.session.keyUpShared() {
+			return ErrLobbyPositionsMenu // KeyUp
+		}
 		return c.sim.DeconsolidateTCP(c.tcw, args.TCP)
 	})
 }
@@ -892,7 +945,7 @@ const PushFlightStripRPC = "Sim.PushFlightStrip"
 func (sd *dispatcher) PushFlightStrip(args *PushFlightStripArgs, _ *struct{}) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
-	c := sd.sm.LookupController(args.ControllerToken)
+	c := sd.lookup(args.ControllerToken)
 	if c == nil {
 		return ErrNoSimForControllerToken
 	}
@@ -910,7 +963,7 @@ const AnnotateFlightStripRPC = "Sim.AnnotateFlightStrip"
 func (sd *dispatcher) AnnotateFlightStrip(args *AnnotateFlightStripArgs, _ *struct{}) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
-	c := sd.sm.LookupController(args.ControllerToken)
+	c := sd.lookup(args.ControllerToken)
 	if c == nil {
 		return ErrNoSimForControllerToken
 	}
@@ -924,9 +977,12 @@ const RecordFlightsRPC = "Sim.RecordFlights"
 func (sd *dispatcher) RecordFlights(token string, recordings *sim.FlightRecordings) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
-	c := sd.sm.LookupController(token)
+	c := sd.lookup(token)
 	if c == nil {
 		return ErrNoSimForControllerToken
+	}
+	if err := c.hostOnly(); err != nil {
+		return err // KeyUp
 	}
 	c.session.withSim(func() { *recordings = c.sim.RecordFlights() })
 	return nil

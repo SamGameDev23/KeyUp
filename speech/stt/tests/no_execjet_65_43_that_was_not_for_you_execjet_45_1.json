@@ -16,7 +16,7 @@
   "processor": "GPU: Apple M4 Pro, 14 CPU / 20 GPU cores, 64GB",
   "whisper_model": "ggml-medium.en-jlvatc-q5_0.bin",
   "callsign": "EJA4510",
-  "command": "CORRECTION L200",
+  "command": "ROLLBACK L200",
   "reason": "that was not for you, then another callsign",
   "stt_aircraft": {
     "Amflight eight 91": {

@@ -16,15 +16,21 @@ const KeyUpRewindRPC = "Sim.KeyUpRewind"
 func (sd *dispatcher) KeyUpRewind(token string, reply *float32) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
-	c := sd.sm.LookupController(token)
+	c := sd.lookup(token)
 	if c == nil {
 		return ErrNoSimForControllerToken
+	}
+	if err := c.hostOnly(); err != nil {
+		return err
 	}
 	var err error
 	c.session.withSim(func() {
 		var back time.Duration
 		back, err = c.sim.KeyUpRewind(2 * time.Minute)
 		*reply = float32(back / time.Second)
+		if l := c.session.keyUpLobby; l != nil && err == nil {
+			l.afterRewind(c.session)
+		}
 	})
 	return err
 }
@@ -35,10 +41,33 @@ const KeyUpLOSDoneRPC = "Sim.KeyUpLOSDone"
 func (sd *dispatcher) KeyUpLOSDone(token string, _ *struct{}) error {
 	defer sd.sm.lg.CatchAndReportCrash()
 
-	c := sd.sm.LookupController(token)
+	c := sd.lookup(token)
 	if c == nil {
 		return ErrNoSimForControllerToken
 	}
+	if err := c.hostOnly(); err != nil {
+		return err
+	}
 	c.session.withSim(c.sim.KeyUpLOSDone)
+	return nil
+}
+
+// KeyUpCabLineArgs is what the controller said on the landline in the tower
+// cab.
+type KeyUpCabLineArgs struct {
+	ControllerToken string
+	Command         string
+}
+
+const KeyUpCabLineRPC = "Sim.KeyUpCabLine"
+
+func (sd *dispatcher) KeyUpCabLine(args *KeyUpCabLineArgs, _ *struct{}) error {
+	defer sd.sm.lg.CatchAndReportCrash()
+
+	c := sd.lookup(args.ControllerToken)
+	if c == nil {
+		return ErrNoSimForControllerToken
+	}
+	c.session.withSim(func() { c.sim.KeyUpCabLine(c.tcw, args.Command) })
 	return nil
 }

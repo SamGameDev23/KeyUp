@@ -334,7 +334,7 @@ func TestNegativeThatWasForFullParse(t *testing.T) {
 				"Delta 456":  {Callsign: "DAL456", State: "arrival"},
 				"United 123": {Callsign: "UAL123", State: "arrival"},
 			},
-			expected: "UAL123 CORRECTION L270",
+			expected: "UAL123 ROLLBACK L270",
 		},
 		{
 			name:       "no that was for with altitude",
@@ -343,7 +343,7 @@ func TestNegativeThatWasForFullParse(t *testing.T) {
 				"American 789":  {Callsign: "AAL789", Altitude: 12000, State: "arrival"},
 				"Southwest 221": {Callsign: "SWA221", Altitude: 12000, State: "arrival"},
 			},
-			expected: "SWA221 CORRECTION D80",
+			expected: "SWA221 ROLLBACK D80",
 		},
 		{
 			name:       "negative was for (shorter form)",
@@ -352,7 +352,7 @@ func TestNegativeThatWasForFullParse(t *testing.T) {
 				"JetBlue 100": {Callsign: "JBU100", Altitude: 5000, State: "departure"},
 				"Delta 88":    {Callsign: "DAL88", Altitude: 3000, State: "departure"},
 			},
-			expected: "DAL88 CORRECTION C90",
+			expected: "DAL88 ROLLBACK C90",
 		},
 		{
 			name:       "negative that was for with multiple commands",
@@ -361,7 +361,7 @@ func TestNegativeThatWasForFullParse(t *testing.T) {
 				"United 452":   {Callsign: "UAL452", Altitude: 10000, State: "arrival"},
 				"Frontier 900": {Callsign: "FFT900", Altitude: 10000, State: "arrival"},
 			},
-			expected: "FFT900 CORRECTION R180 D60",
+			expected: "FFT900 ROLLBACK R180 D60",
 		},
 	}
 

@@ -211,7 +211,7 @@ func (sp *Scope) drawSystemLists(ctx *scope.Context, drawExtent math.Extent2D, t
 	if shown("alert") {
 		lists = append(lists, sp.drawAlertList(ctx, drawExtent, listStyle, td))
 	}
-	if shown("coast") {
+	if shown("coast") && !keyUpEmptyCoastList(ctx) {
 		lists = append(lists, sp.drawCoastList(ctx, drawExtent, listStyle, td))
 	}
 	if shown("maps") {

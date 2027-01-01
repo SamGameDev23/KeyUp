@@ -769,6 +769,7 @@ func (sp *Scope) drawTrack(trk sim.Track, state *TrackState, ctx *scope.Context,
 
 	// Draw main track position symbol
 	color, _, posBrightness := sp.trackDatablockColorBrightness(ctx, trk)
+	color = keyUpSymbolColor(ctx, trk, color) // KeyUp
 	if posBrightness > 0 {
 		if positionSymbol != "" {
 			font := sp.systemFont(ctx, ps.CharSize.PositionSymbols)

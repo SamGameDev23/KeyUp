@@ -34,9 +34,9 @@ func NewTranscriber(lg *log.Logger) *Transcriber {
 }
 
 // Commands that lead the output when the controller revised what they had
-// just transmitted. The simulator decides what to undo: CORRECTION
-// retracts the previous transmission only if it went to a different
-// aircraft, ROLLBACK always does.
+// just transmitted. In KeyUp only ROLLBACK ("disregard", "negative, that
+// was for ...") undoes the previous transmission; CORRECTION amends what the
+// same aircraft was told and otherwise just marks the restart.
 const (
 	correctionCommand = "CORRECTION"
 	rollbackCommand   = "ROLLBACK"
@@ -50,7 +50,8 @@ const (
 //   - "{CALLSIGN} {CMD1} {CMD2} ..." for successful parsing
 //   - "{CALLSIGN} AGAIN" if callsign identified but commands unclear
 //   - "{CALLSIGN} CORRECTION {commands}" for a transmission that revises the previous one
-//   - "{CALLSIGN} ROLLBACK" for one that retracts it outright
+//   - "{CALLSIGN} ROLLBACK" for one that retracts it outright (with the
+//     instructions for the right aircraft after it, if there were any)
 //   - "" if transcript is empty, asks nothing of the pilot, or no callsign could be matched
 //
 // Commands may include SAYAGAIN/TYPE where the words that open an
@@ -198,7 +199,7 @@ type instructions struct {
 // readInstructions decodes the tokens from start as instructions to an
 // aircraft.
 func readInstructions(tokens []token, start int, ac *Aircraft) instructions {
-	p := thePhraseology()
+	p := phraseologyFor(ac) // KeyUp: ground and tower have their own
 	d := newDecoding(p, tokens, ac)
 	d.start = start
 	d.splitCrossings()
@@ -252,7 +253,7 @@ func (d *decoding) splitCrossings() {
 		}
 		tokens = append(tokens, token{text: cross, sounds: pronounce(cross)}, fix)
 	}
-	d.tokens = tokens
+	d.setTokens(tokens)
 }
 
 // markUrgent marks the instructions of an alert that says to act
@@ -307,6 +308,37 @@ func lastAddressed(addressees []addressee) *addressee {
 // understood and ask nothing of the pilot ("Boston Center, good evening"),
 // rather than because they were not understood.
 func decodeTransmission(aircraft map[string]Aircraft, tokens []token) (a Attempt, settled bool) {
+	a, settled = decodeTransmissionMarked(aircraft, tokens)
+	// KeyUp (Sam, 21-12): the sim no longer undoes the previous transmission
+	// for a bare "correction" naming another aircraft, so a transmission
+	// that says outright the previous one was not for that aircraft ("that
+	// was not for you", "negative, that was for ...") carries ROLLBACK,
+	// with the instructions for the right aircraft after it.
+	if callsign, rest, ok := strings.Cut(a.Decoded, " "+correctionCommand); ok && saysNotForThem(tokens) &&
+		(rest == "" || strings.HasPrefix(rest, " ")) {
+		a.Decoded = callsign + " " + rollbackCommand + rest
+	}
+	return a, settled
+}
+
+// saysNotForThem reports whether the controller said the previous
+// transmission went to the wrong aircraft: "that was not for you",
+// "negative, that was for ...".
+func saysNotForThem(tokens []token) bool {
+	if indexPhrase(tokens, len(tokens), "not", "for", "you") >= 0 {
+		return true
+	}
+	for i, t := range tokens {
+		if (t.text == "negative" || t.text == "no") && indexPhrase(tokens[i+1:], 3, "was", "for") >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// decodeTransmissionMarked is decodeTransmission before CORRECTION is turned
+// into ROLLBACK for an explicit retraction.
+func decodeTransmissionMarked(aircraft map[string]Aircraft, tokens []token) (a Attempt, settled bool) {
 	// "Break, break" separates messages to different aircraft. Only one
 	// response is possible; decode the message the controller ended with.
 	for i := len(tokens) - 2; i >= 0; i-- {

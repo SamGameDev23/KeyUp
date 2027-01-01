@@ -52,7 +52,12 @@ type Aircraft struct {
 	TrackingController        string                       `json:",omitempty"` // Controller tracking this aircraft (from flight plan)
 	TrackedByUser             bool                         `json:",omitempty"` // The user's TCW has the track, so it has not been handed off
 	AddressingForm            sim.CallsignAddressingForm   `json:",omitempty"` // How this aircraft was addressed (based on which key matched)
-	LAHSORunways              []string                     `json:",omitempty"` // Runways that intersect the approach runway (for LAHSO matching)
+	// Tower is set (KeyUp) for an aircraft of the tower cab, with the
+	// airport's runways and taxiways (phraseology_tower.go).
+	Tower        bool     `json:",omitempty"`
+	TowerRunways []string `json:",omitempty"`
+	Taxiways     []string `json:",omitempty"`
+	LAHSORunways []string `json:",omitempty"` // Runways that intersect the approach runway (for LAHSO matching)
 }
 
 // Waypoint is a fix of an aircraft's route or of its assigned approach.
@@ -248,6 +253,20 @@ func (t *Transcriber) BuildAircraftContext(
 		// can expect any of them (Sam, 10-12).
 		if sttAc.CandidateApproaches != nil && len(sttAc.CandidateApproaches) == 0 {
 			keyUpAllApproaches(&sttAc, state, arrival)
+		}
+
+		// KeyUp: the tower cab.
+		if trk.Cab {
+			sttAc.Tower = true
+			if sf := sim.LoadSurface(trk.CabAirport); sf != nil {
+				sttAc.TowerRunways, sttAc.Taxiways = sf.RunwayIDs(), sf.TaxiwayNames()
+			}
+			if sttAc.AircraftType == "" {
+				sttAc.AircraftType = trk.CabType
+			}
+			sttAc.State = trk.CabState
+			sttAc.CandidateApproaches, sttAc.CandidateVisualApproaches, sttAc.ApproachFixes = nil, nil, nil
+			sttAc.LAHSORunways = nil
 		}
 
 		// Key by telephony (spoken callsign). Use the true CWT category

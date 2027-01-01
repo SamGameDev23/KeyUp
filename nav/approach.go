@@ -92,14 +92,19 @@ func (nav *Nav) getApproach(airport *av.Airport, id string) (*av.Approach, []*av
 		if !ok {
 			return nil, nil, ErrInvalidApproach
 		}
-		opp, ok := nav.lookup().OppositeRunway(arrICAO, runway)
-		if !ok {
+		opp, hasOpposite := nav.lookup().OppositeRunway(arrICAO, runway)
+		if !hasOpposite {
 			opp.Threshold = rwy.Threshold
 		}
 
 		references := selectVisualReferences(airport, runway)
 		if len(references) == 0 {
-			return nil, nil, ErrInvalidApproach
+			// Without its other end, the runway has no centerline to fly
+			// straight in along.
+			if !hasOpposite {
+				return nil, nil, ErrInvalidApproach
+			}
+			references = []*av.Approach{straightInVisual(runway, rwy.Threshold, opp.Threshold)}
 		}
 
 		var allApproachRoutes []av.WaypointArray
@@ -459,7 +464,6 @@ func (nav *Nav) ClearedApproach(approach string, traffic *FollowTraffic, simTime
 
 	if nav.Approach.Cleared {
 		cancelHold := nav.applyClearedApproachState()
-		nav.descendToCrossingAltitude()
 		if straightIn {
 			nav.Approach.NoPT = true
 		}
@@ -495,8 +499,6 @@ func (nav *Nav) ClearedApproach(approach string, traffic *FollowTraffic, simTime
 		// No procedure turn needed if we were vectored to intercept.
 		nav.Approach.NoPT = true
 	}
-	nav.descendToCrossingAltitude()
-
 	// A pilot who has been cleared for the approach is quick to act on a
 	// pending heading or direct; the clearance never delays one.
 	if dh := nav.DeferredNavHeading; dh != nil {
@@ -539,30 +541,6 @@ func (nav *Nav) applyClearedApproachState() (cancelHold bool) {
 		nav.Altitude.Cleared = &ClearedAltitude{Altitude: c.Altitude}
 	}
 	return
-}
-
-// descendToCrossingAltitude takes "cross the fix at an altitude, cleared for
-// the approach" as "descend and maintain that altitude, cleared for the
-// approach": a pilot above the first crossing altitude the controller gave
-// on the route ahead is cleared down to it, as clearAltitudeForApproach
-// clears an unfinished descent. The aircraft starts down at once, even while
-// it still turns onto the route, and levels at the altitude, rather than
-// holding its altitude until the approach's descent planning calls for the
-// descent. That planning still makes the crossing when it needs a steeper
-// descent.
-func (nav *Nav) descendToCrossingAltitude() {
-	if nav.Altitude.Assigned != nil || nav.Altitude.AfterSpeed != nil {
-		return
-	}
-	wps := nav.AssignedWaypoints()
-	for i := range wps {
-		if ar := nav.controllerAltitudeRestriction(&wps[i]); ar != nil {
-			if alt := ar.TargetAltitude(nav.FlightState.Altitude); alt < nav.FlightState.Altitude {
-				nav.Altitude.Cleared = &ClearedAltitude{Altitude: alt}
-			}
-			return
-		}
-	}
 }
 
 func (nav *Nav) CancelApproachClearance() speech.CommandIntent {

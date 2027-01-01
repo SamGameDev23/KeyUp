@@ -442,3 +442,19 @@ func AvailableFontSizes(name string) []int {
 	}
 	return offeredFontSizes
 }
+
+// KeyUpPixelFont returns the named font at a size in pixels, for screens
+// that are laid out in pixels.
+func KeyUpPixelFont(name string, px int) *Font {
+	id := FontIdentifier{Name: name, Size: -px} // apart from the sizes in points
+	if f, ok := fonts[id]; ok {
+		return f
+	}
+	ifont, ok := imguiFonts[name]
+	if !ok {
+		return nil
+	}
+	f := &Font{ifont: ifont, Size: px, Id: id}
+	fonts[id] = f
+	return f
+}
