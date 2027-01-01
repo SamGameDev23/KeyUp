@@ -21341,7 +21341,7 @@
         { "airport": "KMEM", "runway": "36L", "category": "Props West", "rate": 1 },
         { "airport": "KMEM", "runway": "36C", "category": "Props East", "rate": 1 }
       ],
-      "default_maps": ["M03_NORTH"],
+      "default_maps": ["M03_NORTH", "MEM_ADW"],
       "wind": { "direction": "320-030", "flight_rules": "VMC" },
       "vfr_rate_scale": 0
     },
@@ -21361,7 +21361,7 @@
         { "airport": "KMEM", "runway": "36L", "category": "Props West", "rate": 1 },
         { "airport": "KMEM", "runway": "36C", "category": "Props East", "rate": 1 }
       ],
-      "default_maps": ["M03_NORTH"],
+      "default_maps": ["M03_NORTH", "MEM_ADW"],
       "wind": { "direction": "320-030", "flight_rules": "VMC" },
       "vfr_rate_scale": 0
     },
@@ -21381,7 +21381,7 @@
         { "airport": "KMEM", "runway": "36L", "category": "Props West", "rate": 1 },
         { "airport": "KMEM", "runway": "36C", "category": "Props East", "rate": 1 }
       ],
-      "default_maps": ["M03_NORTH"],
+      "default_maps": ["M03_NORTH", "MEM_ADW"],
       "wind": { "direction": "320-030", "flight_rules": "VMC" },
       "vfr_rate_scale": 0
     },
@@ -21401,7 +21401,7 @@
         { "airport": "KMEM", "runway": "18R", "category": "Props West", "rate": 1 },
         { "airport": "KMEM", "runway": "18C", "category": "Props East", "rate": 1 }
       ],
-      "default_maps": ["M03_SOUTH"],
+      "default_maps": ["M03_SOUTH", "MEM_ADW"],
       "wind": { "direction": "150-220", "flight_rules": "VMC" },
       "vfr_rate_scale": 0
     },
@@ -21421,7 +21421,7 @@
         { "airport": "KMEM", "runway": "18R", "category": "Props West", "rate": 1 },
         { "airport": "KMEM", "runway": "18C", "category": "Props East", "rate": 1 }
       ],
-      "default_maps": ["M03_SOUTH"],
+      "default_maps": ["M03_SOUTH", "MEM_ADW"],
       "wind": { "direction": "150-220", "flight_rules": "VMC" },
       "vfr_rate_scale": 0
     },
@@ -21441,7 +21441,7 @@
         { "airport": "KMEM", "runway": "18R", "category": "Props West", "rate": 1 },
         { "airport": "KMEM", "runway": "18C", "category": "Props East", "rate": 1 }
       ],
-      "default_maps": ["M03_SOUTH"],
+      "default_maps": ["M03_SOUTH", "MEM_ADW"],
       "wind": { "direction": "150-220", "flight_rules": "VMC" },
       "vfr_rate_scale": 0
     },

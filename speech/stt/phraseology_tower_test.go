@@ -103,3 +103,55 @@ func TestKeyUpTowerPhrasesBNA(t *testing.T) {
 		}
 	}
 }
+
+// TestKeyUpTowerHeard has what speech recognition made of Sam's own
+// instructions on 1-1: "Sierra" as "share" and "short", "hold short" as
+// "hotel", and "left when able" without a verb.
+func TestKeyUpTowerHeard(t *testing.T) {
+	cab := func(callsign, state string) Aircraft {
+		return Aircraft{Callsign: callsign, State: state, Altitude: 341, Tower: true,
+			TowerRunways: []string{"18L", "36R", "18C", "36C", "18R", "36L", "9", "27"},
+			Taxiways: []string{"A", "B", "C", "D", "E", "H", "J", "K", "L", "M", "M1", "M2", "M3", "M4", "M5", "M6", "N", "P", "P1", "P2", "Q", "R", "S",
+				"S1", "S5", "T", "V", "Y", "C2"}}
+	}
+	all := map[string]Aircraft{"Commute Air 4252": cab("UCA4252", "arrival"), "Blue Streak 5573": cab("JIA5573", "arrival"),
+		"November 8 9 6 1 echo": cab("N8961E", "vfr flight following"), "United 2111": cab("UAL2111", "arrival"),
+		"American 1935": cab("AAL1935", "arrival")}
+	tr := NewTranscriber(log.New(false, "error", ""))
+	for said, want := range map[string]string{
+		"united twenty one eleven taxi sierra hold short of bravo contact ground one two one point nine":              "UAL2111 TW/TAXI//S TW/HST/B TW/CTC/G",
+		"commute air forty two fifty two taxi sierra hold short of bravo":                                             "UCA4252 TW/TAXI//S TW/HST/B",
+		"commute air forty two fifty two taxi share hold short of bravo":                                              "UCA4252 TW/TAXI//S TW/HST/B",
+		"blue streak fifty five seventy three taxi short hold short of bravo":                                         "JIA5573 TW/TAXI//S TW/HST/B",
+		"blue streak fifty five seventy three taxi sierra hotel short of bravo":                                       "JIA5573 TW/TAXI//S TW/HST/B",
+		"blue streak fifty five seventy three taxi sierra hotel bravo":                                                "JIA5573 TW/TAXI//S.H.B",
+		"blue streak fifty five seventy three taxi sierra hotel short bravo":                                          "JIA5573 TW/TAXI//S TW/HST/B",
+		"blue streak fifty five seventy three hotel short of runway three six center":                                 "JIA5573 TW/HS/36C",
+		"blue streak fifty five seventy three cross runway three six center at papa contact ground on the other side": "JIA5573 TW/X/36C/P TW/CTC/G/AFTER",
+		"blue streak fifty five seventy three cross runway three six center contact ground point nine after crossing": "JIA5573 TW/X/36C TW/CTC/G/AFTER",
+		"blue streak fifty five seventy three cross three six center at papa contact ground when clear":               "JIA5573 TW/X/36C/P TW/CTC/G/AFTER",
+		"blue streak fifty five seventy three taxi sierra hold short of bravo contact ground when holding short":      "JIA5573 TW/TAXI//S TW/HST/B TW/CTC/G/AFTER",
+		"blue streak fifty five seventy three taxi sierra hold short of bravo when you hold short contact ground":     "JIA5573 TW/TAXI//S TW/HST/B TW/CTC/G/AFTER",
+		"blue streak fifty five seventy three on the other side contact ground one two one point nine":                "JIA5573 TW/CTC/G/AFTER",
+		"blue streak fifty five seventy three following a cessna one seventy two one mile final":                      "JIA5573 TW/FOL/CESSNA.172",
+		"blue streak fifty five seventy three follow the boeing seven thirty seven on two mile final":                 "JIA5573 TW/FOL/BOEING.737",
+		"blue streak fifty five seventy three follow the southwest seven thirty seven two mile final":                 "JIA5573 TW/FOL/SWA.737",
+		"november six one echo left when able":                                                                        "N8961E TW/EXIT/L",
+		"november six one echo welcome to memphis left when able":                                                     "N8961E TW/EXIT/L",
+		"november six one echo walk to memphis left unable":                                                           "N8961E TW/EXIT/L",
+		"november six one echo welcome to memphis exit left when able contact ground point nine":                      "N8961E TW/EXIT/L TW/CTC/G",
+		"november six one echo left less than able":                                                                   "N8961E TW/EXIT/L",
+		"november six one echo turn left when able":                                                                   "N8961E TW/EXIT/L",
+		"november six one echo turn left heading zero one zero":                                                       "N8961E L010",
+		"november six one echo taxi echo hold short of juliett":                                                       "N8961E TW/TAXI//E TW/HST/J",
+		"american nineteen thirty five taxi hotel hold short of alpha":                                                "AAL1935 TW/TAXI//H TW/HST/A",
+		"american nineteen thirty five taxi via sierra bravo hotel":                                                   "AAL1935 TW/TAXI//S.B.H",
+	} {
+		got, err := tr.DecodeTranscript(all, said, "")
+		if err != nil {
+			t.Errorf("%q: %v", said, err)
+		} else if got != want {
+			t.Errorf("%q: got %s, want %s", said, got, want)
+		}
+	}
+}

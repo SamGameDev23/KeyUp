@@ -32,7 +32,7 @@ package sim
 //	L: "M03, Local."
 //	D: "M03."
 //	L: "FedEx 123 going around, climbing 5,000, runway heading."
-//	D: "Roger, departures released, HK."  or  "Hold for release, HK."
+//	D: "Roger, departures released, HK."  or  "Hold departures, HK."
 //	D: "Local, M03, departures released, HK."
 //
 // The automatic releases end with the go-around (Sam, 1-1): until departure
@@ -221,6 +221,8 @@ func (s *Sim) KeyUpCabLine(tcw TCW, command string) {
 	f := strings.Split(command, "/")
 	what := arg(f, 1)
 	now := s.State.SimTime
+	// The pilots leave the controller to it until the line is free again.
+	cab.LineUntil = now.Add(util.Select(what == "ROGER" || what == "DONE", 2*time.Second, 9*time.Second))
 	soon := s.Rand.DurationRange(700*time.Millisecond, 2200*time.Millisecond)
 	// Who is at the other end: the sim's ground or local, if it has one.
 	me, other := util.Select(local != "", local, ground), util.Select(local != "", "G", "T")
@@ -248,7 +250,7 @@ func (s *Sim) KeyUpCabLine(tcw TCW, command string) {
 
 	case "DEP":
 		if !cab.Combined {
-			say("D", util.Select(s.cabDepName() == "M03", "[M 0 3|departure]", "[departure|departure, go ahead]"))
+			say("D", util.Select(s.cabDepName() == "M03", "M 0 3", "[departure|departure, go ahead]"))
 		}
 
 	case "GA":
@@ -278,7 +280,7 @@ func (s *Sim) KeyUpCabLine(tcw TCW, command string) {
 		cab.Release.Told, cab.Release.By = true, me
 		if cab.Release.Held && s.Rand.Float32() < 0.4 {
 			cab.Release.CallAt = now.Add(s.Rand.DurationRange(70*time.Second, 150*time.Second))
-			say("D", "[roger, {callsign} going around|roger], hold for release, "+s.cabDepInitials(cab), cs)
+			say("D", "[roger, {callsign} going around|roger], hold departures, "+s.cabDepInitials(cab), cs)
 			return
 		}
 		cab.Release = CabRelease{}
@@ -307,7 +309,7 @@ func (s *Sim) KeyUpCabLine(tcw TCW, command string) {
 		case dep == nil:
 			say("D", "[say again the callsign?|release on who?]")
 		case s.cabGoAroundClose():
-			say("D", "[stand by|hold for release], I'll call you, "+s.cabDepInitials(cab))
+			say("D", "[stand by|hold departures], I'll call you, "+s.cabDepInitials(cab))
 			if cab.Release.CallAt.IsZero() {
 				cab.Release.CallAt, cab.Release.By = now.Add(s.Rand.DurationRange(45*time.Second, 90*time.Second)), me
 			}
@@ -599,4 +601,20 @@ func (s *Sim) cabLineUpdate(cab *KeyUpCab, sf *Surface) {
 	cab.Crossings = slices.DeleteFunc(cab.Crossings, func(x *CabCrossing) bool {
 		return x.Hinted || !x.Approved && !x.Asked && !x.Waiting && !x.Standby && now.Sub(x.At) > 2*time.Minute || now.Sub(x.At) > 5*time.Minute
 	})
+}
+
+// cabLineSaid runs when the other end of the landline starts to say
+// something: the pilots wait for as long as the controller needs to hear it
+// and to answer.
+func (s *Sim) cabLineSaid(pc PendingContact) {
+	cab := s.KeyUpCab
+	if cab == nil || pc.PrebuiltTransmission == nil {
+		return
+	}
+	// What ends with initials is the end of the conversation.
+	initials := util.Select(pc.KeyUpTopic == "D", cab.DepInitials, cab.Initials)
+	over := initials != "" && slices.ContainsFunc(pc.PrebuiltTransmission.Strings, func(t speech.PhraseFormatString) bool {
+		return strings.Contains(string(t), ", "+initials)
+	})
+	cab.LineUntil = s.State.SimTime.Add(util.Select(over, 3*time.Second, 9*time.Second))
 }

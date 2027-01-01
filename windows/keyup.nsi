@@ -21,6 +21,13 @@ ManifestDPIAware true
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
 
+; The version is this one; of what the workflow gives only the last number is
+; used, that of the build.
+!define KEYUP_VERSION "0.1.0"
+!searchparse "${VERSION}" "." _A "." _B "." BUILD
+!undef VERSION
+!define VERSION "${KEYUP_VERSION}.${BUILD}"
+
 !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\KeyUp"
 
 !ifdef UPDATE

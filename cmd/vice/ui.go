@@ -57,7 +57,8 @@ var (
 		pttMicFailed              bool      // true if mic open failed this press; cleared on release
 		pttCapture                bool      // capturing new PTT key assignment
 		keyUpLandlineCapture      bool      // KeyUp: capturing the landline PTT key
-		keyUpLandlineHeld         bool      // KeyUp: the landline PTT key is down
+		keyUpLandlineHeld         bool      // KeyUp: the landline PTT key is down, or its recording not over
+		keyUpLandlineTX           bool      // KeyUp: the recording is one on the landline
 		pttPressTime              time.Time // for latency logging
 		pttReleaseTime            time.Time // when the key went up during a recording; zero while it is down
 		audioCaptureWarningLogged bool      // only log audio capture failure once
@@ -218,20 +219,22 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 			ui.launchControlWindow.Draw(p, config)
 		}
 
-		if ui.showMessages && !keyUpDocked(displayMessages) {
-			applyPinWindowClass("Messages", config, p)
-			keyUpCabWindowPos(14, 330) // KeyUp
-		}
-		config.MessagesWindow.DrawWindow(&ui.showMessages, p, config.UnpinnedWindows)
+		if !keyUpArrange.shown { // KeyUp: that has its own picture of them
+			if ui.showMessages && !keyUpDocked(displayMessages) {
+				applyPinWindowClass("Messages", config, p)
+				keyUpCabWindowPos(14, 330) // KeyUp
+			}
+			config.MessagesWindow.DrawWindow(&ui.showMessages, p, config.UnpinnedWindows)
 
-		if ui.showFlightStrips && !keyUpCabActive(controlClient) { // KeyUp: the tower has none yet
-			applyPinWindowClass("Flight Strips", config, p)
-			config.FlightStripWindow.DrawWindow(&ui.showFlightStrips, controlClient, p, config.UnpinnedWindows, lg)
-		}
+			if ui.showFlightStrips && !keyUpCabActive(controlClient) { // KeyUp: the tower has none yet
+				applyPinWindowClass("Flight Strips", config, p)
+				config.FlightStripWindow.DrawWindow(&ui.showFlightStrips, controlClient, p, config.UnpinnedWindows, lg)
+			}
 
-		keyUpDrawFlightPlanWindow(controlClient, config, p)     // KeyUp
-		keyUpDrawCoachWindow(config, p)                         // KeyUp
-		keyUpDrawControllerList(controlClient, config, p)       // KeyUp
+			keyUpDrawFlightPlanWindow(controlClient, config, p) // KeyUp
+			keyUpDrawCoachWindow(config, p)                     // KeyUp
+			keyUpDrawControllerList(controlClient, config, p)   // KeyUp
+		}
 		keyUpDrawPauseScreen(mgr, controlClient, config, p, lg) // KeyUp
 		keyUpArrange.draw(mgr, controlClient, config, p)        // KeyUp
 		keyUpDrawMulti(mgr, controlClient, config, p, lg)       // KeyUp
@@ -450,14 +453,17 @@ func uiHandlePTTKey(p platform.Platform, controlClient *client.ControlClient, co
 	// pilots wait to call (the hold of a garble), as on a real landline.
 	landKey := config.KeyUpLandlineKey
 	landDown := landKey != imgui.KeyNone && imgui.IsKeyDown(landKey)
-	if landDown != ui.keyUpLandlineHeld && controlClient != nil {
-		if landDown {
+	// The line is held until the recording is over, a moment after the key:
+	// else a pilot comes in between, and TX shows as if it were the radio.
+	landHeld := landDown || ui.pttRecording && ui.keyUpLandlineTX
+	if landHeld != ui.keyUpLandlineHeld && controlClient != nil {
+		if landHeld {
 			controlClient.BeginGarble()
 		} else {
 			controlClient.EndGarble()
 		}
 	}
-	ui.keyUpLandlineHeld = landDown
+	ui.keyUpLandlineHeld = landHeld
 	keyDown := imgui.IsKeyDown(pttKey) || landDown
 	if !keyDown && (ui.pttRecording || ui.pttGarbling) && p.KeyUpFocusMoved() {
 		keyDown = true // KeyUp: a click in another window, with the key held
@@ -507,7 +513,7 @@ func uiHandlePTTKey(p platform.Platform, controlClient *client.ControlClient, co
 				ShowErrorDialog(p, lg, "Unable to access microphone: %v\n\n%s", err, hint)
 				ui.pttMicFailed = true
 			} else {
-				ui.pttRecording = true
+				ui.pttRecording, ui.keyUpLandlineTX = true, landDown
 				if controlClient != nil {
 					// Start streaming transcription
 					if err := controlClient.StartStreamingSTT(lg); err != nil {

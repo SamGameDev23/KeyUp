@@ -57,6 +57,10 @@ func phraseologyFor(ac *Aircraft) *phraseology {
 func (d *decoding) readTaxiways(pos int) []match {
 	one := func(pos int) (name string, end int, evidence float32) {
 		letter, next, ev, ok := d.letterAt(pos)
+		if slices.Contains(towerSierra, d.text(pos)) && slices.Contains(d.aircraft.Taxiways, "S") && (ok || d.holdShortAt(pos+1)) {
+			// "Taxi short hold short of Bravo" (Sam, 1-1).
+			letter, next, ev, ok = "S", pos+1, d.tokens[pos].sounds.weight(), true
+		}
 		if !ok {
 			return "", 0, 0
 		}
@@ -83,6 +87,9 @@ func (d *decoding) readTaxiways(pos int) []match {
 			p++
 			continue
 		}
+		if d.holdShortAt(p) {
+			break // "Sierra, hotel short of Bravo"
+		}
 		name, end, ev := one(p)
 		if name == "" {
 			break
@@ -93,6 +100,16 @@ func (d *decoding) readTaxiways(pos int) []match {
 		ms = append(ms, match{end: end, evidence: total, values: []any{strings.Join(names, ".")}})
 	}
 	return ms
+}
+
+// towerSierra is what speech recognition makes of "Sierra".
+var towerSierra = []string{"share", "short", "sure", "sara", "sarah", "sera", "sierras", "shiera", "ciara", "cierra", "siera", "sears"}
+
+// holdShortAt reports whether "hold short" is at pos, as it is heard: "hotel
+// short".
+func (d *decoding) holdShortAt(pos int) bool {
+	return pos+1 < len(d.tokens) && slices.Contains([]string{"hold", "holds", "hole", "hotel", "whole", "old", "holt"}, d.text(pos)) &&
+		slices.Contains([]string{"short", "shirt", "sort", "sure", "shore"}, d.text(pos+1))
 }
 
 // towerTraffic are the words traffic is described by, with what the sim
@@ -148,6 +165,9 @@ func (d *decoding) readTowerTraffic(pos int) []match {
 		for _, r := range d.readNumbers(p) {
 			if d.tokens[r.end-1].text == "on" && r.end-1 > p {
 				continue // "the 737 on your right"
+			}
+			if next := d.text(min(r.end, len(d.tokens)-1)); r.end < len(d.tokens) && r.end-1 > p && (next == "mile" || next == "miles") {
+				continue // "the Cessna 172, one mile final"
 			}
 			if v := r.value(); (v >= 100 && v <= 999 || v >= 1700 && v <= 1900 || v == 11 || len(desc) > 0 && len(desc[len(desc)-1]) == 3 && v > 9) && r.end > best.end {
 				best = match{end: r.end, evidence: ev + r.evidence, values: []any{strings.Join(append(slices.Clone(desc), strconv.Itoa(v)), ".")}}
@@ -266,6 +286,8 @@ func (p *phraseology) defineTowerRules() {
 	p.command("taxi via [taxiway|taxiways] {taxiways} to "+to, func(c captured) string { return "TW/RAMP//" + str(c, 0) })
 	p.command("taxi [to] parking", cmd("RAMP//"))
 
+	p.command("hotel|hole|whole|old short|shirt|sort [of] {rwy}", func(c captured) string { return "TW/HS/" + str(c, 0) })
+	p.command("hotel|hole|whole|old short|shirt|sort [of] [taxiway] {taxiway}", func(c captured) string { return "TW/HST/" + str(c, 0) })
 	p.command("hold short [of] {rwy}", func(c captured) string { return "TW/HS/" + str(c, 0) })
 	p.command("hold short [of] {rwy} {at_twy}", func(c captured) string { return "TW/HS/" + str(c, 0) })
 	p.command("hold short [of] [taxiway] {taxiway}", func(c captured) string { return "TW/HST/" + str(c, 0) })
@@ -292,6 +314,18 @@ func (p *phraseology) defineTowerRules() {
 		p.command("contact [memphis|nashville] "+w[0]+" [on|at] point {digit}", cmd("CTC/"+w[1]))
 		p.command("monitor [memphis|nashville] "+w[0]+" [on|at] [{frequency}]", cmd("MON/"+w[1]))
 		p.command("monitor [memphis|nashville] "+w[0]+" [on|at] point {digit}", cmd("MON/"+w[1]))
+	}
+	// "Cross 36C at Papa, contact ground on the other side", "contact ground
+	// when you hold short".
+	p.define("later", "on|at [the] other|opposite side", func(captured) any { return "" })
+	p.define("later", "[when|once|after] [you|you're] [are] across|clear|crossing|crossed|over [of] [the] [runway]", func(captured) any { return "" })
+	p.define("later", "[when|once|after] [you|you're] [are] across|clear|crossing|crossed [of] {the_rwy}", func(captured) any { return "" })
+	p.define("later", "when|once [you|you're] [are] hold|holding short [there]", func(captured) any { return "" })
+	p.define("later", "when|once [you|you're] [are] hold|holding short of {taxiway}", func(captured) any { return "" })
+	for _, f := range []string{"", " [on|at] {frequency}", " [on|at] point {digit}"} {
+		p.command("contact [memphis|nashville] ground"+f+" {later}", cmd("CTC/G/AFTER"))
+		p.command("{later} contact [memphis|nashville] ground"+f, cmd("CTC/G/AFTER"))
+		p.command("contact [memphis|nashville] ground {later}"+f, cmd("CTC/G/AFTER"))
 	}
 	p.command("frequency change approved", cmd("FCA"))
 
@@ -374,6 +408,11 @@ func (p *phraseology) defineTowerRules() {
 	p.command("change runway to {the_rwy}", func(c captured) string { return "TW/CHG/" + str(c, 0) })
 	p.command("turn {side} [at|on|onto] [the] [taxiway] {taxiway}", func(c captured) string { return "TW/EXIT/" + str(c, 0) + "/" + str(c, 1) })
 	p.command("exit [{side}] [at|on|onto] [taxiway] {taxiway}", func(c captured) string { return "TW/EXIT/" + str(c, 0) + "/" + str(c, 1) })
+	// "Welcome to Memphis, left when able": without a verb, and as it is heard.
+	for _, able := range []string{"when|one|than|went able", "unable", "enable", "less when|than able", "when available"} {
+		p.command("{side} "+able, func(c captured) string { return "TW/EXIT/" + str(c, 0) })
+		p.command("welcome|walk|welcomed [to] memphis|nashville {side} "+able, func(c captured) string { return "TW/EXIT/" + str(c, 0) })
+	}
 	p.command("turn {side} when able", func(c captured) string { return "TW/EXIT/" + str(c, 0) })
 	p.command("turn {side} [at] [the] next available [taxiway|intersection]", func(c captured) string { return "TW/EXIT/" + str(c, 0) })
 	p.command("turn {side} [at] [the] next taxiway|intersection", func(c captured) string { return "TW/EXIT/" + str(c, 0) })
@@ -470,6 +509,7 @@ func (p *phraseology) defineTowerRules() {
 	p.remark(kindInformational, "traffic [is] [a|an|the] [{tower_traffic}] on [a] {miles} mile|miles final")
 	p.remark(kindInformational, "[landing|departure] [will] [be] [is] at|on your own risk")
 	p.remark(kindInformational, "traffic [a|an|the] {tower_traffic} [on] [a] {miles} mile|miles final [{rwy}]")
+	p.remark(kindInformational, "welcome [to|back] [to] memphis|nashville")
 	p.remark(kindInformational, "information {letter} [is] [now] current")
 	p.remark(kindInformational, "advise [you] [have] [information] {letter}")
 	p.remark(kindAcknowledgment, "good day|night|evening|morning")

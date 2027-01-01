@@ -68,11 +68,35 @@ type CabWindowConfig struct {
 	Tabs []CabTabConfig
 }
 
-// ScreensConfig is how the displays were left at a place, for one kind of
-// scenario.
+// ScreensConfig has the layouts of a place, for one kind of scenario.
 type ScreensConfig struct {
-	Arranged bool // not for the first time any more
-	Screens  []ScreenConfig
+	Layouts []*LayoutConfig
+	Last    string // the name of the one used last
+
+	// From when there was only one.
+	Arranged bool           `json:",omitempty"`
+	Screens  []ScreenConfig `json:",omitempty"`
+}
+
+// LayoutConfig is a layout as it was left.
+type LayoutConfig struct {
+	Name    string
+	Used    int64 // when it was used last, for the order
+	Screens []ScreenConfig
+	// Small is where the small windows are that show; nil in one from before
+	// they went with it.
+	Small map[string]SmallConfig
+}
+
+// monitors is how many monitors it has displays on.
+func (l *LayoutConfig) monitors() int {
+	n := 1
+	for i, s := range l.Screens {
+		if i > 0 && len(s.Boxes) > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // ScreenConfig is a monitor; the first is the one with KeyUp's own window.
@@ -167,6 +191,7 @@ type dock struct {
 	window  string
 	p0, p1  imgui.Vec2
 	visible bool
+	tabbed  bool // its name is on a tab
 }
 
 // cabDisplays are the displays of a session.
@@ -193,6 +218,10 @@ type cabDisplays struct {
 	mainSize imgui.Vec2
 	lastID   int
 	docks    map[string]dock
+	// placing are the small windows that go somewhere when they are drawn
+	// next, loading where a layout has them, until the monitors are known.
+	placing map[string]*smallPlace
+	loading map[string]SmallConfig
 
 	dragEdge *layoutEdge // an edge that is being dragged, of dragOn
 	dragOn   *cabScreen
@@ -206,6 +235,7 @@ type cabDisplays struct {
 	rotg     bool // show where RNAV departures go in scratchpad 1
 
 	saved  *ScreensConfig          // what the config has for this
+	layout *LayoutConfig           // the one on the screens; nil if it has no name yet
 	parked map[string]CabTabConfig // the settings of displays that were taken away
 }
 
@@ -291,10 +321,11 @@ func keyUpDisplaysFrame(config *Config, p platform.Platform, r renderer.Renderer
 			return scope.DrawScope(sc, p, r, c, ui.menuBarHeight, events, lg)
 		}
 		keyUpCab = d
-		// The first time here one sets up the screens; not in the middle of
+		// The first time here one sets up the screens, and with more than
+		// one layout one chooses; not in the middle of
 		// a game, when positions change hands.
-		if !d.saved.Arranged && !same {
-			keyUpArrange.open(d, true)
+		if !same {
+			keyUpArrange.start(d)
 		}
 	}
 	d.config, d.rotg = config, config.KeyUpROTGFix
@@ -311,7 +342,7 @@ func keyUpDisplaysFrame(config *Config, p platform.Platform, r renderer.Renderer
 	if !hasActiveModalDialogs() && !imgui.CurrentIO().WantTextInput() && !keyUpArrange.shown {
 		d.hotkeys()
 	}
-	if time.Now().Second()%20 == 0 {
+	if time.Now().Second()%20 == 0 && !keyUpArrange.shown { // there it can still be cancelled
 		d.save()
 	}
 	d.docks = make(map[string]dock)
@@ -332,7 +363,7 @@ func keyUpDisplaysFrame(config *Config, p platform.Platform, r renderer.Renderer
 		case i == 0:
 			mv := imgui.MainViewport()
 			draw.canvas(s, i, mv.Pos(), mv.Size())
-		case s.now == nil:
+		case s.now == nil || len(s.boxes) == 0:
 		case s.whole:
 			draw.canvas(s, i, imgui.Vec2{X: s.now.Pos[0], Y: s.now.Pos[1]}, imgui.Vec2{X: s.now.Size[0], Y: s.now.Size[1]})
 		default:
@@ -372,7 +403,24 @@ func (d *cabDisplays) keepSmallInside() {
 		}
 		return max(min(at, now-length), 0)
 	}
-	for _, title := range smallTitles {
+	if d.cabin {
+		// There they are next to the displays, and get larger and smaller
+		// with them.
+		for _, mode := range d.smallModes() {
+			w := imgui.InternalFindWindowByName(smallWindows[mode].title)
+			if w == nil || w.CData == nil || d.placing[mode] != nil || !d.smallShown(mode) {
+				continue
+			}
+			x, y, ws := w.Pos().X-pos.X, w.Pos().Y-pos.Y, w.Size()
+			if x+ws.X/2 < 0 || y+ws.Y/2 < 0 || x+ws.X/2 > was.X || y+ws.Y/2 > was.Y {
+				continue // on another monitor
+			}
+			d.putOneSmall(mode, &smallPlace{d.screens[0], boxRect{x / was.X, y / was.Y, (x + ws.X) / was.X, (y + ws.Y) / was.Y}.pushedIn()})
+		}
+		return
+	}
+	for _, sw := range smallWindows {
+		title := sw.title
 		w := imgui.InternalFindWindowByName(title)
 		if w == nil || w.CData == nil {
 			continue
@@ -464,8 +512,24 @@ func makeCabDisplays(config *Config, p platform.Platform, r renderer.Renderer, c
 		}
 	}
 	d.saved = config.KeyUpScreens[key]
-	d.load(d.saved.Screens)
+	if d.saved.Arranged && len(d.saved.Layouts) == 0 && len(d.saved.Screens) > 0 {
+		d.saved.Layouts = []*LayoutConfig{{Name: "My screens", Screens: d.saved.Screens}}
+	}
+	d.saved.Arranged, d.saved.Screens = false, nil
+	if len(d.saved.Layouts) == 0 {
+		d.load(nil)
+	} else {
+		d.useLayout(d.saved.Layouts[max(0, slices.IndexFunc(d.saved.Layouts, func(l *LayoutConfig) bool { return l.Name == d.saved.Last }))])
+	}
 	return d
+}
+
+// useLayout puts up a layout.
+func (d *cabDisplays) useLayout(l *LayoutConfig) {
+	d.layout = l
+	d.saved.Last, l.Used = l.Name, time.Now().Unix()
+	d.load(l.Screens)
+	d.loading = l.Small
 }
 
 // key is what the screens are kept under.
@@ -520,8 +584,19 @@ func (d *cabDisplays) standard() {
 	s := &cabScreen{whole: true}
 	d.screens = []*cabScreen{s}
 	for i, r := range screenPresets[preset].boxes {
+		if d.cabin && r[0] < d.smallRowWidth()-layoutEps && r[3] > 1-layoutEps {
+			r[3] = smallRowTop // the small windows go below it
+		}
 		s.boxes = append(s.boxes, d.newBox(r, d.newTab(all[i])))
 	}
+	if d.cabin {
+		places := make(map[string]*smallPlace)
+		for mode, r := range d.smallRow() {
+			places[mode] = &smallPlace{s, r}
+		}
+		d.putSmall(places)
+	}
+	d.loading = nil
 	d.resolved = false
 	d.focusFirst()
 }
@@ -621,9 +696,11 @@ func (d *cabDisplays) newTab(mode string) *cabTab {
 		var found []CabTabConfig
 		for key, sc := range util.SortedMap(d.config.KeyUpScreens) {
 			if strings.HasPrefix(key, d.place+" ") {
-				for _, s := range sc.Screens {
-					for _, b := range s.Boxes {
-						found = append(found, util.FilterSlice(b.Tabs, ok)...)
+				for _, l := range sc.Layouts {
+					for _, s := range l.Screens {
+						for _, b := range s.Boxes {
+							found = append(found, util.FilterSlice(b.Tabs, ok)...)
+						}
 					}
 				}
 			}
@@ -679,8 +756,8 @@ func (d *cabDisplays) makeTab(tc CabTabConfig) *cabTab {
 }
 
 func (d *cabDisplays) save() {
-	if len(d.screens) > 0 {
-		d.saved.Screens = d.screenConfigs()
+	if len(d.screens) > 0 && d.layout != nil {
+		d.layout.Screens, d.layout.Small = d.screenConfigs(), d.smallConfigs()
 	}
 }
 
@@ -759,6 +836,10 @@ func (d *cabDisplays) resolve(p platform.Platform) {
 	if len(d.screens[0].boxes) == 0 && len(d.guests) > 0 {
 		d.screens[0].boxes = []*cabBox{d.newBox(fullBox, nil)}
 	}
+	if d.loading != nil {
+		d.loadSmall(d.loading)
+		d.loading = nil
+	}
 }
 
 func monitorAt(ms []platform.KeyUpMonitor, x, y float32) int {
@@ -801,11 +882,25 @@ func (d *cabDisplays) closeTab(s *cabScreen, b *cabBox, i int) {
 	if b.active >= i && b.active > 0 {
 		b.active--
 	}
-	if len(b.tabs) == 0 && s != d.screens[0] && !s.whole {
-		s.boxes = slices.DeleteFunc(s.boxes, func(o *cabBox) bool { return o == b })
+	if len(b.tabs) == 0 {
+		d.dropBox(s, b)
 	}
-	if d.focus = d.current(b); d.focus == nil {
+	if d.focus, d.focusBox = d.current(b), b; d.focus == nil || isSmallDisplay(d.focus.mode) {
 		d.focusFirst()
+	}
+}
+
+// dropBox takes an empty box away, and has the other ones fill its place. A
+// monitor without any is the desktop again; KeyUp's own screen keeps its last
+// one.
+func (d *cabDisplays) dropBox(s *cabScreen, b *cabBox) {
+	if s == d.screens[0] && len(s.boxes) == 1 {
+		return
+	}
+	s.boxes = slices.DeleteFunc(s.boxes, func(o *cabBox) bool { return o == b })
+	d.closeGap(s, b.rect)
+	if len(s.boxes) == 0 {
+		s.whole = false
 	}
 }
 
@@ -1098,14 +1193,13 @@ func (dd *displayDraw) box(s *cabScreen, b *cabBox, window string, p0, p1 imgui.
 	dl := imgui.WindowDrawList()
 	if len(d.tabsOf(b)) > 1 {
 		gui.PushFont(keyUpWindowFont())
-		dd.tabs(s, b, dl, p0, p1.X-p0.X)
+		p0.Y += dd.tabs(s, b, dl, p0, p1.X-p0.X)
 		gui.PopFont()
-		p0.Y += cabTabH
 	}
 	t := d.current(b) // sets b.active right as well
 	for i, o := range d.tabsOf(b) {
 		if isSmallDisplay(o.mode) {
-			d.docks[o.mode] = dock{window: window, p0: p0, p1: p1, visible: i == b.active}
+			d.docks[o.mode] = dock{window: window, p0: p0, p1: p1, visible: i == b.active, tabbed: len(d.tabsOf(b)) > 1}
 		}
 	}
 	if p1.X < p0.X+20 || p1.Y < p0.Y+20 {
@@ -1220,7 +1314,9 @@ func (dd *displayDraw) loose(s *cabScreen, b *cabBox) {
 		for len(b.tabs) > 0 && slices.Contains(s.boxes, b) {
 			d.closeTab(s, b, 0)
 		}
-		s.boxes = slices.DeleteFunc(s.boxes, func(x *cabBox) bool { return x == b })
+		if slices.Contains(s.boxes, b) {
+			d.dropBox(s, b)
+		}
 		d.focusFirst()
 	}
 }
@@ -1256,20 +1352,45 @@ func drawLooseTitle(title string, dl *imgui.DrawList, pos, size imgui.Vec2) (ful
 	return full, closed
 }
 
-// tabs draws the row of tabs of a box with more than one display.
-func (dd *displayDraw) tabs(s *cabScreen, b *cabBox, dl *imgui.DrawList, at imgui.Vec2, width float32) {
+// tabRows divides tabs over as many rows as they need, as CRC does in a
+// narrow window (Sam, 1-1). It returns where each goes: its row and how far
+// along it.
+func tabRows(widths []float32, width float32) (at [][2]float32, rows int) {
+	x, row := float32(0), 0
+	for _, w := range widths {
+		if x > 0 && x+w > width {
+			x, row = 0, row+1
+		}
+		at = append(at, [2]float32{float32(row), x})
+		x += w
+	}
+	return at, row + 1
+}
+
+// tabs draws the tabs of a box with more than one display, and returns their
+// height.
+func (dd *displayDraw) tabs(s *cabScreen, b *cabBox, dl *imgui.DrawList, at imgui.Vec2, width float32) float32 {
 	d := dd.d
-	dl.AddRectFilled(at, imgui.Vec2{X: at.X + width, Y: at.Y + cabTabH}, rgb8{0, 0, 0}.u32(1))
-	dl.AddRectFilled(imgui.Vec2{X: at.X, Y: at.Y + cabTabH - 1}, imgui.Vec2{X: at.X + width, Y: at.Y + cabTabH}, rgb8{51, 51, 51}.u32(1))
-	x := at.X
+	all := d.tabsOf(b)
+	closes := func(i int) bool { return i < len(b.tabs) } // not one from another monitor
+	var widths []float32
+	for i, t := range all {
+		widths = append(widths, float32(int(imgui.CalcTextSize(t.title()).X+util.Select(closes(i), float32(42), 23))))
+	}
+	places, rows := tabRows(widths, width)
+	height := float32(rows * cabTabH)
+	line := rgb8{51, 51, 51}.u32(1)
+	dl.AddRectFilled(at, imgui.Vec2{X: at.X + width, Y: at.Y + height}, rgb8{0, 0, 0}.u32(1))
+	for row := range rows {
+		y := at.Y + float32((row+1)*cabTabH)
+		dl.AddRectFilled(imgui.Vec2{X: at.X, Y: y - 1}, imgui.Vec2{X: at.X + width, Y: y}, line)
+	}
 	closing := -1
-	for i, t := range d.tabsOf(b) {
-		title := t.title()
-		closes := i != b.active && i < len(b.tabs) // the one that shows has no cross, as in CRC
-		tw := float32(int(imgui.CalcTextSize(title).X + util.Select(closes, float32(42), 23)))
-		imgui.SetCursorScreenPos(imgui.Vec2{X: x, Y: at.Y})
+	for i, t := range all {
+		x, y, tw := at.X+places[i][1], at.Y+places[i][0]*cabTabH, widths[i]
 		imgui.PushIDInt(int32(i))
-		imgui.InvisibleButton("##tab", imgui.Vec2{X: tw - util.Select(closes, float32(18), 0), Y: cabTabH})
+		imgui.SetCursorScreenPos(imgui.Vec2{X: x, Y: y})
+		imgui.InvisibleButton("##tab", imgui.Vec2{X: tw - util.Select(closes(i), float32(22), 0), Y: cabTabH})
 		if imgui.IsItemActivated() && dd.live {
 			b.active = i
 			if !isSmallDisplay(t.mode) {
@@ -1278,9 +1399,9 @@ func (dd *displayDraw) tabs(s *cabScreen, b *cabBox, dl *imgui.DrawList, at imgu
 		}
 		hot := imgui.IsItemHovered()
 		hotX := false
-		if closes {
-			imgui.SetCursorScreenPos(imgui.Vec2{X: x + tw - 22, Y: at.Y})
-			if imgui.InvisibleButton("##x", imgui.Vec2{X: 18, Y: cabTabH}) && dd.live {
+		if closes(i) {
+			imgui.SetCursorScreenPos(imgui.Vec2{X: x + tw - 22, Y: y})
+			if imgui.InvisibleButton("##x", imgui.Vec2{X: 21, Y: cabTabH}) && dd.live {
 				closing = i
 			}
 			hotX = imgui.IsItemHovered()
@@ -1296,18 +1417,18 @@ func (dd *displayDraw) tabs(s *cabScreen, b *cabBox, dl *imgui.DrawList, at imgu
 		if hotX {
 			cross = rgb8{255, 255, 255}
 		}
-		dl.AddRectFilled(imgui.Vec2{X: x + tw - 1, Y: at.Y}, imgui.Vec2{X: x + tw, Y: at.Y + cabTabH}, rgb8{51, 51, 51}.u32(1))
-		dl.AddTextVec2(imgui.Vec2{X: x + 11, Y: at.Y + 4}, text.u32(1), title)
-		if closes {
-			mx, my := float32(int(x+tw-14)), float32(int(at.Y+cabTabH/2))
+		dl.AddRectFilled(imgui.Vec2{X: x + tw - 1, Y: y}, imgui.Vec2{X: x + tw, Y: y + cabTabH}, line)
+		dl.AddTextVec2(imgui.Vec2{X: x + 11, Y: y + 4}, text.u32(1), t.title())
+		if closes(i) {
+			mx, my := float32(int(x+tw-14)), float32(int(y+cabTabH/2))
 			dl.AddLineV(imgui.Vec2{X: mx - 3, Y: my - 3}, imgui.Vec2{X: mx + 4, Y: my + 4}, cross.u32(1), 1)
 			dl.AddLineV(imgui.Vec2{X: mx + 3, Y: my - 3}, imgui.Vec2{X: mx - 4, Y: my + 4}, cross.u32(1), 1)
 		}
-		x += tw
 	}
 	if closing >= 0 {
 		d.closeTab(s, b, closing)
 	}
+	return height
 }
 
 // drawSTARS draws the radar scope in a tab.
@@ -1374,9 +1495,11 @@ func keyUpBeginDock(mode string) bool {
 	imgui.BeginChildStrV("##dock"+mode, imgui.Vec2{X: dk.p1.X - dk.p0.X, Y: dk.p1.Y - dk.p0.Y}, imgui.ChildFlagsAlwaysUseWindowPadding, 0)
 	imgui.PopStyleColor()
 	imgui.PopStyleVarV(2)
-	imgui.PushStyleColorVec4(imgui.ColText, keyUpLabel)
-	imgui.TextUnformatted(mode)
-	imgui.PopStyleColor()
+	if !dk.tabbed {
+		imgui.PushStyleColorVec4(imgui.ColText, keyUpLabel)
+		imgui.TextUnformatted(mode)
+		imgui.PopStyleColor()
+	}
 	return true
 }
 

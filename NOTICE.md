@@ -55,10 +55,13 @@ While controlling, all of Pixabay: music by Dmitrii Kolesnikov (the_mountain;
   - Arrange screens: KeyUp's window is a canvas with the displays in boxes
     (cmd/vice/keyup_layout.go, keyup_displays.go), set up in a screen of its
     own (cmd/vice/keyup_arrange.go) that comes up the first time at a place;
-    the STARS-only scenarios have it as well. The messages, the coach and the
+    the STARS-only scenarios have it as well. More than one layout for a
+    place, to choose from at the start: cmd/vice/keyup_layouts.go. Tabs go on
+    in a second row, and the DCB of the ASDE-X scrolls, where they don't fit. The messages, the coach and the
     controller list can be in a box (cmd/vice/messages.go, keyup_coach.go,
     keyup_controllers.go).
   - A simpler Multiplayer screen (cmd/vice/keyup_multi.go).
+  - A new README, with screenshots of KeyUp in docs/images.
   - Installers for Windows (windows/keyup.nsi, .github/workflows/trainer.yml).
   - scenario/catalog.go, scenario/load.go: from vice, commit 6766a1de: arrivals
     that no published STAR traffic goes to no longer stop the start.

@@ -114,7 +114,7 @@ func (s *Sim) isRadarVisible(ac *Aircraft) bool {
 func (sc *STARSComputer) Update(s *Sim) {
 	// Delete any dropped flight plans after the few minute delay has passed.
 	sc.FlightPlans = util.FilterSlice(sc.FlightPlans, func(fp *FlightPlan) bool {
-		if !fp.DeleteTime.IsZero() && s.State.SimTime.After(fp.DeleteTime) {
+		if !fp.DeleteTime.IsZero() && s.State.SimTime.After(fp.DeleteTime) && !s.cabKeepsPlan(fp) {
 			// Return beacon code, list index
 			s.deleteFlightPlan(fp)
 			return false

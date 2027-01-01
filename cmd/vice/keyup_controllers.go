@@ -269,6 +269,7 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 		applyPinWindowClass(keyUpControllersTitle, config, p)
 		imgui.SetNextWindowSizeV(imgui.Vec2{X: 280, Y: 260}, imgui.CondFirstUseEver)
 		keyUpCabWindowPos(-294, 300)
+		keyUpPlaceSmall(displayControllers)
 		imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: 200, Y: 60}, imgui.Vec2{X: 4096, Y: 4096})
 		imgui.PushStyleColorVec4(imgui.ColWindowBg, imgui.Vec4{X: 0, Y: 0, Z: 0, W: 1})
 		defer imgui.PopStyleColor()

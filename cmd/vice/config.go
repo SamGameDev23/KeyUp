@@ -126,10 +126,9 @@ type Config struct {
 	// KeyUpScreens; only the settings of the displays are still used.
 	KeyUpCab map[av.ICAOAirportCode]*CabDisplayConfig `json:",omitempty"`
 	// KeyUpScreens has how the displays are arranged at each place, for
-	// each kind of scenario, and KeyUpLayouts the arrangements that were
-	// saved under a name (keyup_displays.go, keyup_arrange.go).
+	// each kind of scenario: one layout or more (keyup_displays.go,
+	// keyup_arrange.go, keyup_layouts.go).
 	KeyUpScreens map[string]*ScreensConfig
-	KeyUpLayouts map[string][]ScreenConfig
 	// KeyUpShowUnsupportedScenarios shows vice's facilities that KeyUp is
 	// not made for (client/keyup_scenarios.go).
 	KeyUpShowUnsupportedScenarios bool

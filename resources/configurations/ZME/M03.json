@@ -446,7 +446,8 @@
           "",
           "M03_TWR CLASS B",
           "M03_DP NORTH",
-          "M03_DP SOUTH"
+          "M03_DP SOUTH",
+          "MEM_ADW"
         ]
       },
       "1": {
@@ -486,7 +487,8 @@
           "",
           "M03_OLV",
           "M03_NQA",
-          "M03_AWM"
+          "M03_AWM",
+          "MEM_ADW"
         ]
       }
     },

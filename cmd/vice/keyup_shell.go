@@ -238,7 +238,8 @@ func keyUpDrawTXPill() {
 	w, h := ts.X+36, ts.Y+14
 	x, y := pos.X+size.X/2-w/2, pos.Y+12
 	dl := imgui.ForegroundDrawListViewportPtr()
-	dl.AddRectFilledV(imgui.Vec2{X: x, Y: y}, imgui.Vec2{X: x + w, Y: y + h}, keyUpU32(keyUpAlpha(col, 0.22)), h/2, 0)
+	// Nothing shows through: it is over a DCB or a map.
+	dl.AddRectFilledV(imgui.Vec2{X: x, Y: y}, imgui.Vec2{X: x + w, Y: y + h}, keyUpU32(imgui.Vec4{X: col.X * 0.16, Y: col.Y * 0.16, Z: col.Z * 0.16, W: 1}), h/2, 0)
 	dl.AddRectV(imgui.Vec2{X: x, Y: y}, imgui.Vec2{X: x + w, Y: y + h}, keyUpU32(col), h/2, 0, 1.5)
 	dl.AddCircleFilled(imgui.Vec2{X: x + 14, Y: y + h/2}, 4, keyUpU32(col))
 	gui.PushFont(font) // the draw list writes in the current font

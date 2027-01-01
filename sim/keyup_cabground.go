@@ -67,6 +67,10 @@ func (s *Sim) cabMove(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 		c.Alt, c.V = ac.Altitude(), ac.GS()
 		c.P = p
 		s.cabClimbing(cab, sf, ac)
+		if c.OnHeading && (p.len() > 7*6076 || c.Alt > sf.Elevation+4500) {
+			c.OnHeading = false
+			s.enqueueDepartOnCourse(ac.ADSBCallsign)
+		}
 		if p.len() > 24*6076 && !cab.Combined {
 			s.cabRemove(ac, DeleteCulled)
 		}
@@ -393,6 +397,7 @@ func (s *Sim) cabRoutePartial(cab *KeyUpCab, sf *Surface, ac *Aircraft, via []st
 	}
 	s.cabUnplan(ac)
 	c.Path, c.S, c.Via, c.Partial, c.ClearOf, c.ClearS = p, 0, via, true, "", 0
+	s.cabPlanPartial(cab, sf, ac)
 	return true
 }
 
@@ -433,6 +438,7 @@ func (s *Sim) cabRouteAcross(cab *KeyUpCab, sf *Surface, ac *Aircraft, strip, tw
 	sf.extendPath(p, c.Half+20)
 	s.cabUnplan(ac)
 	c.Path, c.S, c.Via, c.Partial, c.ClearOf, c.ClearS = p, 0, nil, true, cab.runwayName(sf, strip), 0
+	s.cabPlanPartial(cab, sf, ac)
 	return true
 }
 
@@ -806,9 +812,9 @@ func (s *Sim) cabTaxi(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 		stop = min(stop, max(c.ClearS, c.S))
 	}
 
-	limit := float32(20)
+	limit := float32(18)
 	if c.Kind == "GA" {
-		limit = 17
+		limit = 15
 	} else if stop-c.S > 1500 {
 		// Faster on a long straight.
 		_, here := c.Path.at(c.S + 5)
@@ -818,11 +824,11 @@ func (s *Sim) cabTaxi(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 			straight = cabAbs(turnFrom(here, h)) < 12
 		}
 		if straight {
-			limit = 25
+			limit = 22
 		}
 	}
 	if c.Path.nameAt(c.S) == "" {
-		limit = 11 // on the ramp
+		limit = 10 // on the ramp
 	}
 	if c.Phase == CabLineUp {
 		limit = 12
@@ -833,7 +839,7 @@ func (s *Sim) cabTaxi(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 	_, h0 := c.Path.at(c.S + 5)
 	for _, ahead := range []float32{60, 130, 200} {
 		if _, h1 := c.Path.at(c.S + ahead); cabAbs(turnFrom(h0, h1)) > 30 {
-			limit = min(limit, 9+ahead/25)
+			limit = min(limit, 8.5+ahead/25)
 		}
 	}
 	if c.Phase == CabClear && c.ClearS == 0 {
@@ -856,11 +862,13 @@ func (s *Sim) cabTaxi(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 	step := min(c.V*fpsPerKnot, left)
 	c.S += step
 	p, h := c.Path.at(c.S)
+	p, h, ahead := c.cabStraight(p, h)
 	c.P = p
 	if c.V > 0.3 {
 		// The nose follows the line a little behind.
-		_, h2 := c.Path.at(c.S + c.Half*0.5)
-		h += turnFrom(h, h2) * 0.5
+		if _, h2 := c.Path.at(c.S + c.Half*0.5); !ahead {
+			h += turnFrom(h, h2) * 0.5
+		}
 		t := turnFrom(c.Hdg, h)
 		rate := min(16, 2+c.V*1.8)
 		c.Hdg = normHdg(c.Hdg + min(max(t, -rate), rate))
@@ -1320,6 +1328,9 @@ func (s *Sim) cabPlanExit(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 		if s.cabExitBlocked(sf, ac, e) {
 			cost += 15000
 		}
+		if s.cabExitWanted(ac, e) {
+			cost += 15000
+		}
 		end, _ := e.path.at(e.path.length())
 		cost += end.dist(parking) * 0.35
 		if rw, _, _, ok := sf.RunwayEnd(c.Runway); ok && cab.cabGroundWorks() && c.Stand != "" {
@@ -1384,6 +1395,22 @@ func (s *Sim) cabExitBlocked(sf *Surface, ac *Aircraft, e cabExit) bool {
 	return false
 }
 
+// cabExitWanted reports whether a departure is about to hold short where a
+// turnoff comes off the runway: nose to nose, neither could go on.
+func (s *Sim) cabExitWanted(ac *Aircraft, e cabExit) bool {
+	at, _ := e.path.at(e.hold)
+	for _, o := range s.Aircraft {
+		if o == ac || o.Cab == nil || o.Cab.Path == nil || o.Cab.Phase != CabTaxi && o.Cab.Phase != CabHoldShort {
+			continue
+		}
+		l := o.Cab.Path.length()
+		if end, _ := o.Cab.Path.at(l); l-o.Cab.S < 2500 && end.dist(at) < o.Cab.Half*2+120 {
+			return true
+		}
+	}
+	return false
+}
+
 // extendPath carries a path on over the straightest way ahead, but not over
 // another hold line.
 func (sf *Surface) extendPath(p *SurfacePath, more float32) {
@@ -1440,6 +1467,48 @@ func (sf *Surface) extendPath(p *SurfacePath, more float32) {
 	}
 	p.Pts = roundCorners(p.Pts)
 	p.computeCum()
+}
+
+// cabStraight is where an aircraft is that leaves a runway: straight ahead
+// over the hold line until its tail is clear of it, and not in the turn to
+// the taxiway behind it, which it has no clearance for yet (Sam, 1-1). From
+// there on it gets back to its path. ahead is set while it goes straight.
+func (c *KeyUpCabAC) cabStraight(p FeetPt, h float32) (FeetPt, float32, bool) {
+	l := c.Path.length()
+	over, stop := c.S-c.StraightD, c.StraightEnd-c.StraightD
+	if c.StraightD <= 0 || c.StraightLen != l || over <= 0 {
+		return p, h, false
+	}
+	at, hdg := c.Path.at(c.StraightD)
+	if over <= stop+1 {
+		return at.add(headingVec(hdg).scale(over)), hdg, true
+	}
+	from, _ := c.Path.at(c.StraightD + stop)
+	back := min(220, l-c.StraightD-stop)
+	if back <= 1 || over-stop >= back {
+		return p, h, false
+	}
+	off := at.add(headingVec(hdg).scale(stop)).sub(from)
+	return p.add(off.scale(1 - (over-stop)/back)), h, false
+}
+
+// cabStraightTaken reports whether another aircraft is where the nose comes
+// of one that goes straight ahead over the hold line.
+func (s *Sim) cabStraightTaken(ac *Aircraft) bool {
+	c := ac.Cab
+	at, hdg := c.Path.at(c.StraightD)
+	u := headingVec(hdg)
+	for _, o := range s.Aircraft {
+		if o == ac || o.Cab == nil || !o.Cab.onSurface() || o.Cab.Phase == CabParked || o.Cab.Phase == CabArrived || o.Cab.P.dist(at) > 600 {
+			continue
+		}
+		for d := c.StraightEnd - c.StraightD; d <= c.StraightEnd-c.StraightD+c.Half; d += c.Half / 2 {
+			if at.add(u.scale(d)).dist(o.Cab.P) < o.Cab.Half+45 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // cabRollout slows down on the runway and turns off.
@@ -1504,8 +1573,10 @@ func (s *Sim) cabRollout(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 	if d, by := s.cabTraffic(sf, ac); d-c.S < 500 {
 		c.BlockedBy = by
 		c.V = min(c.V, float32(math.Sqrt(2*6*float64(max(d-c.S, 0))))/fpsPerKnot)
-		if c.Blocked++; c.Blocked > 6 && c.V < 5 && c.S < leave {
-			// Takes the next one instead.
+		_, off := rw.onStrip(c.P)
+		if c.Blocked++; c.Blocked > 6 && c.V < 5 && (c.S < leave || cabAbs(off) < 45 && c.Blocked%8 == 0) {
+			// Takes the next one instead: also when it has just begun to turn
+			// and somebody holds short there, who cannot go before it does.
 			c.Blocked, c.ExitTwy, c.ExitSide = 0, "", ""
 			s.cabPlanExit(cab, sf, ac)
 			c.V = 5
@@ -1513,7 +1584,25 @@ func (s *Sim) cabRollout(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 		}
 	}
 	c.S = min(c.S+c.V*fpsPerKnot, c.Path.length())
+	if c.StraightLen != c.Path.length() {
+		// From where the turnoff is at its full angle: some already bend to
+		// the next taxiway before the hold line.
+		c.StraightD, c.StraightEnd, c.StraightLen = hold, hold+c.Half+cabPastHold, c.Path.length()
+		most := float32(-1)
+		for d := max(hold-120, 0); d <= hold; d += 10 {
+			if _, h := c.Path.at(d); cabAbs(turnFrom(runway, h)) >= most {
+				c.StraightD, most = d, cabAbs(turnFrom(runway, h))
+			}
+		}
+	}
+	if c.StraightD > 0 && c.S < c.StraightD+40 && s.cabStraightTaken(ac) {
+		c.StraightD = 0 // somebody stands where its nose would be: around with its path
+	}
+	if old := c.S - c.V*fpsPerKnot; old < c.StraightEnd {
+		c.S = min(c.S, c.StraightEnd) // it stops there, if nobody has told it more
+	}
 	p, h := c.Path.at(c.S)
+	p, h, _ = c.cabStraight(p, h)
 	c.P = p
 	c.Hdg = normHdg(c.Hdg + min(max(turnFrom(c.Hdg, h), -14), 14))
 	if c.S > hold+c.Half+15 || c.S >= c.Path.length()-1 {

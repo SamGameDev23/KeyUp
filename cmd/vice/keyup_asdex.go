@@ -134,22 +134,25 @@ type asdexSpinner struct {
 }
 
 type asdexView struct {
-	prefs    asdexPrefs
-	view     cabViewport
-	menu     string // "", or the submenu
-	spin     *asdexSpinner
-	spinAt   imgui.Vec2 // where the cursor was
-	command  string     // MAP RPOS, TRK SUSP, TERM CNTL, INIT CNTL, or an inhibit
-	typed    string
-	response string
-	respAt   time.Time
-	tags     map[av.ADSBCallsign]*asdexTag
-	edit     av.ADSBCallsign
-	editRow  int
-	editSP   [2]string
-	undo     []asdexPrefs
-	panning  bool
-	panned   float32
+	prefs asdexPrefs
+	view  cabViewport
+	menu  string // "", or the submenu
+	// How far the DCB is scrolled where it does not fit, and for which menu.
+	dcbScroll float32
+	dcbMenu   string
+	spin      *asdexSpinner
+	spinAt    imgui.Vec2 // where the cursor was
+	command   string     // MAP RPOS, TRK SUSP, TERM CNTL, INIT CNTL, or an inhibit
+	typed     string
+	response  string
+	respAt    time.Time
+	tags      map[av.ADSBCallsign]*asdexTag
+	edit      av.ADSBCallsign
+	editRow   int
+	editSP    [2]string
+	undo      []asdexPrefs
+	panning   bool
+	panned    float32
 }
 
 func makeASDEXView(p asdexPrefs) *asdexView {
@@ -1016,17 +1019,12 @@ type asdexBtn struct {
 }
 
 func (a *asdexView) dcbHeight(width float32) float32 {
-	h := float32(2*asdexDCBSizes[a.dcbSize(width)].row + 3)
-	return util.Select(asdexFoldedDCB(width), 2*h, h)
+	return float32(2*asdexDCBSizes[a.dcbSize(width)].row + 3)
 }
 
 // The DCB's sizes: how wide a button is, the height of a row, and the font.
 // It takes the largest that fits the window, up to its character size.
 var asdexDCBSizes = []struct{ w, row, font int }{{84, 30, 1}, {84, 30, 1}, {114, 40, 2}, {140, 50, 3}}
-
-// asdexFoldedDCB reports whether the DCB does not fit in a box: its second
-// half then goes under the first.
-func asdexFoldedDCB(width float32) bool { return width < 14*66+3 }
 
 func (a *asdexView) dcbSize(width float32) int {
 	size := min(max(a.prefs.Chars[charsDCB], 1), 3)
@@ -1042,39 +1040,39 @@ func (a *asdexView) drawDCB(d *cabDisplays, c *client.ControlClient, p platform.
 	brite := pr.Brite[briteDCB]
 	dl.AddRectFilledV(p0, p1, asdexButton.lit(brite), 0, 0)
 	w, row0 := float32(size.w), float32(size.row)
-	folded, cols := asdexFoldedDCB(p1.X-p0.X), 14
-	if folded {
-		cols = 7
-	}
-	if size.font == 1 { // in a narrow box the buttons are, too
-		w = min(w, max(float32(int((p1.X-p0.X-3)/float32(cols))), 44))
-	}
-	x0 := p0.X + max(float32(int((p1.X-p0.X-float32(cols)*w-3)/2)), 0)
+	x0 := p0.X + max(float32(int((p1.X-p0.X-14*w-3)/2)), 0)
 	ft := d.asdexFont(size.font)
 	ft.line = util.Select(size.font == 1, float32(13), ft.line+2)
 	inside := hovered && mouse.Y >= p0.Y && mouse.Y < p1.Y && mouse.X >= p0.X && mouse.X < p1.X
 
 	// The outside of a button's border; it shares its lines with the next.
 	rect := func(col, row int) (imgui.Vec2, imgui.Vec2) {
-		top := p0.Y
-		if folded && col >= cols {
-			col -= cols
-			top += 2*row0 + 3
-		}
-		y0, y1 := top, top+2*row0+3
+		y0, y1 := p0.Y, p0.Y+2*row0+3
 		if row == 0 {
-			y1 = top + row0 + 3
+			y1 = p0.Y + row0 + 3
 		} else if row == 1 {
-			y0 = top + row0
+			y0 = p0.Y + row0
 		}
 		x := x0 + float32(col)*w
 		return imgui.Vec2{X: x, Y: y0}, imgui.Vec2{X: x + w + 3, Y: y1}
 	}
 	buttons := a.buttons(d, p)
-	taken := [14]bool{}
+	taken, last := [14]bool{}, 0
 	for _, b := range buttons {
 		taken[b.col] = true
+		last = max(last, b.col)
 	}
+	// Where it does not fit, the wheel goes along it, a button at a time, as
+	// in CRC (Sam, 1-1) and in the same way as on STARS (stars/dcb.go).
+	if a.menu != a.dcbMenu {
+		a.dcbMenu, a.dcbScroll = a.menu, 0
+	}
+	most := max(float32(last+1)*w+3-(p1.X-p0.X), 0)
+	if wheel := imgui.CurrentIO().MouseWheel(); wheel != 0 && inside && a.spin == nil {
+		a.dcbScroll -= math32Clamp(wheel, -1, 1) * w // down goes to the right
+	}
+	a.dcbScroll = math32Clamp(a.dcbScroll, 0, most)
+	x0 -= a.dcbScroll
 	for i, t := range taken {
 		if !t {
 			buttons = append(buttons, asdexBtn{col: i, row: 2})
@@ -1100,6 +1098,16 @@ func (a *asdexView) drawDCB(d *cabDisplays, c *client.ControlClient, p platform.
 			a.command, a.typed, a.response = "", "", ""
 			b.do()
 			return true
+		}
+	}
+	// A small arrow where there is more.
+	mid := (p0.Y + p1.Y) / 2
+	for _, side := range []struct {
+		more bool
+		x, d float32
+	}{{a.dcbScroll > 0, p0.X + 3, 7}, {a.dcbScroll < most, p1.X - 3, -7}} {
+		if side.more {
+			dl.AddTriangleFilled(imgui.Vec2{X: side.x, Y: mid}, imgui.Vec2{X: side.x + side.d, Y: mid - 7}, imgui.Vec2{X: side.x + side.d, Y: mid + 7}, asdexActive.lit(95))
 		}
 	}
 	if a.spin != nil && inside {

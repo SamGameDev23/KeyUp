@@ -96,9 +96,19 @@ func cabTrackOf(ac *Aircraft) *cabTrack {
 		along(c.Next, 0, util.Select(c.Phase == CabPushed, float32(0), cabPushWay))
 	case CabTaxi, CabHoldShort, CabTaxiIn, CabLineUp:
 		t.add(c.P.add(u.scale(c.Half)), c.Half)
-		along(c.Path, c.S, 0)
+		d := along(c.Path, c.S, 0)
+		if c.Partial && c.Next != nil {
+			along(c.Next, 0, d)
+		}
 	case CabRollout, CabClear:
 		along(c.Next, 0, along(c.Path, c.S, 0))
+		if c.Path != nil && c.StraightD > 0 && c.StraightLen == c.Path.length() {
+			// Its nose, straight ahead over the hold line.
+			at, h := c.Path.at(c.StraightD)
+			for d := c.StraightEnd - c.StraightD; d <= c.StraightEnd-c.StraightD+c.Half; d += c.Half / 2 {
+				t.add(at.add(headingVec(h).scale(d)), max(c.StraightD-c.S, 0)+d)
+			}
+		}
 	default:
 		return nil
 	}
@@ -112,7 +122,7 @@ type cabConflict struct {
 	aBody, bBody         bool // one stands where the other has to go
 }
 
-func cabClearance(a, b *cabTrack) float32 { return max((a.half+b.half)*0.88, 70) }
+func cabClearance(a, b *cabTrack) float32 { return max((a.half+b.half)*0.93, 70) }
 
 func (a *cabTrack) meets(b *cabTrack) (cabConflict, bool) {
 	clr := cabClearance(a, b)
@@ -158,7 +168,7 @@ func (a *cabTrack) meets(b *cabTrack) (cabConflict, bool) {
 // along its track.
 func (s *Sim) cabTaxiETA(ac *Aircraft, d float32) float32 {
 	c := ac.Cab
-	t := max(d, 0) / 24
+	t := max(d, 0) / 22
 	switch c.Phase {
 	case CabParked, CabPushing:
 		t += 130
@@ -420,7 +430,7 @@ func (s *Sim) cabPlanStop(sf *Surface, ac *Aircraft) (float32, av.ADSBCallsign) 
 		}
 		if o.Cab.Planned {
 			// Whatever the plans say, never into one that stands in front.
-			if o.Cab.V < 2 && o.Cab.P.dist(c.P) < 700 && c.Path != nil {
+			if (o.Cab.V < 2 || o.Cab.Phase == CabPushing) && o.Cab.P.dist(c.P) < 700 && c.Path != nil {
 				if d, off := c.Path.project(o.Cab.P, c.S); off < (c.Half+o.Cab.Half)*0.8 && d > c.S+2 {
 					if lim := d - c.Half - o.Cab.Half - 20; lim < stop {
 						stop, by = max(lim, c.S), cs
@@ -668,6 +678,21 @@ func (s *Sim) cabPlanStand(cab *KeyUpCab, sf *Surface, ac *Aircraft, from FeetPt
 	return false
 }
 
+// cabPlanPartial plans the way on of an arrival that local sent a part of
+// the way, over a runway for instance. Without it the sim's ground, which
+// gets it on the other side, would in the meantime send somebody the other
+// way down the same taxiway.
+func (s *Sim) cabPlanPartial(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
+	c := ac.Cab
+	if cab.UserGround || c.Path == nil {
+		return
+	}
+	end, hdg := c.Path.at(c.Path.length())
+	if !s.cabPlanStand(cab, sf, ac, end, hdg, c.Path.length()) {
+		s.cabPlan(ac, nil, c.Path.length(), true)
+	}
+}
+
 // cabMayPush plans the whole way of an aircraft before its push, and holds
 // it at the gate while somebody is about to come by.
 func (s *Sim) cabMayPush(cab *KeyUpCab, sf *Surface, ac *Aircraft) bool {
@@ -692,12 +717,29 @@ func (s *Sim) cabMayPush(cab *KeyUpCab, sf *Surface, ac *Aircraft) bool {
 		}
 		clr := (c.Half + o.Cab.Half) * 0.85
 		for i, p := range t.pts {
-			if (p.dist(join) < clr+c.Half*0.5 || p.dist(c.P) < clr*1.15) && (t.d[i] <= o.Cab.Half || s.cabTaxiETA(o, t.d[i]) < 130) {
+			if (p.dist(join) < clr+c.Half*0.5 || p.dist(c.P) < clr*1.25) && (t.d[i] <= o.Cab.Half || s.cabTaxiETA(o, t.d[i]) < 165) {
 				return false
 			}
 		}
 	}
-	return s.cabPlanRunway(cab, sf, ac, join, c.Hdg, true)
+	back := s.cabPlanKeep(ac)
+	if !s.cabPlanRunway(cab, sf, ac, join, c.Hdg, true) {
+		return false
+	}
+	// Not if two or more that taxi already would have to wait for its push
+	// and its engines: a little later, then.
+	behind := 0
+	for _, o := range s.Aircraft {
+		if o.Cab != nil && o.Cab.Phase != CabParked && slices.Contains(o.Cab.After, ac.ADSBCallsign) {
+			behind++
+		}
+	}
+	if c.PushHeld < 40 && behind >= 2 {
+		c.PushHeld++
+		back()
+		return false
+	}
+	return true
 }
 
 // cabRoomOnTaxiways reports whether the taxiways can hold another departure

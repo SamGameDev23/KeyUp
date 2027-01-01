@@ -1,148 +1,153 @@
-KeyUp
-=====
+<p align="center">
+  <img src="platform/glfw/keyup-icon-256.png" width="120" alt="KeyUp">
+</p>
 
-**KeyUp** is a voice-only ATC training tool for VATSIM controllers, to
-practise on their own between mentor sessions. You work the traffic by
-voice, with a workflow modelled on how CRC works on VATSIM and phraseology
-following FAA JO 7110.65. A coach window points out what an instructor
-would.
+<h1 align="center">KeyUp</h1>
 
-KeyUp is a modified version of **vice** by Matt Pharr and the vice
-contributors (https://github.com/mmp/vice, https://pharr.org/vice). Like
-vice it is licensed under the GNU General Public License, version 3 (see
-LICENSE.txt). NOTICE.md lists everything KeyUp changes.
+<p align="center">
+  An ATC trainer for VATSIM controllers. You work the traffic by voice, from ground to TRACON.
+</p>
 
-> **Status: early development (pre-1.0).** KeyUp is made for **Nashville
-> TRACON (BNA), ZME Memphis ARTCC** only. vice's other facilities are not
-> adapted and are hidden in the scenario selection (Settings: "Show
-> unsupported scenarios"). Memphis TRACON and ZME center are planned.
+<p align="center">
+  <a href="https://github.com/SamGameDev23/KeyUp/releases"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="#first-session">First session</a> &nbsp;·&nbsp;
+  <a href="#playing-together">Playing together</a> &nbsp;·&nbsp;
+  <a href="#keys">Keys</a>
+</p>
 
-KeyUp is not affiliated with or endorsed by vice, VATSIM, vNAS or CRC.
-Features that work the way CRC does were built from CRC's public
-documentation (https://docs.virtualnas.net/crc) and from using it; KeyUp
-contains no CRC code, files or images.
+![The home screen of KeyUp](docs/images/home.png)
 
-## What you can practise (BNA)
+KeyUp is for practising on your own between sessions with a mentor. The pilots
+listen and read back, the displays work the way CRC's do, and a coach points
+out what an instructor would, with phraseology from FAA JO 7110.65.
 
-- **IFR departures from airports without a tower**: clearance by voice
-  (clearance limit, route, altitude, frequency, squawk, hold for release),
-  release with a void time and a heading, radar identification and
-  sending them on their way. Pilots ask for what you left out.
-- **Releases for Smyrna and John Tune tower** over a landline with its own
-  push-to-talk key.
-- **IFR arrivals to airports without a tower**: advisory frequency, IFR
-  cancellation, one in, one out.
-- **Pop-up IFR** and **VFR flight following**, with the terrain and
-  obstruction clearance question below the MVA.
-- **Coach**: hints in a window of its own (CRAFT, void time, altitude
-  verification, facility name, vector purpose, MVA, handoffs, radar
-  service terminated, ...).
-- Traffic presets: "OTS realistic" and "Satellite training".
+> **Early development (pre-1.0).** KeyUp is made for two facilities of ZME:
+> **Nashville (BNA)** and **Memphis (M03 and MEM)**. ZME center is planned.
+> Things will change, and some will not work right yet.
 
-## Keys and commands
+## What you can work
 
-| | |
-|---|---|
-| Ctrl+T | Top-down mode (ground targets at satellites in their call) |
-| Ctrl+click on a target | Flight plan window |
-| Ctrl+Shift+click on a target | Start a track |
-| Ctrl+F8 | Show/hide the DCB |
-| Ctrl+F9 | Range ring spacing |
-| `.ff FIX`, `.marker FIX`, `.markers FIX FIX ...` | Toggle a marker at a fix, NAVAID or airport |
-| `.nomarkers` | Remove all markers |
-| `.find FIX` | Show a fix, NAVAID or airport blinking for a few seconds |
-| Landline push-to-talk | Set in Settings, next to the radio push-to-talk |
+| | Nashville | Memphis |
+|---|---|---|
+| **Ground** | KBNA | KMEM |
+| **Tower** | KBNA | KMEM |
+| **Tower and ground** together | yes | yes |
+| **Finals** | yes | yes |
+| **TRACON**, all of it or the satellites only | yes | yes |
+| **TRACON and the tower cab** together | yes | yes |
+
+Each of them in both flows. The computer works the positions that you don't
+take.
+
+- **On the ground:** pushbacks with a direction, taxi routes, crossings with
+  Local over the landline, give way and follow.
+- **In the tower:** sequencing, line up and wait, wake turbulence, VFR traffic
+  and pattern work, go-arounds.
+- **In the TRACON:** vectors and approaches, releases for the satellites,
+  pop-up IFR, flight following, and arrivals to airports without a tower.
+- **The coach** writes down what you missed while you work, and the debrief
+  puts it together at the end.
+
+<!-- SCREENSHOT docs/images/tower.png: KMEM Tower with ASDE-X, STARS and the tower cab -->
+<!-- SCREENSHOT docs/images/tracon.png: a busy final, with the messages and the coach -->
 
 ## Installing
 
-KeyUp is built by GitHub Actions ("KeyUp Windows build"): download the
-`keyup-app` artifact of the latest run and unzip it. The BNA scenario
-comes as an overlay for now; set its folder as the resources overlay.
+For Windows 10 and 11. You need a microphone.
 
-## Credits
+1. Download **KeyUp-Setup.exe** from
+   [Releases](https://github.com/SamGameDev23/KeyUp/releases) and run it. It
+   has everything in it, so it is a large file.
+2. Windows may warn about an unknown publisher: choose **More info**, then
+   **Run anyway**.
+3. Start KeyUp from the desktop or the Start menu.
 
-- vice: Matt Pharr and the vice contributors (GPL-3.0); the credits for the
-  libraries and data vice builds on are in CREDITS.txt.
-- CRC / vNAS: the model for the flight plan window, top-down mode, scope
-  markers and key bindings.
-- KeyUp: SamGameDev23.
+**Updating:** run **KeyUp-Update.exe**, which is much smaller, and choose the
+folder that KeyUp is in. Your settings stay as they are.
 
----
+## First session
 
-vice
-====
+1. In **Settings**, set a push-to-talk key and choose your microphone. The
+   same page shows what KeyUp heard of you, and what it made of it.
+2. Choose **New simulation**, a facility and a scenario, and then the traffic.
+   Start with *Easy* or *Medium*.
+3. The first time at a place you set up your screens: see
+   [Your screens](#your-screens).
+4. Hold the push-to-talk key and talk as you would on the network:
 
-![vice icon](https://github.com/mmp/vice/blob/master/cmd/vice/icons/generic/vice-icon-256.png?raw=true)
+   > *"Delta twenty-six seventy-nine, Memphis Tower, runway three six left, cleared to land."*
 
-*A fun folly writing an ATC simulator*. See the [vice
-website](https://pharr.org/vice) for more information and documentation
-about how to use vice.
+**Ctrl+P** pauses the scenario. From there you can go on, change your screens,
+or end the session and see the debrief.
 
-[<img src="https://flathub.org/api/badge?locale=en">](https://flathub.org/en/apps/io.github.mmp.Vice)
+## Your screens
 
-[<img src="https://github.com/mmp/vice/actions/workflows/ci.yml/badge.svg">](https://github.com/mmp/vice/actions/workflows/ci.yml)
+![Arrange screens](docs/images/arrange-screens.png)
 
-# Building vice
+Choose a preset, or drag a display from the list to your monitor: next to
+another one, above or below it, or on top of it as a tab. You can use the
+ASDE-X and the Tower Cab more than once. The messages, the coach and the
+controller list are small windows that you put where you like. It works over
+more than one monitor as well, full screen or in windows.
 
-To build *vice* from scratch:
-- First make sure that you have a recent *go* compiler installed: ([go compiler downloads](https://go.dev/dl/))
-- Make sure that you have [git lfs](https://git-lfs.com) installed and run `git lfs install`
-- Clone the *vice* repository to a folder on your computer. Note that you must use the `--recursive` flag so that you also check out submodules that *vice* requires:
-```bash
-$ git clone --recursive https://github.com/mmp/vice.git
-```
+KeyUp keeps your layouts for each kind of position, and asks which one you
+want if you have more than one. There is **STARS**, **ASDE-X** or **SAID**,
+and the **Tower Cab**.
 
-If you accidentally clone *vice* without using ``--recursive`` (or to update the source tree after a new submodule has been added, 
-run `git submodule update --init --recursive`.
+<!-- SCREENSHOT docs/images/cab.png: the tower cab close up, with the aerial photo -->
 
-## Windows
+## Playing together
 
-To build *vice*, you must also have the *mingw64* compiler installed.  Make sure
-that your `PATH` environment variable includes the *mingw64* `bin` directory.
+![Choosing positions](docs/images/positions.png)
 
-Next, make sure that [SDL](https://www.libsdl.org) is installed on your
-system. You may build it from source, though installing prebuilt binaries
-is easier.  You can download [prebuilt binaries](https://github.com/libsdl-org/SDL/releases/download/release-2.24.0/SDL2-devel-2.24.0-mingw.zip)
-from the [libsdl releases page](https://github.com/libsdl-org/SDL/releases/tag/release-2.24.0).
-  
-You will then need to set the following environment variables, with **INSTALL**
-in the following replaced with the directory where you installed `SDL2-devel`:
-  * `CGO_CFLAGS`: `'-I INSTALL/SDL2-2.24.0/x86_64-w64-mingw32/include'`
-  * `CGO_CPPFLAGS`: `'-I INSTALL/SDL2-2.24.0/x86_64-w64-mingw32/include'`
-  * `CGO_LDFLAGS`: `'-L INSTALL/SDL2-2.24.0/x86_64-w64-mingw32/lib'`
+One of you hosts, the others join, and everybody picks positions. Who has no
+position can watch. Everyone needs the same version of KeyUp.
 
-To build *vice*, run the command `./build.bat` from a command shell in the repository directory.
+Choose **Multiplayer** and **Host a game**: the lobby shows the address for
+your friends. That works on the same network, or over a private one such as
+Tailscale. The connection is not encrypted, so rather not open a port to the
+whole internet.
 
-## Mac OSX
+## Keys
 
-If you have [homebrew](https://brew.sh) installed, running `brew
-install sdl2` will install SDL2. Otherwise, consult your package manager
-documentation or install [SDL](https://www.libsdl.org) from source.
+You can do everything with the mouse, apart from talking and pausing.
 
-From a command shell in the repository directory, run `./build.sh` to build a *vice* executable.
+| | |
+|---|---|
+| **Your push-to-talk key** | Talk to the pilots; the landline has its own key |
+| **Ctrl+P** | Pause, and go on |
+| **Ctrl+F** | 15 seconds ahead |
+| **Alt+Enter** | Full screen |
+| **Ctrl+click** on an aircraft | Flight plan |
+| **Ctrl+L** | Controller list |
+| **Ctrl+F8** | DCB on STARS |
+| **Ctrl+T** | Top-down mode on STARS |
+| **Mouse wheel** on a DCB | Goes along it where it does not fit |
 
-## Linux
+On STARS you type commands as on the real one and in CRC.
 
-On Ubuntu, `sudo apt install xorg-dev libsdl2-dev` will install the necessary libraries.
-Then, from a command shell in the repository directory, run `./build.sh` to
-build a *vice* executable.
+## Building it yourself
 
-### Vulkan
-For better speech to text performance, you can compile vice with vulkan support if you have a vulkan compatible gpu.
-On Ubuntu, in addition to the above dependencies, install `libvulkan-dev` and then run `./build.sh --vulkan`.
+GitHub Actions builds KeyUp for Windows at every push
+([trainer.yml](.github/workflows/trainer.yml)); the same workflow makes the
+installers. On your own computer it builds the way vice does: see
+[vice's README](https://github.com/mmp/vice#building-vice), with this
+repository in the place of vice's.
 
-## Docker
+## Credits and license
 
-Docker can be used to build a binary without installing build time dependencies. To build via docker run `make docker`.
-Vice will be compiled in a container and then the resulting binary will be copied to your local machine.
+KeyUp is a modified version of **[vice](https://github.com/mmp/vice)**, by Matt
+Pharr and the vice contributors. The simulation of the aircraft, the radar
+scopes and the speech recognition are built on their work. [NOTICE.md](NOTICE.md)
+lists what KeyUp changes and credits the music, and CREDITS.txt has the
+libraries and data behind vice.
 
-## Release Builds
+Like vice, KeyUp is licensed under the GNU General Public License, version 3:
+see [LICENSE.txt](LICENSE.txt).
 
-For *vice* releases, there are a few more steps in the build process so
-that the executable has an icon and that OSX builds are universal binaries
-that run on both Intel and Apple CPUs.  See the scripts in the
-[osx](https://github.com/mmp/vice/tree/master/osx) and
-[windows](https://github.com/mmp/vice/tree/master/windows) directories for
-details.  See also the [github workflow for the Windows
-build](https://github.com/mmp/vice/blob/master/.github/workflows/ci-windows.yml)
-for details about how the Windows *vice* installer is created.
+KeyUp is not affiliated with or endorsed by vice, VATSIM, vNAS or CRC. What
+works the way it does in CRC was built from its
+[public documentation](https://docs.virtualnas.net/crc) and from using it;
+there is no CRC code in KeyUp. The maps of the airport surfaces come from ZME's
+facility files. **It is for simulation only, not for real-world
+air traffic control.**

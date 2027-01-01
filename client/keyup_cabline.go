@@ -99,7 +99,7 @@ func KeyUpParseCabLine(text string) string {
 			return "LL/REL/" + regexp.MustCompile(`\d+`).FindString(strings.ReplaceAll(spoken, "departure", ""))
 		}
 		return "LL/ROGER"
-	case has("releases", "released", "hold for release", "holding for release"):
+	case has("releases", "released", "hold for release", "holding for release", "hold departures", "holding departures", "hold the departures", "departures on hold"):
 		return "LL/ROGER" // the readback
 	}
 

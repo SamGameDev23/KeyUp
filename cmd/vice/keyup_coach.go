@@ -105,6 +105,7 @@ func keyUpDrawCoachWindow(config *Config, p platform.Platform) {
 	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: 250, Y: 80}, imgui.Vec2{X: 4096, Y: 4096})
 	keyUpApplyPendingSize(keyUpCoachWindowTitle)
 	keyUpCabWindowPos(14, 160)
+	keyUpPlaceSmall(displayCoach)
 	if font := keyUpWindowFont(); font != nil {
 		gui.PushFont(font)
 		defer gui.PopFont()

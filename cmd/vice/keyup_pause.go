@@ -117,7 +117,7 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 		// The buttons.
 		shared := keyUpShared(mgr)
 		bw := float32(200)
-		n := float32(util.Select(shared, 5, 4))
+		n := float32(util.Select(shared, 4, 3))
 		bw = min(bw, max((colW-12*(n-1))/n, 150))
 		imgui.SetCursorPos(imgui.Vec2{X: left, Y: top + 30 + bigH + 64})
 		gui.PushFont(keyUpBoldFont(17))
@@ -130,12 +130,6 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 			imgui.SameLineV(0, 12)
 			if keyUpButton("Positions", keyUpSecondary, bw, 52) {
 				keyUpMulti.open = true
-			}
-		}
-		if keyUpCab != nil && keyUpCab.client == c {
-			imgui.SameLineV(0, 12)
-			if keyUpButton("Arrange screens", keyUpSecondary, bw, 52) {
-				keyUpArrange.open(keyUpCab, false)
 			}
 		}
 		imgui.SameLineV(0, 12)
@@ -152,11 +146,18 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 		imgui.SetCursorPos(imgui.Vec2{X: size.X - left - card, Y: top + 10})
 		keyUpRowsCard("##keyupsession", "This session", keyUpPauseRows(c), card)
 
-		// Top left: Settings.
+		// Top left: Settings and Arrange screens (Sam, 1-1: not in the row).
 		gui.PushFont(keyUpFont(15))
 		imgui.SetCursorPos(imgui.Vec2{X: 20, Y: 20 + dy})
-		if keyUpButton(gui.Icons.Cog+"  Settings", keyUpSecondary, 0, 44) {
+		roomy := func(s string) float32 { return imgui.CalcTextSize(s).X + 32 }
+		if s := gui.Icons.Cog + "  Settings"; keyUpButton(s, keyUpSecondary, roomy(s), 44) {
 			ui.showSettings = true
+		}
+		if keyUpCab != nil && keyUpCab.client == c {
+			imgui.SameLineV(0, 10)
+			if s := gui.Icons.ExpandAlt + "  Arrange screens"; keyUpButton(s, keyUpSecondary, roomy(s), 44) {
+				keyUpArrange.open(keyUpCab, false)
+			}
 		}
 
 		// Bottom left: the windows to show.

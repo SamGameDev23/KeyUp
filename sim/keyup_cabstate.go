@@ -144,3 +144,14 @@ func (s *Sim) keyUpCabTrack(ac *Aircraft, trk *Track) {
 		trk.CabState = "arrival"
 	}
 }
+
+// cabKeepsPlan reports whether the tower cab still has the aircraft of a
+// dropped flight plan: one that landed keeps its callsign on the surface
+// display, and its plan, until it is parked (Sam, 1-1).
+func (s *Sim) cabKeepsPlan(fp *FlightPlan) bool {
+	if s.KeyUpCab == nil {
+		return false
+	}
+	ac, ok := s.Aircraft[av.ADSBCallsign(fp.ACID)]
+	return ok && ac.Cab != nil && ac.Cab.Phase != CabArrived && ac.Cab.Phase != CabParked
+}

@@ -113,6 +113,11 @@ func (s *Sim) cabWorkOther(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 			s.cabGroundAI(cab, sf, ac)
 		}
 	case cab.isLocal(pos):
+		// A departure on its last piece of taxiway is ground's to sort out with
+		// the others, though it is on the tower's frequency already.
+		if !cab.UserGround && c.Phase == CabTaxi && c.Planned {
+			s.cabPlanUpdate(cab, sf, ac)
+		}
 		if !cab.UserTower {
 			s.cabTowerAI(cab, sf, ac)
 		}
@@ -146,7 +151,12 @@ func (s *Sim) cabGroundAI(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 
 	case CabTaxi, CabTaxiIn:
 		if c.Partial {
-			// Local sent it over on its way: from here to the stand.
+			// Local sent it over on its way: from here to the stand. On
+			// local's own taxiway it first goes to where ground begins
+			// (Sam, 1-1: not back over 36C).
+			if z := cab.at().LocalTaxi; z != nil && z.In(c.P) && c.HoldTwy != "" && c.HoldTwyD >= 0 && c.HoldTwyD-c.S-c.Half > 250 {
+				return
+			}
 			if now.Before(c.PlanAt) {
 				return
 			}
@@ -167,6 +177,10 @@ func (s *Sim) cabGroundAI(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 			return
 		}
 		h, last, ok := c.nextHold(sf)
+		if ok && last && c.Phase == CabTaxi && h.D-c.S-c.Half < 1700 && (c.V > 1 || c.Blocked > 3) {
+			s.cabToTower(cab, sf, ac) // the last piece: the tower can have it
+			return
+		}
 		if !ok || last || c.crossingCleared(h.Runway) || h.D-c.S > 700 {
 			return
 		}
@@ -188,18 +202,7 @@ func (s *Sim) cabGroundAI(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 
 	case CabHoldShort:
 		if now.Sub(c.Since) > 4*time.Second && c.SwitchTo == "" {
-			// With two at the runway already the next ones only monitor the
-			// tower (Sam, 1-1).
-			to, waiting := cab.local(c.Runway), 0
-			for _, o := range s.Aircraft {
-				if o != ac && o.Cab != nil && o.Cab.Phase == CabHoldShort && o.Cab.Runway == c.Runway {
-					waiting++
-				}
-			}
-			if waiting >= 2 {
-				c.Told["MONITOR"] = now
-			}
-			s.cabSwitch(ac, to)
+			s.cabToTower(cab, sf, ac)
 		}
 
 	case CabClear:
@@ -218,6 +221,15 @@ func (s *Sim) cabGroundAI(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 			}
 		}
 	}
+}
+
+// cabToTower sends a departure to the tower. With five in line for the
+// runway already it only monitors it (Sam, 1-1).
+func (s *Sim) cabToTower(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
+	if s.cabInLine(sf, ac) >= 5 {
+		ac.Cab.Told["MONITOR"] = s.State.SimTime
+	}
+	s.cabSwitch(ac, cab.local(ac.Cab.Runway))
 }
 
 // cabIntoLocalTaxi reports whether a crossing brings an aircraft on to the

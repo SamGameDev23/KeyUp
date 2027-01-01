@@ -148,3 +148,58 @@ func TestDragAnything(t *testing.T) {
 		}
 	}
 }
+
+func TestTabRows(t *testing.T) {
+	at, rows := tabRows([]float32{80, 80, 80, 200, 40}, 200)
+	if rows != 4 || at[2] != [2]float32{1, 0} || at[3] != [2]float32{2, 0} || at[4] != [2]float32{3, 0} {
+		t.Errorf("rows %d: %v", rows, at)
+	}
+	if _, rows := tabRows([]float32{80, 80}, 200); rows != 1 {
+		t.Errorf("%d rows for what fits in one", rows)
+	}
+}
+
+func TestLayoutOrder(t *testing.T) {
+	box := []BoxConfig{{Rect: fullBox}}
+	one := &LayoutConfig{Name: "one", Used: 5, Screens: []ScreenConfig{{Boxes: box}}}
+	old := &LayoutConfig{Name: "old", Used: 1, Screens: []ScreenConfig{{Boxes: box}, {}}}
+	two := &LayoutConfig{Name: "two", Used: 9, Screens: []ScreenConfig{{Boxes: box}, {Boxes: box}}}
+	all := []*LayoutConfig{old, two, one}
+	if o := layoutOrder(all, 1); o[0] != one || o[1] != old || o[2] != two {
+		t.Errorf("with one monitor: %s %s %s", o[0].Name, o[1].Name, o[2].Name)
+	}
+	if o := layoutOrder(all, 2); o[0] != two || o[1] != one {
+		t.Errorf("with two: %s %s", o[0].Name, o[1].Name)
+	}
+}
+
+// TestKeyUpDropZones has what the parts of a box mean for a display that is
+// let go there, and how small windows stay against what is near.
+func TestKeyUpDropZones(t *testing.T) {
+	for _, c := range []struct {
+		x, y float32
+		want dropZone
+	}{{0.1, 0.5, dropLeft}, {0.9, 0.5, dropRight}, {0.5, 0.05, dropTop}, {0.5, 0.95, dropBottom}, {0.5, 0.4, dropTab}, {0.5, 0.6, dropSwap}} {
+		if z := zoneAt(c.x, c.y); z != c.want {
+			t.Errorf("%v, %v: zone %d, want %d", c.x, c.y, z, c.want)
+		}
+	}
+	box := boxRect{0, 0, 0.6, 1}
+	l, r := dropLeft.half(box), dropRight.half(box)
+	if l.overlaps(r) || l.w()+r.w() < 0.599 || dropTop.half(box).overlaps(dropBottom.half(box)) {
+		t.Errorf("the halves are %v and %v", l, r)
+	}
+	near := func(a, b float32) bool { return a-b < 0.0001 && b-a < 0.0001 }
+	if lo, hi := snapPair(0.395, 0.6, []float32{0, 0.4, 1}, 0.01); !near(lo, 0.4) || !near(hi, 0.605) {
+		t.Errorf("left side: %v to %v", lo, hi)
+	}
+	if lo, hi := snapPair(0.5, 0.795, []float32{0, 0.4, 0.8}, 0.01); !near(lo, 0.505) || !near(hi, 0.8) {
+		t.Errorf("right side: %v to %v", lo, hi)
+	}
+	if lo, hi := snapPair(0.5, 0.7, []float32{0, 1}, 0.01); lo != 0.5 || hi != 0.7 {
+		t.Errorf("nothing near: %v to %v", lo, hi)
+	}
+	if r := (boxRect{0.9, -0.1, 1.2, 0.2}).pushedIn(); !near(r[0], 0.7) || !near(r[1], 0) || !near(r[2], 1) || !near(r[3], 0.3) {
+		t.Errorf("pushed in: %v", r)
+	}
+}

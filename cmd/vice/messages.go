@@ -131,6 +131,7 @@ func (mp *MessagesWindow) DrawWindow(show *bool, p platform.Platform, unpinnedWi
 
 	imgui.SetNextWindowSizeConstraints(imgui.Vec2{300, 100}, imgui.Vec2{4096, 4096})
 	keyUpApplyPendingSize("Messages")
+	keyUpPlaceSmall(displayMessages)
 	// KeyUp: the same small font as the controller list and the coach.
 	font := keyUpWindowFont()
 	if font == nil {

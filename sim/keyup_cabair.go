@@ -180,7 +180,8 @@ func (s *Sim) cabFlyFinal(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 	}
 	s.cabPlaceFinal(cab, sf, ac)
 
-	if c.D < 0.4 && c.Land == "" || c.D < 0.33 && c.D > 0 && s.cabNotSafeToLand(sf, ac) {
+	if c.D < 0.47 && c.Land == "" || // 200 feet: its decision altitude
+		c.D < 0.33 && c.D > 0 && s.cabNotSafeToLand(sf, ac) {
 		s.cabGoAround(cab, sf, ac, util.Select(c.Land == "", "", "TFC"))
 		return
 	}
@@ -262,11 +263,14 @@ func (s *Sim) cabGoAround(cab *KeyUpCab, sf *Surface, ac *Aircraft, why string) 
 		}
 	}
 	if why != "TWR" {
-		text := "[going around|on the go]"
+		text := "going around"
 		if why == "TFC" {
 			text = "going around, traffic on the runway"
 		}
 		s.cabSay(ac, "GA", 0, text)
+		if why == "" {
+			s.cabAsked(cab, ac, "went around: it had no landing clearance")
+		}
 	}
 }
 
@@ -325,7 +329,10 @@ func (s *Sim) cabHandToNav(sf *Surface, ac *Aircraft, hdg float32) {
 // it is high enough to turn.
 func (s *Sim) cabClimbing(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 	c := ac.Cab
-	if c.Air.Hdg > 0 && ac.Altitude() > sf.Elevation+400 {
+	// Straight ahead counts from the ground: else it turns toward its SID
+	// first, and then back (Sam, 1-1: runway 27).
+	straight := cabAbs(turnFrom(s.cabMagToTrue(c.Air.Hdg), c.Hdg)) < 5
+	if c.Air.Hdg > 0 && (straight || ac.Altitude() > sf.Elevation+400) {
 		ac.AssignHeading(int(c.Air.Hdg+0.5), util.Select(c.Air.Turn == av.TurnLeft || c.Air.Turn == av.TurnRight, c.Air.Turn, av.TurnClosest),
 			s.State.SimTime, 0)
 		c.Air.Hdg = 0
@@ -370,7 +377,7 @@ func (s *Sim) cabPatternFor(sf *Surface, ac *Aircraft) (cabPattern, bool) {
 		p.width, p.base = 7000, 7000
 	}
 	if c.Air.Short {
-		p.base *= 0.25
+		p.base *= 0.5
 	}
 	return p, true
 }
@@ -526,21 +533,33 @@ func (s *Sim) cabFlyVFR(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 	case LegDownwind:
 		want, alt = pattern, pt.alt
 		wantHdg = track(-(y - pt.side*pt.width), pt.hdg+180, 0.02)
-		if x < 0 && !a.Extend && a.Follow == "" {
+		if a.Short {
+			// Slow and down while it is still beside the runway, or it comes
+			// over the numbers much too fast.
+			if x < pt.length*0.75 {
+				want = ref * 1.15
+			}
+			if left := max(x+pt.base, 0) + cabAbs(y) + pt.base; x < pt.length*0.4 {
+				alt = min(pt.alt, sf.Elevation+60+left*0.085)
+			}
+		} else if x < 0 && !a.Extend && a.Follow == "" {
 			// Down from abeam the numbers.
 			alt = min(pt.alt, sf.Elevation+(cabAbs(y)+(pt.base+x)*1.0+pt.base)*0.085)
 			want = ref * 1.3
 		}
 		turn := x < -pt.base+radius*0.6 && !a.Extend
 		if a.Follow != "" {
-			turn = turn && s.cabFollowClear(sf, ac, pt, x)
+			turn = turn && s.cabFollowClear(sf, ac, pt, ref*1.15)
+			if x < 0 {
+				want = ref * 1.25
+			}
 		}
 		if turn || a.TurnNow {
 			a.Leg, a.TurnNow, a.Extend = LegBase, false, false
 		}
 
 	case LegBase:
-		want = ref * 1.2
+		want = util.Select(a.Short, ref*1.05, ref*1.2)
 		wantHdg = pt.hdg - 90*pt.side
 		alt = min(pt.alt, sf.Elevation+(max(-x, 0)+cabAbs(y))*0.075)
 		if y*pt.side < radius*0.95 {
@@ -559,6 +578,8 @@ func (s *Sim) cabFlyVFR(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 			want = min(want, ref)
 		} else if a.Fast {
 			want = pattern
+		} else if a.Follow != "" && !s.cabFollowClear(sf, ac, pt, ref*1.05) {
+			want = ref * 0.95 // closing in on the one it follows
 		}
 		if heli {
 			want = min(want, 25+d/120)
@@ -719,19 +740,45 @@ func (s *Sim) cabEntryPoints(pt cabPattern, entry string, x, y float32) []FeetPt
 	return []FeetPt{mid}
 }
 
-// cabFollowClear reports whether the traffic it follows is past, so that it
-// can turn base behind it.
-func (s *Sim) cabFollowClear(sf *Surface, ac *Aircraft, pt cabPattern, x float32) bool {
-	o, ok := s.Aircraft[ac.Cab.Air.Follow]
-	if !ok || o.Cab == nil || o.Cab.onSurface() || o.Cab.Phase == CabGoAround {
-		ac.Cab.Air.Follow = ""
+// cabFollowClear reports whether an aircraft can turn base, or keep coming,
+// behind the traffic it follows: when it gets to the runway the other one is
+// off it again, and not much later than that (Sam, 1-1: tight, and not the
+// whole pattern once more).
+func (s *Sim) cabFollowClear(sf *Surface, ac *Aircraft, pt cabPattern, speed float32) bool {
+	c := ac.Cab
+	o, ok := s.Aircraft[c.Air.Follow]
+	if !ok || o.Cab == nil || o.Cab.onSurface() || o.Cab.Phase == CabGoAround || o.Cab.Phase == CabClimb ||
+		o.Cab.Phase == CabVFR && o.Cab.Air.Leg == LegUpwind {
+		c.Air.Follow = ""
 		return true
 	}
-	ox, oy := pt.frame(o.Cab.P)
-	if cabAbs(oy) > 2500 {
-		return false // not on final yet
+	// What is left to fly to the threshold: down the final, from a base, or
+	// around from the downwind.
+	left := func(c *KeyUpCabAC, x, y float32) float32 {
+		y = cabAbs(y)
+		if c.Phase == CabVFR && c.Air.Leg == LegDownwind {
+			return max(x+pt.base, 0) + y + max(-x, pt.base)
+		}
+		return max(y-800, 0) + max(-x, 0)
 	}
-	return ox > x+util.Select(o.Cab.Size > ac.Cab.Size && o.Cab.Size >= 3, float32(9000), 1500)
+	ox, oy := pt.frame(o.Cab.P)
+	x, y := pt.frame(c.P)
+	theirs := left(o.Cab, ox, oy) / (max(o.Cab.V, 55) * fpsPerKnot)
+	mine := (cabAbs(y) + max(-x, 0)) / (max(speed, 50) * fpsPerKnot)
+	// The time it is on the runway, and room behind a large one: a pilot who
+	// follows visually stays above its path and a little back (AIM 7-4-6).
+	runway := float32(55)
+	switch {
+	case o.Cab.Size <= 1 && o.Cab.Air.Laps > 0:
+		runway = 25
+	case o.Cab.Size <= 1:
+		runway = 40
+	case c.Size <= 1 && o.Cab.Size >= 5:
+		runway = 110
+	case c.Size <= 1:
+		runway = 50
+	}
+	return mine > theirs+runway
 }
 
 // cabTouchAndGo is the time on the runway in a touch-and-go or a

@@ -116,6 +116,10 @@ type KeyUpCab struct {
 	plans   int
 	// Resolve is what Continue does after a pause (keyup_cabcoach.go).
 	Resolve *CabResolve
+	// Talk is when somebody talked on the frequencies, in the last minute;
+	// LineUntil is how long the pilots leave the controller to the landline.
+	Talk      []Time
+	LineUntil Time
 	// Facing and Warned are the aircraft that were found head to head.
 	Facing map[string]Time
 	Warned map[string]bool
@@ -172,7 +176,11 @@ type KeyUpCabAC struct {
 	ClearOf string
 	// ClearS is where on its path it is clear of the runway after landing.
 	ClearS float32
-	Wants  string // the runway its pilot asks for, other than its usual one
+	// From StraightD to StraightEnd on the path of this length it goes
+	// straight ahead, over the hold line (cabStraight).
+	StraightD, StraightEnd, StraightLen float32
+	PushHeld                            int    // the times its push was put off for the others
+	Wants                               string // the runway its pilot asks for, other than its usual one
 	// Queued are the instructions it got on the rollout, for when it is clear.
 	Queued    []string
 	Blocked   int // seconds it has been stopped behind other traffic
@@ -196,13 +204,17 @@ type KeyUpCabAC struct {
 	Departed                   bool
 
 	// Radio.
-	Called     map[string]Time // when the pilot last said something
-	Told       map[string]Time // when the controller last told it something
-	NextCall   Time
-	ReadyAt    Time // ready to push, or to taxi from a position without a push
-	PowerAt    Time // the transponder comes on
-	SwitchAt   Time
-	SwitchTo   TCP
+	Called   map[string]Time // when the pilot last said something
+	Told     map[string]Time // when the controller last told it something
+	NextCall Time
+	ReadyAt  Time // ready to push, or to taxi from a position without a push
+	PowerAt  Time // the transponder comes on
+	SwitchAt Time
+	SwitchTo TCP
+	// SwitchLater: on the other side, or when it holds short, and not now.
+	SwitchLater bool
+	// OnHeading: departure has it on the runway heading still.
+	OnHeading  bool
 	SquawkCode av.Squawk // what it was assigned
 	RNAVTo     string    // the fix it was told with its takeoff clearance, "?" for one not understood
 	Info       string

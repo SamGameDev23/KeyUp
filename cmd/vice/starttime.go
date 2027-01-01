@@ -194,6 +194,16 @@ func (c *NewSimConfiguration) weatherStartTime(spec *scenario.Spec, clock airpor
 	// slice is covered too. If the weather filter only matches at night, the
 	// weather wins and the whole days are sampled instead.
 	sample := func(windows []util.TimeInterval) *wx.METAR {
+		// KeyUp: with some wind, if nothing is asked about it: a report of
+		// calm has direction 0, which fits every scenario that goes north
+		// (Sam, 1-1: always calm).
+		if c.weatherFilter.WindSpeedMin == nil && c.weatherFilter.WindSpeedMax == nil {
+			windy, least := c.weatherFilter, 4
+			windy.WindSpeedMin = &least
+			if m := wx.SampleWeatherWithFilter(apMETAR, c.atmosByTime, windows, &windy, c.windsAloftAltitudes, spec.MagneticVariation); m != nil {
+				return m
+			}
+		}
 		return wx.SampleWeatherWithFilter(apMETAR, c.atmosByTime, windows, &c.weatherFilter,
 			c.windsAloftAltitudes, spec.MagneticVariation)
 	}

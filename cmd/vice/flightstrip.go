@@ -176,6 +176,7 @@ func (fsp *FlightStripWindow) DrawWindow(show *bool, c *client.ControlClient,
 	fsp.reconcileOrder(c.State.FlightStripACIDs)
 
 	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: 400, Y: 200}, imgui.Vec2{X: 4096, Y: 4096})
+	keyUpPlaceSmall(displayStrips) // KeyUp
 	imgui.BeginV("Flight Strips", show, 0)
 	drawPinButton("Flight Strips", unpinnedWindows, p)
 	if fsp.font != nil {

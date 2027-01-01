@@ -486,6 +486,9 @@ func (s *Sim) nextContact(positions []TCP) *PendingContact {
 	if pc := s.readyMatching(positions, PendingTransmissionType.keyUpTower); pc != nil {
 		return pc
 	}
+	if s.KeyUpCab != nil && s.State.SimTime.Before(s.KeyUpCab.LineUntil) {
+		return nil // the controller is on the landline
+	}
 	if pc := s.readyMatching(positions, func(t PendingTransmissionType) bool {
 		return !t.isInitialCheckIn() && !t.keyUpNewCall()
 	}); pc != nil {
@@ -654,6 +657,12 @@ func (s *Sim) deliverContact(pc PendingContact, pt PilotTransmission) {
 
 	case PendingTransmissionGoAround:
 		ac.SentAroundForSpacing = false
+
+	case PendingTransmissionCabLine:
+		s.cabLineSaid(pc)
+
+	case PendingTransmissionCab:
+		s.cabTalks(s.KeyUpCab)
 
 	case PendingTransmissionCancelIFR:
 		s.keyUpCancelDelivered(ac)
@@ -976,6 +985,10 @@ func (s *Sim) renderContact(pc PendingContact) (*PilotTransmission, error) {
 	// their callsign. KeyUp: a tower on the landline says its own name.
 	if ctrl := s.State.Controllers[pc.TCP]; ctrl != nil && !pc.Type.keyUpTower() {
 		prefix := contactPrefix(ac, ctrl, r)
+		if pc.Type == PendingTransmissionCab && pc.KeyUpTopic == "GA" {
+			// KeyUp: "American 123, going around", and no more.
+			prefix = speech.MakeContactTransmission("{callsign}", speech.CallsignArg{Callsign: ac.ADSBCallsign, AlwaysFullCallsign: true})
+		}
 		prefix.Merge(rt)
 		rt = prefix
 	}
