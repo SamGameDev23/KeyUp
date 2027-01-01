@@ -11,6 +11,13 @@
 #
 # Put both in one folder: KeyUp.exe, the DLLs and the resources folder next to
 # each other, then start KeyUp.exe from that folder.
+#
+# Or use an installer. Every push also builds "keyup-update", KeyUp-Update.exe,
+# which updates a KeyUp that is there already. Run it by hand with "installer"
+# ticked to get "keyup-setup", KeyUp-Setup.exe, with everything in it: that is
+# the one for a friend. With "release" ticked both also go to a draft release,
+# where anyone can download them once you publish it; an artifact needs a
+# GitHub account.
 
 name: KeyUp Windows build
 
@@ -25,6 +32,17 @@ on:
         description: 'Also package the resources folder (incl. speech models, large)'
         type: boolean
         default: false
+      installer:
+        description: 'Also build KeyUp-Setup.exe with everything in it (large)'
+        type: boolean
+        default: false
+      release:
+        description: 'Put the installers in a draft release (needs "installer")'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   build-windows:
@@ -175,16 +193,34 @@ jobs:
         path: package/
         retention-days: 30
 
+    # NSIS is on GitHub's Windows machines; if it ever is not, get it.
+    - name: Build the update installer
+      shell: pwsh
+      run: |
+        $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+        if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress }
+        echo "MAKENSIS=$nsis" >> $env:GITHUB_ENV
+        New-Item -ItemType Directory -Force -Path dist | Out-Null
+        & $nsis /V2 /DUPDATE "/DVERSION=1.0.0.$env:GITHUB_RUN_NUMBER" "/DSRC=$env:GITHUB_WORKSPACE\package" "/DOUT=$env:GITHUB_WORKSPACE\dist\KeyUp-Update.exe" windows\keyup.nsi
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    - name: Upload the update installer
+      uses: actions/upload-artifact@v7
+      with:
+        name: keyup-update
+        path: dist/KeyUp-Update.exe
+        retention-days: 30
+
     # Only when asked for: the files git lfs tracks (maps, CIFP, traffic,
     # weather, terrain). Cached so they are only downloaded when they change.
     - name: Name the LFS cache entry
-      if: inputs.resources
+      if: inputs.resources || inputs.installer
       id: lfskey
       shell: bash
       run: echo "key=lfs-objects-$(git lfs ls-files --long | cut -d' ' -f1 | sort -u | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
     - name: Restore LFS objects
-      if: inputs.resources
+      if: inputs.resources || inputs.installer
       uses: actions/cache@v5
       with:
         path: .git/lfs/objects
@@ -192,7 +228,7 @@ jobs:
         restore-keys: lfs-objects-
 
     - name: Fetch LFS files
-      if: inputs.resources
+      if: inputs.resources || inputs.installer
       shell: bash
       run: |
         git lfs install
@@ -210,7 +246,7 @@ jobs:
     # The pilots' voices (kokoro) must be in the package; fetch them again if
     # the model sync left them out, and show what is in the models folder.
     - name: Check speech models
-      if: inputs.resources
+      if: inputs.resources || inputs.installer
       shell: pwsh
       run: |
         if (-not (Test-Path resources\models\kokoro-multi-lang-v1_0)) {
@@ -231,3 +267,54 @@ jobs:
         name: keyup-resources
         path: resources/
         retention-days: 30
+
+    # Everything in one installer: the app, and the whole resources folder
+    # without the archive the voices came in.
+    - name: Build the full installer
+      if: inputs.installer
+      shell: pwsh
+      run: |
+        Remove-Item -Force -ErrorAction SilentlyContinue resources\models\*.zip
+        robocopy resources package\resources /E /NFL /NDL /NJH /NP
+        if ($LASTEXITCODE -ge 8) { exit $LASTEXITCODE }
+        & $env:MAKENSIS /V2 "/DVERSION=1.0.0.$env:GITHUB_RUN_NUMBER" "/DSRC=$env:GITHUB_WORKSPACE\package" "/DOUT=$env:GITHUB_WORKSPACE\dist\KeyUp-Setup.exe" windows\keyup.nsi
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $size = (Get-Item dist\KeyUp-Setup.exe).Length
+        Write-Host "KeyUp-Setup.exe is $([math]::Round($size / 1MB)) MB"
+        exit 0
+
+    - name: Upload the full installer
+      if: inputs.installer
+      uses: actions/upload-artifact@v7
+      with:
+        name: keyup-setup
+        path: dist/KeyUp-Setup.exe
+        compression-level: 0
+        retention-days: 30
+
+  # A job of its own, so that only this one may write to the repository. It
+  # makes a draft: nobody sees it until you publish it.
+  release:
+    name: Draft release
+    if: inputs.release && inputs.installer
+    needs: build-windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: keyup-setup
+        path: dist
+    - uses: actions/download-artifact@v8
+      with:
+        name: keyup-update
+        path: dist
+    - name: Make the draft
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release create "keyup-${{ github.run_number }}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+          --title "KeyUp build ${{ github.run_number }}" \
+          --notes "KeyUp-Setup.exe installs KeyUp. KeyUp-Update.exe updates a KeyUp you already have." \
+          dist/KeyUp-Setup.exe dist/KeyUp-Update.exe
