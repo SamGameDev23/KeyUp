@@ -206,8 +206,8 @@ func TestReportEstablishedEndsWithFrequencyChange(t *testing.T) {
 }
 
 // TestSayApproachRequest checks that a pilot asks for an approach to a runway
-// in use, the same one each time, mostly an ILS or a visual, and a visual only
-// when the weather allows one.
+// in use, the same one each time, mostly an ILS or an RNAV (KeyUp), and a
+// visual only when the weather allows one.
 func TestSayApproachRequest(t *testing.T) {
 	s, _ := newCommandTestSim(t)
 	ap := s.State.Airports["KJFK"]
@@ -235,9 +235,9 @@ func TestSayApproachRequest(t *testing.T) {
 	if counts["ILS Runway 4R"] > 0 || counts[""] > 0 {
 		t.Errorf("requests %v include an approach to a runway not in use", counts)
 	}
-	preferred := counts["ILS Runway 22L"] + counts["Visual Approach Runway 22L"]
-	if preferred < 2*counts["RNAV Runway 22L"] || counts["RNAV Runway 22L"] < counts["VOR Runway 22L"] {
-		t.Errorf("requests %v, want mostly the ILS or the visual, then the RNAV", counts)
+	preferred := counts["ILS Runway 22L"] + counts["RNAV Runway 22L"]
+	if preferred < 3*(counts["Visual Approach Runway 22L"]+counts["VOR Runway 22L"]) || counts["Visual Approach Runway 22L"] == 0 {
+		t.Errorf("requests %v, want mostly the ILS or the RNAV, sometimes the visual", counts)
 	}
 
 	s.State.METAR["KJFK"] = wx.METAR{ICAO: "KJFK", Raw: "KJFK 1SM OVC004"}

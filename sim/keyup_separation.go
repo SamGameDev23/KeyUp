@@ -80,6 +80,12 @@ type KeyUpLOS struct {
 	Kind     string  // "IFR/IFR"
 	When     string  // "1432:10z"
 	RewindTo float32 // how far back the sim can be rewound, seconds
+
+	// In the tower cab (keyup_cabcoach.go): the title, if it is not a loss
+	// of separation, what happened, what Continue does, and whether it is
+	// on the surface.
+	Title, Detail, Go string
+	Surface           bool
 }
 
 // keyUpSepMinima is what separation a and b need: lateral NM, and vertical
@@ -92,7 +98,7 @@ type keyUpSepMinima struct {
 
 // keyUpSeparationCheck runs once a second (keyUpUpdate).
 func (s *Sim) keyUpSeparationCheck() {
-	if s.prespawn || s.State.Paused || s.keyUpLOSActive {
+	if s.prespawn || s.State.Paused || s.keyUpLOSActive || s.IsCab() { // the cab: keyup_cabcoach.go
 		return
 	}
 	now := s.State.SimTime
@@ -171,6 +177,10 @@ func (s *Sim) keyUpReportLOS(a, b *Aircraft, tcp TCP, dist, vert float32, m keyU
 		When:     s.State.SimTime.Time().UTC().Format("1504:05") + "z",
 		RewindTo: float32(s.KeyUpRewindAvailable(2*time.Minute) / time.Second),
 	}
+	if s.KeyUpShared {
+		s.keyUpLOSHint(tcp, los)
+		return
+	}
 	text, _ := json.Marshal(los)
 	s.State.Paused = true
 	s.keyUpLOSActive = true
@@ -192,6 +202,7 @@ func (s *Sim) KeyUpLOSDone() {
 	}
 	s.keyUpLOSActive = false
 	s.State.Paused = false
+	s.cabResolve()
 	s.lastSimUpdateTime = time.Now()
 	s.publish()
 }
@@ -265,6 +276,22 @@ func (s *Sim) keyUpInClassB(ac *Aircraft) bool {
 func (s *Sim) keyUpIFRMinima(a, b *Aircraft, diverging bool) keyUpSepMinima {
 	standard := keyUpSepMinima{lat: 3, vert: 1000, required: "3 NM or 1,000 ft", rule: "7110.65 5-5-4", kind: "IFR/IFR"}
 
+	// Visual approaches to parallel runways 2,500 ft or more apart (7110.65
+	// 7-4-4c): once both are on an intercept of their own extended
+	// centerline of 30 degrees or less, one cleared for a visual and the
+	// other for a visual or an instrument approach, the targets just must
+	// not touch (Sam, 21-12). Closer runways need visual separation, which
+	// keyUpSepMinimaFor has already let through.
+	if a.ArrivalAirport == b.ArrivalAirport && (keyUpVisualApproach(a) || keyUpVisualApproach(b)) {
+		ia, aOK := keyUpOnIntercept(a)
+		ib, bOK := keyUpOnIntercept(b)
+		if aOK && bOK && ia.runway != ib.runway && math.HeadingDifference(ia.course, ib.course) <= 5 &&
+			keyUpRunwaySpacing(ia, ib) >= 2500 {
+			return keyUpSepMinima{lat: keyUpTargetResolution, vert: 1000,
+				required: "visual approaches to parallel runways, targets not touching", rule: "7110.65 7-4-4", kind: "IFR/IFR"}
+		}
+	}
+
 	fa, aOK := keyUpEstablishedOnFinal(a)
 	fb, bOK := keyUpEstablishedOnFinal(b)
 	if aOK && bOK && a.ArrivalAirport == b.ArrivalAirport {
@@ -331,32 +358,70 @@ type keyUpFinal struct {
 // extended runway centerline, heading within 20 degrees of it, inbound,
 // and within 25 NM.
 func keyUpEstablishedOnFinal(ac *Aircraft) (keyUpFinal, bool) {
-	appr := ac.Nav.Approach.Assigned
-	if !ac.Nav.Approach.Cleared || appr == nil || appr.Runway == "" {
+	f, off, hdgDiff, ok := keyUpFinalGeometry(ac)
+	if !ok || off > 0.5 || hdgDiff > 20 {
 		return keyUpFinal{}, false
 	}
-	rwy, ok := av.LookupRunway(db.Lookups{}, ac.ArrivalAirport, appr.Runway)
-	if !ok {
-		return keyUpFinal{}, false
+	return f, true
+}
+
+// keyUpFinalGeometry is where ac, cleared for an approach, is relative to
+// its runway's extended centerline: the final (if it is inbound, within 25
+// NM), how far off the centerline it is in NM, and how far its heading is
+// from the final approach course. ok is false if it is not cleared, the
+// runway is unknown, or it is not within 25 NM out on the final's side.
+func keyUpFinalGeometry(ac *Aircraft) (f keyUpFinal, off float32, hdgDiff float32, ok bool) {
+	appr := ac.Nav.Approach.Assigned
+	if !ac.Nav.Approach.Cleared || appr == nil || appr.Runway == "" {
+		return
+	}
+	rwy, found := av.LookupRunway(db.Lookups{}, ac.ArrivalAirport, appr.Runway)
+	if !found {
+		return
 	}
 	course := math.MagneticToTrue(rwy.Heading, ac.MagneticVariation())
 	nmPerLong := math.NMPerLongitudeAt(rwy.Threshold)
 	t := math.LL2NM(rwy.Threshold, nmPerLong)
 	outward := math.LL2NM(math.Offset2LL(rwy.Threshold, course+180, 10), nmPerLong)
 	p := math.LL2NM(ac.Position(), nmPerLong)
-	if math.PointLineDistance(p, t, outward) > 0.5 {
-		return keyUpFinal{}, false
-	}
 	// Along the final, outward from the threshold.
 	dx, dy := outward[0]-t[0], outward[1]-t[1]
 	along := ((p[0]-t[0])*dx + (p[1]-t[1])*dy) / 10
 	if along < 0 || along > 25 {
+		return
+	}
+	hdg := math.MagneticToTrue(ac.Heading(), ac.MagneticVariation())
+	return keyUpFinal{runway: rwy.Id, course: course, threshold: rwy.Threshold, out: along},
+		math.PointLineDistance(p, t, outward), math.HeadingDifference(hdg, course), true
+}
+
+// keyUpVisualApproach reports whether ac is cleared for a visual approach.
+func keyUpVisualApproach(ac *Aircraft) bool {
+	appr := ac.Nav.Approach.Assigned
+	return ac.Nav.Approach.Cleared && appr != nil &&
+		(strings.HasPrefix(ac.Nav.Approach.AssignedId, "_VIS") || appr.Type == av.VisualApproach || appr.Type == av.ChartedVisualApproach)
+}
+
+// keyUpOnIntercept reports whether ac, cleared for an approach, is on an
+// intercept of its runway's extended centerline of 30 degrees or less: on
+// the centerline or closing on it, inbound, within 25 NM (7110.65 7-4-4c).
+func keyUpOnIntercept(ac *Aircraft) (keyUpFinal, bool) {
+	f, off, hdgDiff, ok := keyUpFinalGeometry(ac)
+	if !ok || hdgDiff > 30 {
 		return keyUpFinal{}, false
 	}
-	if math.HeadingDifference(math.MagneticToTrue(ac.Heading(), ac.MagneticVariation()), course) > 20 {
-		return keyUpFinal{}, false
+	if off > 0.5 {
+		// Off the centerline: it has to be getting closer to it.
+		nmPerLong := math.NMPerLongitudeAt(f.threshold)
+		t := math.LL2NM(f.threshold, nmPerLong)
+		outward := math.LL2NM(math.Offset2LL(f.threshold, f.course+180, 10), nmPerLong)
+		hdg := math.MagneticToTrue(ac.Heading(), ac.MagneticVariation())
+		ahead := math.LL2NM(math.Offset2LL(ac.Position(), hdg, 0.5), nmPerLong)
+		if math.PointLineDistance(ahead, t, outward) >= off {
+			return keyUpFinal{}, false
+		}
 	}
-	return keyUpFinal{runway: rwy.Id, course: course, threshold: rwy.Threshold, out: along}, true
+	return f, true
 }
 
 // keyUpRunwaySpacing is how far apart the centerlines of two parallel

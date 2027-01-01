@@ -52,14 +52,13 @@ func TestCorrectionHistoryPerTCW(t *testing.T) {
 	runCorrectionCommand(t, s, E2ETCW(), "UAL123", "L010 D20 ATIS/V")
 	runCorrectionCommand(t, s, "OTHER", "DAL456", "R090")
 
-	// A correction that re-addresses a different aircraft undoes everything the
-	// previous transmission did, on this TCW only.
+	// KeyUp: a correction that names a different aircraft leaves the previous
+	// transmission alone. That pilot read it back and flies it until told
+	// "disregard"; only ROLLBACK undoes a transmission.
 	runCorrectionCommand(t, s, E2ETCW(), "N123AB/T", "CORRECTION L030")
-	if _, ok := s.Aircraft["UAL123"].Nav.AssignedHeading(); ok {
-		t.Error("wrong recipient retained its heading")
-	}
-	if ac := s.Aircraft["UAL123"]; ac.Nav.Altitude.Assigned != nil || ac.ReportedATIS != "" {
-		t.Error("wrong recipient retained altitude or ATIS")
+	assertHeading(t, s, "UAL123", 10)
+	if ac := s.Aircraft["UAL123"]; ac.Nav.Altitude.Assigned == nil || ac.ReportedATIS == "" {
+		t.Error("the earlier recipient lost its altitude or ATIS")
 	}
 	assertHeading(t, s, "DAL456", 90)
 	assertHeading(t, s, "N123AB", 30)
@@ -78,7 +77,7 @@ func TestCorrectionHistoryPerTCW(t *testing.T) {
 
 	// The undone transmissions stay in each aircraft's record, marked.
 	for cs, want := range map[av.ADSBCallsign][]ControlTransmission{
-		"UAL123": {{Commands: "L010 D20 ATIS/V", RolledBack: true}},
+		"UAL123": {{Commands: "L010 D20 ATIS/V"}},
 		"DAL456": {{Commands: "R090"}},
 		"N123AB": {{Commands: "L030"}, {Commands: "L050", RolledBack: true}},
 	} {

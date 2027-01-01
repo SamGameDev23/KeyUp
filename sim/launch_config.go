@@ -102,6 +102,12 @@ type LaunchConfig struct {
 	KeyUpPopupRate int32
 	// KeyUpDiversionRate is the diversions per hour (keyup_diversion.go).
 	KeyUpDiversionRate int32
+	// KeyUpCab is the traffic of a tower cab scenario (keyup_cab.go).
+	KeyUpCab KeyUpCabRates
+	// KeyUpNoAutoTrack has the airports whose departures STARS does not
+	// track by itself, as with CRC's .autotrack: the controller starts the
+	// track (Ctrl+Shift+click). Empty: all are tracked.
+	KeyUpNoAutoTrack map[av.ICAOAirportCode]bool
 	// KeyUpAutoControl has the sim work the human positions itself: the
 	// live background of KeyUp's home screen (keyup_autocontrol.go).
 	KeyUpAutoControl        bool
@@ -572,6 +578,8 @@ func (s *Sim) SetLaunchConfig(tcw TCW, lc LaunchConfig, published []traffic.Flig
 			s.NextEmergencyTime = Time{} // zero time = disabled
 		}
 	}
+
+	s.keyUpCabLaunchChanged(old.KeyUpCab, lc.KeyUpCab)
 
 	s.lg.Info("Set launch config", slog.Any("launch_config", lc))
 

@@ -67,7 +67,9 @@ func TestFlightFollowingRequestPosition(t *testing.T) {
 		{"VOR nearer than the scenario airport", db.DB.Navaids["SFO"].Location, "overhead San Francisco VOR"},
 		// The Oakland VOR is on the field and a tenth of a mile nearer.
 		{"scenario airport beats its own VOR", nmWest(db.DB.Airports["KOAK"].Location, 3), "3 miles West of KOAK"},
-		{"nothing familiar nearby", db.DB.Airports["KLVK"].Location, "overhead KLVK"},
+		// KeyUp: farther out, the nearest scenario airport, never one the
+		// controller does not know.
+		{"nothing familiar nearby", db.DB.Airports["KLVK"].Location, "miles East of KOAK"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ac.Nav.FlightState.Position = tc.pos

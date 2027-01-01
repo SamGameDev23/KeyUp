@@ -64,7 +64,9 @@ type keyUpPair struct {
 // keyUpRubricMine is the controller's position that tracks ac, if a human
 // one does and ac is flying.
 func (s *Sim) keyUpRubricMine(ac *Aircraft) (TCP, bool) {
-	if ac.FlightPlan == nil || !ac.IsAirborne() {
+	// What the tower cab has is not for approach's checks, tracked or not
+	// (Sam, 1-1).
+	if ac.FlightPlan == nil || !ac.IsAirborne() || ac.Cab != nil {
 		return "", false
 	}
 	tcp := TCP(ac.FlightPlan.TrackingController)
@@ -368,6 +370,9 @@ func (s *Sim) keyUpPairCheck(a, b *Aircraft, tcp TCP, pr *keyUpPair) {
 
 	// A traffic advisory (B8b): converging, within 2 NM and 1,000 ft in
 	// the next minute and a half, and not called.
+	if b.Cab != nil && s.KeyUpCab != nil && !s.KeyUpCab.UserTower {
+		return // the sim's tower keeps it clear
+	}
 	if pr.TAHinted || visual || keyUpNearField(a) || keyUpNearField(b) || b.Mode == av.TransponderModeStandby {
 		return
 	}

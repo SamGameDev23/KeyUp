@@ -210,6 +210,9 @@ func (s *Sim) extendSchedule() {
 func (s *Sim) generateScenarioDepartures(from, until Time) {
 	lc := &s.State.LaunchConfig
 	for _, airport := range util.SortedMapKeys(lc.DepartureRates) {
+		if s.cabHas(airport) {
+			continue // KeyUp: the tower cab makes them (keyup_cabtracon.go)
+		}
 		for _, runway := range util.SortedMapKeys(lc.DepartureRates[airport]) {
 			rates := lc.DepartureRates[airport][runway]
 			rate := sumRateMap(rates, lc.DepartureRateScale)
@@ -233,7 +236,9 @@ func (s *Sim) generateScenarioDepartures(from, until Time) {
 	}
 }
 
-func (s *Sim) sampleScenarioDeparture(airport av.ICAOAirportCode, runway av.RunwayID, category string,
+// sampleAnyScenarioDeparture samples without regard to who flies there
+// (KeyUp: sampleScenarioDeparture in keyup_cabflights.go minds the mix).
+func (s *Sim) sampleAnyScenarioDeparture(airport av.ICAOAirportCode, runway av.RunwayID, category string,
 	t Time) (ScheduledDeparture, bool) {
 	ap, rwy, exitRoutes, err := s.State.departureConfiguration(airport, runway, category)
 	if err != nil {
@@ -768,6 +773,10 @@ func (s *Sim) spawnScheduledDepartures() {
 		e := s.Schedule.Departures[i]
 		if e.SpawnTime.After(now) {
 			break
+		}
+		if s.cabHas(e.DepartureAirport) {
+			s.Schedule.Departures = deleteScheduledEntry(s.Schedule.Departures, i)
+			continue // KeyUp: the tower cab makes them
 		}
 
 		if e.Source == TrafficSourceScenario {

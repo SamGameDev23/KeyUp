@@ -243,12 +243,11 @@ func keyUpCenterRequest(command string) (string, []any) {
 			if !ok || rwy == "" {
 				continue
 			}
-			words := []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "niner"}
 			var said []string
 			for _, r := range rwy {
 				switch {
 				case r >= '0' && r <= '9':
-					said = append(said, words[r-'0'])
+					said = append(said, keyUpDigitWords[r-'0'])
 				case r == 'L':
 					said = append(said, "left")
 				case r == 'R':

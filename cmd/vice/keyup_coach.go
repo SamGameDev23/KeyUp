@@ -17,6 +17,7 @@ import (
 	"github.com/mmp/vice/gui"
 	"github.com/mmp/vice/platform"
 	"github.com/mmp/vice/sim"
+	"github.com/mmp/vice/util"
 
 	"github.com/AllenDang/cimgui-go/imgui"
 )
@@ -91,9 +92,10 @@ func keyUpDrawCoachWindow(config *Config, p platform.Platform) {
 	}
 	show := true
 	applyPinWindowClass(keyUpCoachWindowTitle, config, p)
-	imgui.SetNextWindowSizeV(imgui.Vec2{X: 420, Y: 160}, imgui.CondFirstUseEver)
+	imgui.SetNextWindowSizeV(util.Select(keyUpCab != nil, imgui.Vec2{X: 330, Y: 95}, imgui.Vec2{X: 420, Y: 160}), imgui.CondFirstUseEver)
 	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: 250, Y: 80}, imgui.Vec2{X: 4096, Y: 4096})
 	keyUpApplyPendingSize(keyUpCoachWindowTitle)
+	keyUpCabWindowPos(14, 160)
 	if font := keyUpWindowFont(); font != nil {
 		gui.PushFont(font)
 		defer gui.PopFont()

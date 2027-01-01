@@ -20,6 +20,7 @@ import (
 	"github.com/mmp/vice/gui"
 	"github.com/mmp/vice/platform"
 	"github.com/mmp/vice/sim"
+	"github.com/mmp/vice/util"
 
 	"github.com/AllenDang/cimgui-go/imgui"
 )
@@ -53,6 +54,20 @@ var keyUpPositionNames = map[string]string{
 	"MEM_1_TWR": "Local 1",
 	"MEM_2_TWR": "Local 2",
 	"MEM_3_TWR": "Local 3",
+	"MEM_1_GND": "Ground 1",
+	"MEM_2_GND": "Ground 2",
+	"MEM_3_GND": "Ground 3",
+	"MEM_DEL":   "Clearance",
+}
+
+// keyUpPositionSymbols are the STARS symbols of positions that share one
+// with another position, and so go by another name in the sim: at Memphis
+// ground and clearance have those of the tower (MEM ATCT SOP 2-1-1).
+var keyUpPositionSymbols = map[string]string{
+	"MEM_1_GND": "1T",
+	"MEM_2_GND": "2T",
+	"MEM_3_GND": "3T",
+	"MEM_DEL":   "1T",
 }
 
 // keyUpFacilityNames are the names of the facilities as CRC heads them.
@@ -62,7 +77,8 @@ var keyUpFacilityNames = map[string]string{
 	"HOP": "Campbell RAPCON",
 	"MQY": "Smyrna ATCT",
 	"JWN": "John Tune ATCT",
-	"MEM": "Memphis TRACON/ATCT",
+	"MEM": "Memphis ATCT",
+	"M03": "Memphis TRACON",
 	"OLV": "Olive Branch ATCT",
 	"NQA": "Millington ATCT",
 }
@@ -96,6 +112,9 @@ var (
 // first part of its callsign ("BNA_X_DEP", "ZME 22 Razorback").
 func keyUpControllerFacility(ctrl *av.Controller, facility string) string {
 	f := strings.FieldsFunc(ctrl.Callsign, func(r rune) bool { return r == '_' || r == ' ' })
+	if len(f) > 1 && f[0] == "MEM" && (f[len(f)-1] == "APP" || f[len(f)-1] == "DEP") {
+		return "M03" // the TRACON, apart from the tower
+	}
 	if len(f) > 0 && len(f[0]) == 3 {
 		return strings.ToUpper(f[0])
 	}
@@ -103,6 +122,13 @@ func keyUpControllerFacility(ctrl *av.Controller, facility string) string {
 		return "ZME"
 	}
 	return facility
+}
+
+// keyUpSameFacility reports whether two of the list's facilities work
+// together as one: a TRACON and the tower below it.
+func keyUpSameFacility(a, b string) bool {
+	up := func(f string) string { return util.Select(f == "M03", "MEM", f) }
+	return up(a) == up(b)
 }
 
 // keyUpControllerName is the position name: the vNAS name for the
@@ -118,6 +144,21 @@ func keyUpControllerName(ctrl *av.Controller) string {
 		return ctrl.RadioName
 	}
 	return ctrl.Callsign
+}
+
+// keyUpCombinedOn reports whether a position is worked at another one: each
+// controller has one frequency, that of the highest position (Sam, 1-1),
+// and one for the cab's other half: local and ground stay apart.
+func keyUpCombinedOn(ss *client.SimState, pos sim.ControlPosition) bool {
+	if ss.KeyUpCab != nil && ss.KeyUpCab.Cover[sim.TCP(pos)] == sim.TCP(pos) {
+		return false
+	}
+	for _, cons := range ss.CurrentConsolidation {
+		if cons.PrimaryTCP != pos && cons.ControlsPosition(pos) {
+			return true
+		}
+	}
+	return false
 }
 
 func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform.Platform) {
@@ -153,11 +194,17 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 	for pos, ctrl := range c.State.Controllers {
 		switch {
 		case pos == primary:
+		case keyUpCombinedOn(&c.State, pos):
+			continue // somebody has it with a position of their own (Sam, 1-1)
+		case c.State.KeyUpCab != nil && c.State.KeyUpCab.Cover[sim.TCP(pos)] == sim.TCP(pos):
+			// Ground and local, whoever works them.
+		case c.State.KeyUpCab != nil && c.State.KeyUpCab.Cover[sim.TCP(pos)] != "":
+			continue // combined with the one that is there
 		case c.State.UserControlsPosition(pos):
 			continue
 		case slices.Contains(c.State.KeyUpVirtualOnline, pos):
 		case ctrl != nil && !ctrl.ERAMFacility && ownFacility != "" &&
-			keyUpControllerFacility(ctrl, c.State.Facility) == ownFacility &&
+			keyUpSameFacility(keyUpControllerFacility(ctrl, c.State.Facility), ownFacility) &&
 			(strings.HasSuffix(ctrl.Callsign, "_APP") || strings.HasSuffix(ctrl.Callsign, "_DEP") ||
 				strings.HasSuffix(ctrl.Callsign, "_TWR")):
 		default:
@@ -177,7 +224,7 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 		}
 		mine := c.State.UserControlsPosition(pos)
 		add(keyUpControllerFacility(ctrl, c.State.Facility), keyUpControllerLine{
-			id:        ctrl.ERAMID(),
+			id:        util.Select(keyUpPositionSymbols[ctrl.Callsign] != "", keyUpPositionSymbols[ctrl.Callsign], ctrl.ERAMID()),
 			name:      keyUpControllerName(ctrl),
 			freq:      fmt.Sprintf("%.3f", float32(ctrl.Frequency)/1000),
 			tooltip:   ctrl.Callsign + " (" + ctrl.RadioName + ")",
@@ -209,6 +256,7 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 
 	applyPinWindowClass(keyUpControllersTitle, config, p)
 	imgui.SetNextWindowSizeV(imgui.Vec2{X: 280, Y: 260}, imgui.CondFirstUseEver)
+	keyUpCabWindowPos(-294, 300)
 	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: 200, Y: 60}, imgui.Vec2{X: 4096, Y: 4096})
 	// Small, as in CRC, so that more fits (Sam, 14-12).
 	if font := keyUpWindowFont(); font != nil {
@@ -300,7 +348,7 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 				dl.AddRectFilled(imgui.Vec2{X: dx, Y: y}, imgui.Vec2{X: dx + 1, Y: y + 1}, imgui.ColorConvertFloat4ToU32(gray))
 			}
 			imgui.Dummy(imgui.Vec2{X: 1, Y: lineH})
-			if l.tooltip != "" && imgui.IsMouseHoveringRect(rowMin, imgui.Vec2{X: right, Y: y + 3}) {
+			if l.tooltip != "" && imgui.IsWindowHovered() && imgui.IsMouseHoveringRect(rowMin, imgui.Vec2{X: right, Y: y + 3}) {
 				imgui.SetTooltip(l.tooltip)
 			}
 		}

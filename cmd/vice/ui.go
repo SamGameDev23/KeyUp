@@ -184,7 +184,7 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 	// Ctrl+F, full screen Alt+Enter; the rest is on the pause screen, the
 	// home screen and in Settings (keyup_shell.go, keyup_pause.go).
 	uiHandlePTTKey(p, controlClient, config, lg)
-	keyUpHotkeys(controlClient, p)
+	keyUpHotkeys(mgr, controlClient, p)
 	keyUpDrawTXPill()
 	ui.menuBarHeight = 0
 
@@ -196,7 +196,7 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 		keyUpCoachProcessEvents(events, controlClient)                 // KeyUp
 		keyUpLOSProcessEvents(events, controlClient, activeRadarScope) // KeyUp
 	}
-	keyUpSessionTrack(controlClient, events) // KeyUp: for the debrief
+	keyUpSessionTrack(mgr, controlClient, events) // KeyUp: for the debrief
 
 	// KeyUp: the home screen (or the debrief) while no sim runs, and the
 	// settings menu over whatever is shown.
@@ -221,9 +221,12 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 		if ui.showMessages {
 			applyPinWindowClass("Messages", config, p)
 		}
+		if ui.showMessages {
+			keyUpCabWindowPos(14, 330) // KeyUp
+		}
 		config.MessagesWindow.DrawWindow(&ui.showMessages, p, config.UnpinnedWindows)
 
-		if ui.showFlightStrips {
+		if ui.showFlightStrips && !keyUpCabActive(controlClient) { // KeyUp: the tower has none yet
 			applyPinWindowClass("Flight Strips", config, p)
 			config.FlightStripWindow.DrawWindow(&ui.showFlightStrips, controlClient, p, config.UnpinnedWindows, lg)
 		}
@@ -232,6 +235,8 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 		keyUpDrawCoachWindow(config, p)                         // KeyUp
 		keyUpDrawControllerList(controlClient, config, p)       // KeyUp
 		keyUpDrawPauseScreen(mgr, controlClient, config, p, lg) // KeyUp
+		keyUpDrawMulti(mgr, controlClient, config, p, lg)       // KeyUp
+		keyUpDrawLobby(mgr, controlClient, config, p, lg)       // KeyUp
 		keyUpDrawLOS(controlClient, activeRadarScope)           // KeyUp
 		keyUpDrawSessionMusicCredit(controlClient)              // KeyUp
 	}

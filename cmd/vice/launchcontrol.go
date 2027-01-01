@@ -177,6 +177,12 @@ func (lc *LaunchControlWindow) Draw(p platform.Platform, config *Config) {
 	keyUpChanged, keyUpAdvanced := keyUpTrafficPanel(&lc.client.State.LaunchConfig, lc.client.State.Facility,
 		fmt.Sprintf("launch %p/%s", lc.client, lc.client.State.ScenarioName), true)
 	changed = keyUpChanged || changed
+	if !keyUpCabActive(lc.client) {
+		imgui.Spacing()
+		imgui.TextUnformatted("Autotrack departures")
+		imgui.SameLineV(170, 0)
+		changed = keyUpDrawAutoTrack(&lc.client.State.LaunchConfig) || changed
+	}
 	if keyUpAdvanced {
 		imgui.Indent()
 

@@ -451,11 +451,12 @@ func (c *NewSimConfiguration) DrawConfigurationUI(p platform.Platform, config *C
 		imgui.Checkbox("Ensure unique callsign suffixes", &c.NewSimRequest.EnforceUniqueCallsignSuffix)
 	}
 
-	imgui.Text("Readback error interval:")
+	imgui.Text("Pilot callsign mix-ups:")
 	imgui.SameLine()
 	imgui.SetNextItemWidth(200)
 	imgui.SliderFloatV("##errorInterval", &c.PilotErrorInterval, 0, 30,
-		util.Select(c.PilotErrorInterval == 0, "never", "%.1f min"), imgui.SliderFlagsNone)
+		util.Select(c.PilotErrorInterval == 0, "never", "at most every %.0f min"), imgui.SliderFlagsNone)
+	c.PilotErrorInterval = sim.ClampPilotErrorInterval(c.PilotErrorInterval)
 
 	imgui.Text("Pilot delays:")
 	for _, ch := range []struct {
@@ -646,7 +647,8 @@ func drawPilotDelayEditor(d *nav.PilotDelays) {
 	}
 }
 
-func (c *NewSimConfiguration) Start(config *Config) error {
+// keyUpPrepare fills in what a new sim takes from the configuration.
+func (c *NewSimConfiguration) keyUpPrepare(config *Config) error {
 	c.ScenarioSpec.LaunchConfig.EnableTowerGoArounds = config.EnableTowerGoArounds
 
 	if c.ScenarioSpec.LaunchConfig.TrafficSource == sim.TrafficSourceTimetable {
@@ -655,6 +657,15 @@ func (c *NewSimConfiguration) Start(config *Config) error {
 			return err
 		}
 		c.ScenarioSpec.LaunchConfig.TimetableStartMinute = minutes
+	}
+	c.NewSimRequest.Initials = config.ControllerInitials
+	c.NewSimRequest.PilotDelays = config.pilotDelays()
+	return nil
+}
+
+func (c *NewSimConfiguration) Start(config *Config) error {
+	if err := c.keyUpPrepare(config); err != nil {
+		return err
 	}
 
 	if c.newSimType == NewSimJoinRemote {
@@ -679,8 +690,6 @@ func (c *NewSimConfiguration) Start(config *Config) error {
 		}
 	} else {
 		// Create sim configuration for new sim
-		c.NewSimRequest.Initials = config.ControllerInitials
-		c.NewSimRequest.PilotDelays = config.pilotDelays()
 		if err := c.mgr.CreateNewSim(c.NewSimRequest, config.ControllerInitials, c.selectedServer, c.lg); err != nil {
 			c.lg.Errorf("CreateNewSim failed: %v", err)
 			return err

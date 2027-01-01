@@ -79,15 +79,10 @@ type KeyUpArrival struct {
 	// of his destination; VFRDescending once a VFR overflight started down
 	// to its field (keyup_centervfr.go).
 	CenterVFR, TowerSwitchAsked, VFRDescending bool
-	// PatternEntry is set once the controller gave a VFR aircraft a
-	// pattern entry (keyup_centervfr.go).
-	PatternEntry bool
 	// FFSince is when a VFR aircraft's flight following started (radar
 	// contact with a human controller); FixMissAt when speech recognition
 	// last missed a fix said to it (keyup_centervfr.go).
 	FFSince, FixMissAt Time
-	// EFC is the expect further clearance time given with a hold, "1530".
-	EFC string
 	// Center is the aircraft's APREQ with center (keyup_center.go).
 	Center KeyUpCenter
 	// Rubric is what the OTS rubric checks keep (keyup_rubric.go).
@@ -108,7 +103,6 @@ type KeyUpArrival struct {
 
 	// Landed is set once the aircraft is on the ground, waiting to cancel.
 	Landed         bool
-	LandedAt       Time
 	GroundCancelAt Time
 
 	CancelQueued   bool
@@ -137,6 +131,9 @@ const (
 	hintRadarTerminated
 	hintCancelUnanswered
 )
+
+// KeyUpUncontrolled reports whether an airport has no tower.
+func KeyUpUncontrolled(icao av.ICAOAirportCode) bool { return isUncontrolledAirport(icao) }
 
 // isUncontrolledAirport reports whether the airport has no air traffic
 // control tower. Airports the database does not know are taken to have one.
@@ -191,6 +188,15 @@ func (s *Sim) keyUpCommand(tcw TCW, callsign av.ADSBCallsign, command string) (i
 	// Said to center on the landline (keyup_center.go).
 	if handled, err := s.keyUpCenterCommand(tcw, callsign, command); handled {
 		return nil, true, err
+	}
+	// In the tower cab (keyup_cabradio.go).
+	if ac, ok := s.Aircraft[callsign]; ok && ac.Cab != nil {
+		if intent, handled, err := s.keyUpCabCommand(tcw, ac, command); handled {
+			return intent, true, err
+		}
+		if strings.HasPrefix(command, "TW/") {
+			return nil, true, nil
+		}
 	}
 	if intent, handled, err := s.keyUpDepartureCommand(tcw, callsign, command); handled {
 		return intent, true, err
@@ -503,7 +509,6 @@ func (s *Sim) keyUpHoldLanded(ac *Aircraft) bool {
 
 	now := s.State.SimTime
 	k.Landed = true
-	k.LandedAt = now
 	// Most pilots cancel within half a minute; a few take up to a minute.
 	u := s.Rand.Float32()
 	k.GroundCancelAt = now.Add(time.Duration((5 + 55*u*u) * float32(time.Second)))
@@ -536,6 +541,9 @@ func (s *Sim) keyUpUpdate() {
 		ac, ok := s.Aircraft[callsign]
 		if !ok {
 			continue
+		}
+		if ac.Cab != nil {
+			continue // keyup_cab.go works it
 		}
 		k := &ac.KeyUp
 		s.keyUpDepartureUpdate(ac)

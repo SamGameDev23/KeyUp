@@ -26,7 +26,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/rand"
@@ -55,16 +54,15 @@ type KeyUpCoach struct {
 	AskedReason bool
 
 	// AltimeterDone is set once the arrival's altimeter setting has been
-	// checked, or was not needed; AskedAltimeter while the pilot waits for
-	// it.
-	AltimeterDone  bool
-	AskedAltimeter bool
+	// checked, or was not needed.
+	AltimeterDone bool
 	// ATISAltimeterHinted is set once the controller was told that an
 	// arrival with the ATIS needs no altimeter setting (Sam, 15-12).
 	ATISAltimeterHinted bool
-	// altimeterReadback is the setting the pilot reads back when there is
-	// nothing else to read back.
-	altimeterReadback int
+	// FromTRACON is set when the arrival came to the frequency from another
+	// position of the same TRACON (a Finals scenario's ARW/ARE): that
+	// controller gave the altimeter already (Sam, 21-12).
+	FromTRACON bool
 
 	// questions are what the pilot asks after the callsign at the end of
 	// the readback being rendered.
@@ -98,7 +96,7 @@ var keyUpVectorWords = []string{"vector", "spacing", "sequenc", "traffic", "fina
 // commands run.
 func (s *Sim) keyUpCoachBefore(tcw TCW, callsign av.ADSBCallsign, transcript string) keyUpCoachState {
 	ac, ok := s.Aircraft[callsign]
-	if !ok || strings.TrimSpace(transcript) == "" || !s.TCWControlsPosition(tcw, ac.ControllerFrequency) {
+	if !ok || ac.Cab != nil || strings.TrimSpace(transcript) == "" || !s.TCWControlsPosition(tcw, ac.ControllerFrequency) {
 		return keyUpCoachState{}
 	}
 	_, onHeading := ac.Nav.AssignedHeading()
@@ -128,12 +126,11 @@ func (s *Sim) keyUpCoach(callsign av.ADSBCallsign, before keyUpCoachState, execu
 	said := strings.ToLower(transcript)
 	c := &ac.KeyUp.Coach
 	var questions []coachQuestionIntent
-	c.altimeterReadback = 0
 	if len(executed) == 0 {
 		// Only the altimeter setting can be given without an instruction.
 		s.keyUpCheckAltimeter(ac, before, executed, said)
 		c.questions = questions
-		return len(questions) > 0 || c.altimeterReadback != 0
+		return len(questions) > 0
 	}
 
 	// The facility's name on the first transmission (2-4-8).
@@ -304,18 +301,12 @@ func (q coachQuestionIntent) Render(rt *speech.RadioTransmission, r *rand.Rand) 
 func (s *Sim) keyUpEFC(tcw TCW, callsign av.ADSBCallsign, hhmm string) (speech.CommandIntent, error) {
 	return s.dispatchControlledAircraftCommand(tcw, callsign,
 		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
-			ac.KeyUp.EFC = hhmm
-			words := []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "niner"}
-			var spoken []string
-			for _, d := range hhmm {
-				spoken = append(spoken, words[d-'0'])
-			}
-			return keyUpSayIntent{Text: "[expect further clearance|EFC|further clearance] " + strings.Join(spoken, " ")}
+			return keyUpSayIntent{Text: "[expect further clearance|EFC|further clearance] " + keyUpSpokenZulu(hhmm)}
 		})
 }
 
 // keyUpEFCIn is "expect further clearance in 10 minutes": the pilot
-// reads the minutes back; the EFC kept is the clock time it comes to.
+// reads the minutes back.
 func (s *Sim) keyUpEFCIn(tcw TCW, callsign av.ADSBCallsign, minutes string) (speech.CommandIntent, error) {
 	n, err := strconv.Atoi(minutes)
 	if err != nil || n <= 0 || n > 120 {
@@ -323,7 +314,6 @@ func (s *Sim) keyUpEFCIn(tcw TCW, callsign av.ADSBCallsign, minutes string) (spe
 	}
 	return s.dispatchControlledAircraftCommand(tcw, callsign,
 		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
-			ac.KeyUp.EFC = s.State.SimTime.Add(time.Duration(n) * time.Minute).Time().UTC().Format("1504")
 			unit := "minutes"
 			if n == 1 {
 				unit = "minute"

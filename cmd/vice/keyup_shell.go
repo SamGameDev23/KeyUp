@@ -12,9 +12,8 @@ package main
 // the coach's hints). Pause is Ctrl+P, fast forward Ctrl+F, full screen
 // Alt+Enter; a TX tag shows while the push-to-talk key is down.
 //
-// The home screen's background is a placeholder for now: a dark scope.
-// Later it is a live, dimmed STARS sim that moves from facility to
-// facility.
+// Behind the home screen runs a live, dimmed STARS sim that nobody works
+// (keyup_background.go).
 
 import (
 	"fmt"
@@ -29,6 +28,7 @@ import (
 	"github.com/mmp/vice/math"
 	"github.com/mmp/vice/platform"
 	"github.com/mmp/vice/sim"
+	"github.com/mmp/vice/util"
 
 	"github.com/AllenDang/cimgui-go/imgui"
 )
@@ -190,16 +190,23 @@ func keyUpPopDialogStyle() {
 
 // keyUpHotkeys handles Ctrl+P (pause), Ctrl+F (fast forward 15 seconds)
 // and Alt+Enter (full screen).
-func keyUpHotkeys(c *client.ControlClient, p platform.Platform) {
+func keyUpHotkeys(mgr *client.ConnectionManager, c *client.ControlClient, p platform.Platform) {
 	io := imgui.CurrentIO()
 	if io.WantTextInput() || hasActiveModalDialogs() {
 		return
 	}
 	if io.KeyCtrl() && !io.KeyShift() && !io.KeyAlt() && c != nil && c.Connected() {
+		guest := keyUpGuest(mgr)
 		if imgui.IsKeyPressedBoolV(imgui.KeyP, false) {
-			c.ToggleSimPause()
+			if keyUpMulti.open {
+				keyUpMulti.open = false
+			} else if guest {
+				keyUpMulti.menu = !keyUpMulti.menu // the clock is the host's
+			} else {
+				c.ToggleSimPause()
+			}
 		}
-		if imgui.IsKeyPressedBoolV(imgui.KeyF, false) && !c.State.Paused {
+		if imgui.IsKeyPressedBoolV(imgui.KeyF, false) && !c.State.Paused && !guest {
 			c.FastForward()
 		}
 	}
@@ -273,6 +280,8 @@ type KeyUpSessionSummary struct {
 	MostAtOnce         int
 	Improve            []KeyUpImprovement
 	NewBest            bool
+	Cab                *sim.CabCounts // of a tower session
+	RunwayAlerts       int
 }
 
 // KeyUpImprovement is a kind of coach hint, with how often it came and
@@ -331,7 +340,7 @@ func keyUpNoteStart(preset string, level int, rate float32) {
 }
 
 // keyUpSessionTrack counts this frame's events of the running sim.
-func keyUpSessionTrack(c *client.ControlClient, events []sim.Event) {
+func keyUpSessionTrack(mgr *client.ConnectionManager, c *client.ControlClient, events []sim.Event) {
 	ks := &keyUpSession
 	if c == nil {
 		ks.client = nil
@@ -349,7 +358,7 @@ func keyUpSessionTrack(c *client.ControlClient, events []sim.Event) {
 			ks.rate = keyUpTrafficTotal(&c.State.LaunchConfig, c.State.Facility, fmt.Sprintf("session %p", c))
 		}
 		ks.debrief = nil
-		c.PostEvent(sim.Event{Type: sim.StatusMessageEvent, WrittenText: "Press Ctrl+P to pause."})
+		c.PostEvent(sim.Event{Type: sim.StatusMessageEvent, WrittenText: util.Select(keyUpGuest(mgr), "Press Ctrl+P for the menu.", "Press Ctrl+P to pause.")})
 	}
 	for _, e := range events {
 		switch e.Type {
@@ -383,6 +392,13 @@ var keyUpHintKinds = []struct {
 	title, ref string
 	bad        bool
 }{
+	{regexp.MustCompile("runway \\S+ occupied"), "Runway not clear for an arrival", "3-10-3", true},
+	{regexp.MustCompile("collision on the ground"), "Collision on the ground", "3-7-1", true},
+	{regexp.MustCompile("head to head"), "Head to head on a taxiway", "", true},
+	{regexp.MustCompile("line up and wait without"), "Line up and wait without traffic", "3-9-4", false},
+	{regexp.MustCompile("minutes behind .* for wake"), "Wake turbulence on departure", "3-9-6", true},
+	{regexp.MustCompile("go-around runway heading|tell departure about"), "Go-around coordination", "", false},
+	{regexp.MustCompile("crossing runway .* coordinated|crossing is complete"), "Runway crossings with Local", "3-1-3", false},
 	{regexp.MustCompile(`loss of separation`), "Loss of separation", "5-5-4", true},
 	{regexp.MustCompile(`conflict alert|safety alert`), "Safety alerts (conflict alert)", "2-1-6", true},
 	{regexp.MustCompile(`low altitude alert|below the MVA`), "Below the MVA / low altitude alert", "5-6-1, 2-1-6", true},
@@ -478,6 +494,14 @@ func keyUpSummarize(c *client.ControlClient) KeyUpSessionSummary {
 		hints[i] = m.text
 	}
 	s.CoachHints = len(hints)
+	if cab := c.State.KeyUpCab; cab != nil {
+		s.Cab = &cab.Counts
+		s.Aircraft = cab.Counts.Landed + cab.Counts.Departed
+		s.Arrivals, s.Departures = cab.Counts.Landed, cab.Counts.Departed
+		if keyUpCab != nil && keyUpCab.client == c {
+			s.RunwayAlerts = keyUpCab.safety.count
+		}
+	}
 	s.Improve, s.LossOfSeparation = keyUpImprovements(hints)
 	return s
 }
@@ -503,7 +527,7 @@ func keyUpBestLabel(preset, level, facility string, rate float32) string {
 	if preset == keyUpPresetCustom || preset == keyUpPresetScenario {
 		return fmt.Sprintf("Custom, %.0f an hour", rate)
 	}
-	if level != "" {
+	if _, cab := keyUpCabPresetRates(preset); level != "" && !cab {
 		return keyUpPresetLabel(preset, facility) + " · " + level
 	}
 	return keyUpPresetLabel(preset, facility)
@@ -513,8 +537,9 @@ func keyUpBestLabel(preset, level, facility string, rate float32) string {
 func keyUpEndSession(mgr *client.ConnectionManager, c *client.ControlClient, config *Config, p platform.Platform,
 	lg *log.Logger) {
 	uiShowModalDialog(gui.NewModalDialog(&YesOrNoModalClient{
-		title: "End session",
-		query: "End this session and see the debrief?",
+		title: util.Select(keyUpGuest(mgr), "Leave game", "End session"),
+		query: util.Select(keyUpGuest(mgr), "Leave the game and see the debrief? Your positions go to the host.",
+			util.Select(keyUpShared(mgr), "End the game for everybody and see the debrief?", "End this session and see the debrief?")),
 		ok: func() {
 			s := keyUpSummarize(c)
 			keyUpRecordBest(config, &s)
@@ -528,6 +553,7 @@ func keyUpEndSession(mgr *client.ConnectionManager, c *client.ControlClient, con
 			if err := config.Save(lg); err != nil {
 				lg.Errorf("saving the configuration: %v", err)
 			}
+			keyUpMulti.hosting = false
 			mgr.Disconnect()
 		},
 	}, p), true)
@@ -679,6 +705,14 @@ func keyUpDrawHome(mgr *client.ConnectionManager, c *client.ControlClient, confi
 		a.appear = 0
 		return
 	}
+	if mgr.KeyUpEnded != "" && !hasActiveModalDialogs() {
+		uiShowModalDialog(gui.NewModalDialog(&keyUpEndedDialog{mgr.KeyUpEnded}, p), true)
+		mgr.KeyUpEnded = ""
+	}
+	if keyUpDrawLobby(mgr, c, config, p, lg) {
+		a.appear = 0
+		return
+	}
 	vp := imgui.MainViewport()
 	pos, size := vp.Pos(), vp.Size()
 	keyUpPanel("##keyuphome", pos, size, imgui.Vec4{})
@@ -779,6 +813,9 @@ func keyUpDrawHome(mgr *client.ConnectionManager, c *client.ControlClient, confi
 	}
 	if item("New simulation", "") {
 		uiShowConnectDialog(mgr, true, config, p, lg)
+	}
+	if item("Multiplayer", "") {
+		uiShowMultiplayerDialog(mgr, config, p, lg)
 	}
 	if item("Settings", "") {
 		ui.showSettings = true
@@ -935,6 +972,21 @@ func keyUpDrawDebrief(mgr *client.ConnectionManager, config *Config, p platform.
 		{"Coach hints", fmt.Sprint(s.CoachHints), util2(s.CoachHints > 0, keyUpWarn, keyUpText)},
 		{"Loss of separation", fmt.Sprint(s.LossOfSeparation), util2(s.LossOfSeparation > 0, keyUpBad, keyUpText)},
 	}
+	if cab := s.Cab; cab != nil {
+		tiles = tiles[:1]
+		for _, t := range []struct {
+			label string
+			n     int
+			bad   bool
+		}{
+			{"Landings", cab.Landed, false}, {"Departures", cab.Departed, false}, {"Touch-and-goes", cab.TouchGoes, false},
+			{"Go-arounds", cab.GoArounds, true}, {"Runway alerts", s.RunwayAlerts, true},
+		} {
+			tile := tiles[0]
+			tile.label, tile.value, tile.color = t.label, fmt.Sprint(t.n), util2(t.bad && t.n > 0, keyUpWarn, keyUpText)
+			tiles = append(tiles, tile)
+		}
+	}
 	tw := (inner - 10*float32(len(tiles)-1)) / float32(len(tiles))
 	for i, t := range tiles {
 		tx := pad + float32(i)*(tw+10)
@@ -999,11 +1051,15 @@ func keyUpDrawDebrief(mgr *client.ConnectionManager, config *Config, p platform.
 
 	imgui.SetCursorPos(imgui.Vec2{X: pad + leftW + 20, Y: colY})
 	imgui.BeginGroup()
-	keyUpRowsCard("##keyuptraffic", "Traffic", []keyUpRow{
+	traffic := []keyUpRow{
 		{label: "Level", value: keyUpBestLabel(s.Preset, s.Level, s.Facility, s.Rate)},
 		{label: "Most at once", value: fmt.Sprintf("%d aircraft", s.MostAtOnce)},
 		{label: "Arrivals / departures", value: fmt.Sprintf("%d / %d", s.Arrivals, s.Departures)},
-	}, rightW)
+	}
+	if s.Cab != nil {
+		traffic = slices.Delete(traffic, 1, 2)
+	}
+	keyUpRowsCard("##keyuptraffic", "Traffic", traffic, rightW)
 	imgui.Spacing()
 	imgui.Spacing()
 	if s.NewBest {

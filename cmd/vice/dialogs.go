@@ -52,6 +52,7 @@ func uiShowModalDialog(d *gui.ModalDialog, atFront bool) {
 }
 
 func uiShowConnectDialog(mgr *client.ConnectionManager, allowCancel bool, config *Config, p platform.Platform, lg *log.Logger) {
+	keyUpMulti.hosting = false
 	client := &ScenarioSelectionModalClient{
 		mgr:         mgr,
 		lg:          lg,
@@ -97,7 +98,9 @@ type ScenarioSelectionModalClient struct {
 	config      *Config
 }
 
-func (c *ScenarioSelectionModalClient) Title() string { return "New simulation" }
+func (c *ScenarioSelectionModalClient) Title() string {
+	return util.Select(keyUpMulti.hosting, "Host a game", "New simulation")
+}
 
 func (c *ScenarioSelectionModalClient) Opening() {
 	if c.simConfig == nil {
@@ -156,7 +159,7 @@ type ConfigurationModalClient struct {
 }
 
 func (c *ConfigurationModalClient) Title() string {
-	return "New simulation · " + c.simConfig.ScenarioName
+	return util.Select(keyUpMulti.hosting, "Host a game · ", "New simulation · ") + c.simConfig.ScenarioName
 }
 
 func (c *ConfigurationModalClient) Opening() {}
@@ -188,10 +191,14 @@ func (c *ConfigurationModalClient) Buttons() []gui.DialogButton {
 
 	// Create button
 	create := gui.DialogButton{
-		Text:     "Start",
+		Text:     util.Select(keyUpNeedsLobby(c.simConfig), "Positions", "Start"),
 		Disabled: c.simConfig.ConfigurationDisabled(c.config),
 		Action: func() bool {
 			keyUpNoteNewSim(c.simConfig) // KeyUp: for the debrief
+			if keyUpNeedsLobby(c.simConfig) {
+				c.simConfig.displayError = c.simConfig.keyUpOpenLobby(c.config)
+				return c.simConfig.displayError == nil
+			}
 			c.simConfig.displayError = c.simConfig.Start(c.config)
 			return c.simConfig.displayError == nil
 		},

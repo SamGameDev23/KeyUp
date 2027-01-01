@@ -5,6 +5,7 @@
 package sim
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -79,14 +80,23 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 	if ac, ok := s.Aircraft[callsign]; ok {
 		ac.LastAddressingForm = addressingForm
 	}
-	// "Correction" retracts the previous transmission only when it re-addresses a
-	// different aircraft. Naming the same one amends what the controller said to it,
-	// leaving the instructions the pilot got right in place.
-	last := s.lastSTTCommands[tcw]
-	if marker == rollbackCommand || (marker == correctionCommand && last != nil && last.Callsign != callsign) {
+	// KeyUp (Sam, 21-12): "correction" naming another aircraft no longer
+	// undoes the previous transmission. That pilot had already read it back
+	// and flies it, as a real pilot would, until told "disregard"; vice undid
+	// it silently, which left an aircraft at the old altitude without anyone
+	// noticing. Only "disregard" / "that was not for you" (ROLLBACK) undoes a
+	// transmission, and the controller is told which one.
+	if marker == rollbackCommand {
+		last := s.lastSTTCommands[tcw]
 		// A failed undo must not swallow the instruction that follows it.
 		if err := s.rollbackLastCommand(tcw); err != nil {
 			s.lg.Warnf("%s: could not undo the previous transmission: %v", callsign, err)
+		} else if last != nil {
+			s.eventStream.Post(Event{
+				Type:         StatusMessageEvent,
+				ToController: s.State.PrimaryPositionForTCW(tcw),
+				WrittenText:  fmt.Sprintf("%s: your previous instruction was cancelled", last.Callsign),
+			})
 		}
 	}
 
@@ -206,7 +216,7 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 	// KeyUp: the pilot asks about what the controller left out.
 	if !refused && cmdErr == nil && s.keyUpCoach(callsign, coach, executed, transcript) {
 		// Something to ask or to read back for the coach.
-		intents = s.keyUpAnswerIntents(callsign, intents)
+		intents = keyUpAnswerIntents(intents)
 	}
 
 	// Render all intents together as a single transmission, including the ones collected

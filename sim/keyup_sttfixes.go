@@ -43,11 +43,13 @@ func (s *Sim) keyUpSTTFixes(ac *Aircraft, fixes []string) []string {
 	// with its callsign as well: a pop-up's plan may be made before its
 	// track is started (Sam, 10-12).
 	var routes []string
-	if fp := s.aircraftFlightPlan(ac); fp != nil {
+	if fp := ac.FlightPlan; fp != nil {
 		routes = append(routes, fp.Route)
 	}
-	if fp := s.STARSComputer.lookupFlightPlanByACID(ACID(ac.ADSBCallsign)); fp != nil {
-		routes = append(routes, fp.Route)
+	if s.STARSComputer != nil {
+		if fp := s.STARSComputer.lookupFlightPlanByACID(ACID(ac.ADSBCallsign)); fp != nil && fp != ac.FlightPlan {
+			routes = append(routes, fp.Route)
+		}
 	}
 	for _, route := range routes {
 		for _, tok := range strings.Fields(route) {

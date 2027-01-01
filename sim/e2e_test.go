@@ -437,10 +437,10 @@ func TestCorrectionEndToEnd(t *testing.T) {
 	run("United fourteen eighty two correction turn left heading zero three zero", "UAL1482 L030")
 	assignedHeading(t, s.Aircraft["UAL1482"], 30)
 
-	// A different one: the previous transmission was for nobody, so United is put
-	// back the way the transmission before that left it.
+	// A different one: KeyUp leaves United with what it read back; only an
+	// explicit retraction ("that was not for you", "disregard") undoes it.
 	run("correction Delta four five six turn left heading zero five zero", "DAL456 CORRECTION L050")
-	assignedHeading(t, s.Aircraft["UAL1482"], 10)
+	assignedHeading(t, s.Aircraft["UAL1482"], 30)
 	assignedHeading(t, s.Aircraft["DAL456"], 50)
 
 	// No callsign spoken: the aircraft the controller last addressed.
@@ -456,20 +456,20 @@ func TestCorrectionEndToEnd(t *testing.T) {
 	run("correction United fourteen eighty two descend and maintain blorf", "UAL1482 SAYAGAIN/ALTITUDE")
 	assignedHeading(t, s.Aircraft["DAL456"], 60)
 
-	// An implicit go-ahead is an instruction like any other, so correcting to one
-	// still puts the aircraft that wrongly took the previous transmission back.
+	// An implicit go-ahead is an instruction like any other; correcting to one
+	// leaves United's heading alone too.
 	run("United fourteen eighty two turn right heading two seven zero", "UAL1482 R270")
 	assignedHeading(t, s.Aircraft["UAL1482"], 270)
 	run("correction November one two three alpha bravo New York approach", "N123AB CORRECTION GA")
-	assignedHeading(t, s.Aircraft["UAL1482"], 10)
+	assignedHeading(t, s.Aircraft["UAL1482"], 270)
 
 	// Saying which aircraft it was meant for retracts the previous transmission
 	// outright, so it comes back even though the replacement was garbled.
 	run("United fourteen eighty two turn right heading zero two zero", "UAL1482 R020")
 	assignedHeading(t, s.Aircraft["UAL1482"], 20)
 	run("negative that was for Delta four five six descend and maintain blorf",
-		"DAL456 CORRECTION SAYAGAIN/ALTITUDE")
-	assignedHeading(t, s.Aircraft["UAL1482"], 10)
+		"DAL456 ROLLBACK SAYAGAIN/ALTITUDE")
+	assignedHeading(t, s.Aircraft["UAL1482"], 270)
 
 	// A correction that names the aircraft first amends what it was told, even
 	// though the controller has transmitted to another aircraft since.

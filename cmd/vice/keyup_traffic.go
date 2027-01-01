@@ -283,6 +283,8 @@ const (
 	keyUpKindConsolidated = 0
 	keyUpKindSats         = 1
 	keyUpKindFinals       = 2
+	keyUpKindCab          = 3 // keyup_cabtraffic.go
+	keyUpKindBoth         = 4 // the TRACON and the tower of its main airport
 )
 
 // keyUpKindOf is the kind of the scenario a traffic key is for: its name
@@ -297,6 +299,8 @@ func keyUpKindOf(key string) int {
 // (keyUpLineUsed).
 func keyUpPresetsFor(key string) []string {
 	switch keyUpKindOf(key) {
+	case keyUpKindCab:
+		return []string{keyUpPresetCab9, keyUpPresetCab8, keyUpPresetCab7, keyUpPresetCustom}
 	case keyUpKindFinals:
 		return []string{keyUpPresetOnly, keyUpPresetCustom}
 	case keyUpKindSats:
@@ -422,6 +426,13 @@ const keyUpOTSVFR = 6
 func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level int) {
 	st, lines := keyUpTrafficSetup(cfg, facility, key)
 	level = max(0, min(level, len(keyUpLevels)-1))
+	if keyUpKindOf(key) == keyUpKindCab {
+		if r, ok := keyUpCabPresetRates(preset); ok || cfg.KeyUpCab == (sim.KeyUpCabRates{}) {
+			cfg.KeyUpCab = r
+		}
+		st.preset, st.level = preset, level
+		return
+	}
 	f := keyUpLevelFactor[level]
 	scaled := func(v float32) float32 {
 		if v >= 1 {
@@ -495,7 +506,7 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level
 	// Diversions: two an hour on Hard (one on Medium) with the facility's
 	// own traffic, in the full TRACON scenarios only (Sam, 16-12).
 	diversions := func() {
-		if keyUpKindOf(key) == keyUpKindConsolidated {
+		if k := keyUpKindOf(key); k == keyUpKindConsolidated || k == keyUpKindBoth {
 			cfg.KeyUpDiversionRate = round(2)
 		}
 	}
@@ -590,6 +601,9 @@ func keyUpApplyPreset(cfg *sim.LaunchConfig, facility, key, preset string, level
 // keyUpTrafficTotal is how much traffic the launch configuration makes,
 // in aircraft an hour: what a personal best compares.
 func keyUpTrafficTotal(cfg *sim.LaunchConfig, facility, key string) float32 {
+	if keyUpKindOf(key) == keyUpKindCab {
+		return keyUpCabTotal(cfg.KeyUpCab)
+	}
 	_, lines := keyUpTrafficSetup(cfg, facility, key)
 	total := float32(cfg.VFFRequestRate + cfg.KeyUpPopupRate)
 	for _, l := range lines {
@@ -611,6 +625,28 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string, presets bool
 			st.preset = keyUpPresetCustom
 		}
 	}()
+
+	if keyUpKindOf(key) == keyUpKindCab {
+		if presets {
+			if !imgui.CollapsingHeaderTreeNodeFlagsV(fmt.Sprintf("Traffic (about %.0f aircraft an hour)###keyup_traffic", keyUpCabTotal(cfg.KeyUpCab)),
+				imgui.TreeNodeFlagsDefaultOpen) {
+				return false, false
+			}
+			for i, pre := range []string{keyUpPresetCab9, keyUpPresetCab8, keyUpPresetCab7} {
+				if i > 0 {
+					imgui.SameLine()
+				}
+				if imgui.Button(pre) {
+					keyUpApplyPreset(cfg, facility, key, pre, st.level)
+					changed, presetClicked = true, true
+				}
+			}
+		}
+		if cab := sim.KeyUpCabFor(facility); cab != nil && keyUpCabTrafficPanel(cfg, cab, st) {
+			changed, presetClicked = true, false
+		}
+		return changed, false
+	}
 
 	var ifr, vfr float32
 	for _, l := range lines {
@@ -731,7 +767,7 @@ func keyUpTrafficPanel(cfg *sim.LaunchConfig, facility, key string, presets bool
 			intRow("ff", "Flight following requests", &cfg.VFFRequestRate)
 			intRow("popup", "Pop-up IFR requests", &cfg.KeyUpPopupRate)
 		}
-		if keyUpKindOf(key) == keyUpKindConsolidated {
+		if k := keyUpKindOf(key); k == keyUpKindConsolidated || k == keyUpKindBoth {
 			intRow("div", "Diversions", &cfg.KeyUpDiversionRate)
 		}
 		imgui.EndTable()

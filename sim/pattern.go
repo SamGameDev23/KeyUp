@@ -222,7 +222,7 @@ func (s *Sim) spawnPatternAircraft() {
 	now := s.State.SimTime
 
 	for name, ps := range util.SortedMap(s.PatternState) {
-		if len(ps.Aircraft) >= 2 {
+		if len(ps.Aircraft) >= 2 || s.cabHas(name) { // KeyUp
 			continue
 		}
 		if now.Before(ps.NextSpawn) {

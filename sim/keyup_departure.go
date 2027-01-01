@@ -823,7 +823,8 @@ func (s *Sim) keyUpTowerCommand(tcw TCW, ac *Aircraft, command string) (handled 
 
 // keyUpTower reports whether the transmission is a tower's, on the landline.
 func (t PendingTransmissionType) keyUpTower() bool {
-	return t == PendingTransmissionTowerRelease || t == PendingTransmissionTowerReply || t == PendingTransmissionCenterLine
+	return t == PendingTransmissionTowerRelease || t == PendingTransmissionTowerReply || t == PendingTransmissionCenterLine ||
+		t == PendingTransmissionCabLine
 }
 
 // keyUpDepartureCoach checks what the controller says to a departure from
@@ -1072,14 +1073,16 @@ func keyUpNextZulu(now Time, hhmm int) Time {
 	return now.Add(z.Sub(t))
 }
 
+// keyUpDigitWords are the digits as a pilot says them.
+var keyUpDigitWords = []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "niner"}
+
 // keyUpSpokenZulu is a time as the pilot reads it back: "one five four
 // five".
 func keyUpSpokenZulu(hhmm string) string {
-	words := []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "niner"}
 	var spoken []string
 	for _, c := range hhmm {
 		if c >= '0' && c <= '9' {
-			spoken = append(spoken, words[c-'0'])
+			spoken = append(spoken, keyUpDigitWords[c-'0'])
 		}
 	}
 	return strings.Join(spoken, " ")
@@ -1114,4 +1117,18 @@ func keyUpRouteWithSID(sid, route string) string {
 // altitude?").
 func keyUpNotApproach(command string) bool {
 	return strings.HasPrefix(command, "CLRT") || command == "CORQ" || command == "CXLR"
+}
+
+// keyUpNoAutoTrack reports whether a departure stays untracked until the
+// controller starts its track: its airport is not one of the autotracked ones
+// (Sam, 31-12). What a virtual controller works is always tracked. fp is its
+// flight plan, or nil to have it looked up.
+func (s *Sim) keyUpNoAutoTrack(ac *Aircraft, fp *FlightPlan) bool {
+	if !s.State.LaunchConfig.KeyUpNoAutoTrack[ac.DepartureAirport] || !ac.IsDeparture() || ac.IsAssociated() {
+		return false
+	}
+	if fp == nil {
+		fp = s.STARSComputer.lookupFlightPlanBySquawk(ac.Squawk)
+	}
+	return fp == nil || !s.isVirtualController(ControlPosition(fp.TrackingController))
 }

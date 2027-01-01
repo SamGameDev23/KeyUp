@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 
+	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/client"
 	"github.com/mmp/vice/eram"
 	"github.com/mmp/vice/log"
@@ -118,12 +119,21 @@ type Config struct {
 	// KeyUpShowControllers is set while the KeyUp controller list is open
 	// (Ctrl+L, cmd/vice/keyup_controllers.go).
 	KeyUpShowControllers bool
+	// KeyUpCab has the display windows of the tower cab
+	// (keyup_displays.go).
+	KeyUpCab map[av.ICAOAirportCode]*CabDisplayConfig
 	// KeyUpShowUnsupportedScenarios shows vice's facilities that KeyUp is
 	// not made for (client/keyup_scenarios.go).
 	KeyUpShowUnsupportedScenarios bool
 	// KeyUpLastPreset is the traffic preset last chosen in the new-sim
 	// dialog, chosen again the next time (cmd/vice/keyup_traffic.go).
 	KeyUpLastPreset string
+	// For playing with others (keyup_multi.go): the port one hosts on, the
+	// host last joined, and the relay that gives out codes, address:port.
+	KeyUpHostPort    int
+	KeyUpJoinAddress string
+	KeyUpJoinPort    int
+	KeyUpRelay       string
 	// KeyUpLastLevel is the difficulty last chosen for a preset ("Hard").
 	KeyUpLastLevel string
 	// KeyUpSmallWindows is set once the messages and coach windows were

@@ -74,7 +74,7 @@ func (s *Sim) keyUpAutoControl() {
 
 	tcw := TCW(s.ScenarioRootPosition())
 	ours := func(pos ControlPosition) bool {
-		return pos != "" && s.ScenarioDefaultConsolidation.IsHumanPosition(pos)
+		return pos != "" && s.ScenarioDefaultConsolidation.IsHumanPosition(pos) && (s.KeyUpCab == nil || !s.KeyUpCab.isCabPos(pos))
 	}
 
 	// Nobody listens: take every pilot's call.
@@ -99,7 +99,7 @@ func (s *Sim) keyUpAutoControl() {
 
 	for _, callsign := range util.SortedMapKeys(s.Aircraft) {
 		ac := s.Aircraft[callsign]
-		if ac == nil {
+		if ac == nil || ac.Cab != nil {
 			continue
 		}
 		fp := s.aircraftFlightPlan(ac)

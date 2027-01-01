@@ -22,6 +22,7 @@ import (
 	"github.com/mmp/vice/gui"
 	"github.com/mmp/vice/log"
 	"github.com/mmp/vice/platform"
+	"github.com/mmp/vice/util"
 
 	"github.com/AllenDang/cimgui-go/imgui"
 )
@@ -35,7 +36,8 @@ var keyUpPause struct {
 func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient, config *Config, p platform.Platform,
 	lg *log.Logger) {
 	ps := &keyUpPause
-	paused := c != nil && c.Connected() && c.State.Paused
+	// A friend's menu is another one: the clock is the host's.
+	paused := c != nil && c.Connected() && c.State.Paused && !keyUpGuest(mgr) && !keyUpMulti.open
 	if !paused {
 		ps.folded, ps.shown = false, 0
 		return
@@ -125,8 +127,24 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 			uiShowConnectDialog(mgr, true, config, p, lg)
 		}
 		imgui.SameLineV(0, 12)
-		if keyUpButton("End session", keyUpDanger, 200, 52) {
+		if keyUpButton(util.Select(keyUpShared(mgr), "End game", "End session"), keyUpDanger, 200, 52) {
 			keyUpEndSession(mgr, c, config, p, lg)
+		}
+		gui.PopFont()
+
+		// The screen covers the displays and the windows. They can be moved,
+		// sized, added and closed while the traffic is on hold, which is what
+		// one does first at a new airport (Sam, 31-12).
+		imgui.SetCursorPos(imgui.Vec2{X: left, Y: top + 30 + bigH + 64 + 52 + 12})
+		gui.PushFont(keyUpFont(16))
+		if keyUpButton("Arrange windows", keyUpSecondary, 200, 52) {
+			ps.folded = true
+		}
+		if keyUpShared(mgr) {
+			imgui.SameLineV(0, 12)
+			if keyUpButton("Players and positions", keyUpSecondary, 200, 52) {
+				keyUpMulti.open = true
+			}
 		}
 		gui.PopFont()
 
@@ -155,6 +173,9 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 			{"Controllers", &config.KeyUpShowControllers},
 			{"Flight strips", &ui.showFlightStrips},
 		} {
+			if w.on == &ui.showFlightStrips && keyUpCabActive(c) {
+				continue // the tower has none yet
+			}
 			if i > 0 {
 				imgui.SameLineV(0, 8)
 			}
@@ -276,6 +297,13 @@ func keyUpPauseRows(c *client.ControlClient) []keyUpRow {
 	}
 	if start := c.SessionStats.SignOnTime; !start.IsZero() && now.After(start) {
 		rows = append(rows, keyUpRow{label: "Running for", value: keyUpDuration(now.Sub(start).Round(time.Minute))})
+	}
+	if cab := c.State.KeyUpCab; cab != nil {
+		return append(rows, keyUpRow{label: "Landings", value: fmt.Sprint(cab.Counts.Landed)},
+			keyUpRow{label: "Departures", value: fmt.Sprint(cab.Counts.Departed)},
+			keyUpRow{label: "Go-arounds", value: fmt.Sprint(cab.Counts.GoArounds)},
+			keyUpRow{label: "Coach hints", value: fmt.Sprint(len(keyUpCoachMessages)),
+				color: util2(len(keyUpCoachMessages) > 0, keyUpWarn, keyUpText)})
 	}
 	mine := 0
 	for _, trk := range c.State.Tracks {

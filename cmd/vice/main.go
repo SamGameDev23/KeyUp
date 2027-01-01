@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -582,15 +581,6 @@ func runGUI(config *Config, configErr error, lg *log.Logger) error {
 		lg.Errorf("removing old nav traces: %v", err)
 	}
 
-	go func() {
-		t := time.Tick(15 * time.Second)
-		for {
-			<-t
-			// Try to more aggressively return freed memory to the OS.
-			debug.FreeOSMemory()
-		}
-	}()
-
 	///////////////////////////////////////////////////////////////////////////
 	// Global initialization and set up. Note that there are some subtle
 	// inter-dependencies in the following; the order is carefully crafted.
@@ -796,6 +786,9 @@ func runGUI(config *Config, configErr error, lg *log.Logger) error {
 		}
 		if controlClient == nil && keyUpBackgroundShowing() {
 			stats.drawWindows = keyUpBackgroundDraw(render, lg)
+		} else if keyUpCabActive(controlClient) {
+			// KeyUp: the tower cab's windows (keyup_displays.go).
+			stats.drawWindows = keyUpCabFrame(config, plat, render, controlClient, activeRadarScope, frameEvents, lg)
 		} else {
 			stats.drawWindows = scope.DrawScope(activeRadarScope, plat, render, controlClient,
 				ui.menuBarHeight, frameEvents, lg)

@@ -136,8 +136,8 @@ func (s *Sim) keyUpAlertUpdate() {
 	}
 	for _, callsign := range sortedCallsigns(s.Aircraft) {
 		ac := s.Aircraft[callsign]
-		if !ac.IsAirborne() || !ac.IsAssociated() || ac.Mode != av.TransponderModeAltitude {
-			continue
+		if !ac.IsAirborne() || !ac.IsAssociated() || ac.Mode != av.TransponderModeAltitude || ac.Cab != nil {
+			continue // the tower's: keyup_cabcoach.go
 		}
 		cands = append(cands, cand{ac, keyUpPredictPath(ac)})
 	}

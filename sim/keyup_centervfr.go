@@ -202,7 +202,6 @@ func (s *Sim) keyUpPatternEntry(_ TCW, ac *Aircraft, command string) (speech.Com
 	if ac.FlightRules != av.FlightRulesVFR || !ac.IsAirborne() {
 		return keyUpSayIntent{Text: "[unable, we're IFR|we're IFR, say again]"}, true
 	}
-	ac.KeyUp.PatternEntry = true
 	side := map[byte]string{'L': "left ", 'R': "right "}[f[1][0]]
 	var what string
 	switch f[1][len(f[1])-1] {

@@ -14,12 +14,14 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"runtime"
 	"slices"
 	"sort"
 	"strings"
 
+	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/gui"
 	"github.com/mmp/vice/platform"
 	"github.com/mmp/vice/sim"
@@ -48,6 +50,10 @@ func (c *ConfigurationModalClient) PopStyle()                 { keyUpPopDialogSt
 // keyUpScenarioKind sorts a scenario into the groups of step 1 by its name.
 func keyUpScenarioKind(name string) (int, string) {
 	switch u := strings.ToUpper(name); {
+	case strings.Contains(u, "TRACON + ATCT"):
+		return keyUpKindBoth, "TRACON and tower"
+	case strings.Contains(u, " TWR ") || strings.Contains(u, " TOWER ") || strings.Contains(u, " GROUND "):
+		return keyUpKindCab, "Tower and ground"
 	case strings.Contains(u, "SATS") || strings.Contains(u, "SATELLITE"):
 		return 1, "Satellites"
 	case strings.Contains(u, "FINAL"):
@@ -155,9 +161,19 @@ func keyUpDrawScenarioStep(c *NewSimConfiguration) (enter bool) {
 			}
 		}
 	}
+	// The tower's first.
+	order := func(kind int) int {
+		switch kind {
+		case keyUpKindCab:
+			return -2
+		case keyUpKindBoth:
+			return -1
+		}
+		return kind
+	}
 	sort.Slice(entries, func(i, j int) bool {
 		if entries[i].kind != entries[j].kind {
-			return entries[i].kind < entries[j].kind
+			return order(entries[i].kind) < order(entries[j].kind)
 		}
 		return entries[i].name < entries[j].name
 	})
@@ -343,9 +359,11 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 		// With Custom chosen the cards are short, so its rates show.
 		info := keyUpPresetInfo(pre, c.Facility)
 		switch {
+		case keyUpKindOf(key) == keyUpKindCab:
+			info = keyUpCabPresetInfo(pre)
 		case keyUpKindOf(key) == keyUpKindFinals && pre == keyUpPresetOnly:
 			info = "The final at " + string(sim.KeyUpMainAirport(c.Facility)) + ": about 65 arrivals an hour on Hard."
-		case keyUpKindOf(key) == keyUpKindConsolidated && (pre == keyUpPresetOnly || pre == keyUpPresetOTS):
+		case (keyUpKindOf(key) == keyUpKindConsolidated || keyUpKindOf(key) == keyUpKindBoth) && (pre == keyUpPresetOnly || pre == keyUpPresetOTS):
 			info += " With diversions: 1 an hour on Medium, 2 on Hard."
 		}
 		if current == keyUpPresetCustom && pre != keyUpPresetCustom {
@@ -357,6 +375,10 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 		}
 		// The difficulty, under the chosen preset (Sam, 15-12).
 		if pre == current && pre != keyUpPresetCustom {
+			if keyUpKindOf(key) == keyUpKindCab {
+				imgui.Spacing()
+				continue
+			}
 			if l, ok := keyUpLevelSlider(level); ok {
 				keyUpApplyPreset(lc, c.Facility, key, pre, l)
 				config.KeyUpLastLevel = keyUpLevels[l]
@@ -372,7 +394,7 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 	}
 	// The rates themselves, only under Custom (Sam, 15-12: the presets
 	// have the difficulty instead).
-	if current == keyUpPresetCustom {
+	if current == keyUpPresetCustom || keyUpKindOf(key) == keyUpKindCab {
 		imgui.Spacing()
 		_, advanced := keyUpTrafficPanel(lc, c.Facility, key, false)
 		if advanced {
@@ -426,11 +448,19 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 		c.PilotErrorInterval = util.Select(perHour == 0, float32(0), 60/float32(perHour))
 	}
 
-	imgui.TextUnformatted("Emergencies")
-	imgui.SameLineV(170, 0)
-	imgui.SetNextItemWidth(-1)
-	imgui.SliderFloatV("##emergencyRate", &lc.EmergencyAircraftRate, 0, 20,
-		util.Select(lc.EmergencyAircraftRate == 0, "never", "%.1f an hour"), imgui.SliderFlagsNone)
+	if keyUpKindOf(key) != keyUpKindCab { // there are none in the cab yet
+		imgui.TextUnformatted("Emergencies")
+		imgui.SameLineV(170, 0)
+		imgui.SetNextItemWidth(-1)
+		imgui.SliderFloatV("##emergencyRate", &lc.EmergencyAircraftRate, 0, 20,
+			util.Select(lc.EmergencyAircraftRate == 0, "never", "%.1f an hour"), imgui.SliderFlagsNone)
+	}
+
+	if keyUpKindOf(key) != keyUpKindCab {
+		imgui.TextUnformatted("Autotrack departures")
+		imgui.SameLineV(170, 0)
+		keyUpDrawAutoTrack(lc)
+	}
 
 	imgui.TextUnformatted("Pilot reply delay")
 	for i, ch := range []struct {
@@ -539,4 +569,69 @@ func keyUpDrawViceRateTables(lc *sim.LaunchConfig, p platform.Platform) {
 		}
 	}
 	imgui.Unindent()
+}
+
+// keyUpDrawAutoTrack picks the airports whose departures are tracked by
+// themselves, as with CRC's .autotrack (Sam, 31-12), and reports whether that
+// changed.
+func keyUpDrawAutoTrack(lc *sim.LaunchConfig) bool {
+	var airports []av.ICAOAirportCode
+	on := 0
+	for ap := range util.SortedMap(lc.DepartureRates) {
+		if sim.KeyUpUncontrolled(ap) {
+			continue // there the controller always starts the track
+		}
+		airports = append(airports, ap)
+		if !lc.KeyUpNoAutoTrack[ap] {
+			on++
+		}
+	}
+	short := func(ap av.ICAOAirportCode) string { return strings.TrimPrefix(string(ap), "K") }
+	label := "all airports"
+	if on == 0 {
+		label = "none"
+	} else if on < len(airports) {
+		var names []string
+		for _, ap := range airports {
+			if !lc.KeyUpNoAutoTrack[ap] {
+				names = append(names, short(ap))
+			}
+		}
+		label = strings.Join(names, ", ")
+	}
+	changed := false
+	set := func(ap av.ICAOAirportCode, track bool) {
+		// A new map: the sim may hold the old one.
+		m := maps.Clone(lc.KeyUpNoAutoTrack)
+		if m == nil {
+			m = make(map[av.ICAOAirportCode]bool)
+		}
+		if track {
+			delete(m, ap)
+		} else {
+			m[ap] = true
+		}
+		lc.KeyUpNoAutoTrack, changed = m, true
+	}
+	imgui.SetNextItemWidth(-1)
+	if imgui.BeginComboV("##autotrack", label, imgui.ComboFlagsHeightLarge) {
+		all := on == len(airports)
+		if imgui.Checkbox("All airports", &all) {
+			for _, ap := range airports {
+				set(ap, all)
+			}
+		}
+		imgui.Separator()
+		for _, ap := range airports {
+			track := !lc.KeyUpNoAutoTrack[ap]
+			if imgui.Checkbox(short(ap), &track) {
+				set(ap, track)
+			}
+		}
+		imgui.EndCombo()
+	}
+	if imgui.IsItemHovered() {
+		imgui.SetTooltip("Departures from the other airports show up untracked: start the track yourself with Ctrl+Shift+click.")
+	}
+	return changed
 }

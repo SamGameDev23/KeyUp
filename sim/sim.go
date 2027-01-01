@@ -91,6 +91,11 @@ type Sim struct {
 	// KeyUpNextPopup is when the next pop-up IFR request may come
 	// (keyup_popup.go).
 	KeyUpNextPopup Time
+	// KeyUpCab is the state of a tower cab sim, nil in others
+	// (keyup_cab.go).
+	KeyUpCab *KeyUpCab
+	// KeyUpShared: more than one controller works the sim (keyup_multi.go).
+	KeyUpShared bool
 	// KeyUpLastRequest is when a pilot last made a request KeyUp spaces
 	// out: a pop-up or a flight following request (Sam, 10-12: they came
 	// too close together).
@@ -148,8 +153,12 @@ type Sim struct {
 	keyUpPairs     map[string]*keyUpPair    // KeyUp: rubric checks of two aircraft (keyup_rubric.go)
 	keyUpRewind    *keyUpSnaps              // KeyUp: snapshots to rewind to (keyup_rewind.go)
 	keyUpSep       map[string]*keyUpSepPair // KeyUp: separation of two aircraft (keyup_separation.go)
-	keyUpLOSActive bool                     // KeyUp: paused for a loss of separation
-	keyUpAlertSeen map[string]Time          // KeyUp: when an alert was last found (keyup_alerts.go)
+	cabFlights     *cabFlights              // KeyUp: keyup_cabflights.go
+	// cabCheckOnly takes what the tower cab's checks find, for a test, in
+	// place of a pause.
+	cabCheckOnly   func(KeyUpLOS)
+	keyUpLOSActive bool            // KeyUp: paused for a loss of separation
+	keyUpAlertSeen map[string]Time // KeyUp: when an alert was last found (keyup_alerts.go)
 	// KeyUpNextDiversion is when the next diversion is asked for
 	// (keyup_diversion.go).
 	KeyUpNextDiversion       Time
@@ -277,6 +286,9 @@ type NewSimConfiguration struct {
 	VirtualControllers      []TCP
 	ControllerConfiguration *ControllerConfiguration
 	ConfigurationId         string
+	// KeyUpComputer are positions of the scenario that the sim works itself:
+	// all of the ground, the local or the TRACON positions (keyup_cabpos.go).
+	KeyUpComputer []TCP
 
 	TFRs                       []av.TFR
 	FacilityAdaptation         FacilityAdaptation
@@ -297,7 +309,7 @@ type NewSimConfiguration struct {
 	DefaultMapGroup        string
 	Airspace               av.Airspace
 
-	PilotErrorInterval float32
+	PilotErrorInterval float32 // minutes; 0 for never
 	PilotDelays        nav.PilotDelays
 
 	WXProvider *wx.Provider
@@ -310,7 +322,22 @@ type NewSimConfiguration struct {
 	ERAMCoordination *enroute.Coordination
 }
 
+// MinPilotErrorInterval is the shortest time in minutes between pilot
+// callsign mix-ups. Shorter intervals make pilots question nearly every
+// first call to them.
+const MinPilotErrorInterval = 2
+
+// ClampPilotErrorInterval returns the interval in minutes between pilot
+// callsign mix-ups, raised to MinPilotErrorInterval unless it is 0 (never).
+func ClampPilotErrorInterval(minutes float32) float32 {
+	if minutes <= 0 {
+		return 0
+	}
+	return max(minutes, MinPilotErrorInterval)
+}
+
 func NewSim(config NewSimConfiguration, lg *log.Logger) *Sim {
+	combined := keyUpComputerWorks(&config) // KeyUp
 	s := &Sim{
 		Aircraft: make(map[av.ADSBCallsign]*Aircraft),
 
@@ -342,7 +369,7 @@ func NewSim(config NewSimConfiguration, lg *log.Logger) *Sim {
 
 		EnforceUniqueCallsignSuffix: config.EnforceUniqueCallsignSuffix,
 
-		PilotErrorInterval: time.Duration(config.PilotErrorInterval * float32(time.Minute)),
+		PilotErrorInterval: time.Duration(ClampPilotErrorInterval(config.PilotErrorInterval) * float32(time.Minute)),
 		LastPilotError:     NewSimTime(config.StartTime),
 		PilotDelays:        config.PilotDelays,
 
@@ -403,6 +430,7 @@ func NewSim(config NewSimConfiguration, lg *log.Logger) *Sim {
 	for _, tcp := range s.VirtualControllers { // KeyUp: the controller list
 		s.State.KeyUpVirtualOnline = append(s.State.KeyUpVirtualOnline, ControlPosition(tcp))
 	}
+	s.keyUpInitCab(combined)
 
 	return s
 }

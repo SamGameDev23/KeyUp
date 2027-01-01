@@ -178,6 +178,12 @@ func (sc *STARSComputer) Update(s *Sim) {
 					return false
 				}
 
+				// KeyUp: the tower works the VFR aircraft near its airport
+				// itself; there is no track of a TRACON.
+				if ac.Cab != nil && !fp.ManuallyCreated && fp.Rules == av.FlightRulesVFR {
+					return false
+				}
+
 				if fp.ManuallyCreated {
 					// Always associate manually-created flight plans automatically
 					return true
@@ -186,7 +192,7 @@ func (sc *STARSComputer) Update(s *Sim) {
 				if ac.TypeOfFlight == av.FlightTypeDeparture {
 					// KeyUp: from an airport without a tower the controller
 					// starts the track (Ctrl+Shift+click).
-					if ac.KeyUp.Dep.Phase >= depReleased {
+					if ac.KeyUp.Dep.Phase >= depReleased || s.keyUpNoAutoTrack(ac, fp) {
 						return false
 					}
 					// Simulate delay in tagging up between the first time it's left the surface tracking filter.
@@ -221,7 +227,7 @@ func (sc *STARSComputer) Update(s *Sim) {
 				if fp := sc.takeFlightPlanBySquawk(ac.Squawk); fp != nil {
 					fp.OwningTCW = s.tcwForPosition(fp.TrackingController)
 
-					if fp.ManuallyCreated {
+					if fp.ManuallyCreated && ac.Cab == nil { // KeyUp: not one of the tower's
 						// If an aircraft tagged up on a manually created
 						// FP, assume that they called and asked for flight
 						// following and so are already on frequency.

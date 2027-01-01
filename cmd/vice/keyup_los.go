@@ -14,6 +14,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	av "github.com/mmp/vice/aviation"
@@ -23,6 +24,7 @@ import (
 	"github.com/mmp/vice/scope"
 	"github.com/mmp/vice/sim"
 	"github.com/mmp/vice/stars"
+	"github.com/mmp/vice/util"
 
 	"github.com/AllenDang/cimgui-go/imgui"
 )
@@ -60,17 +62,29 @@ func keyUpLOSProcessEvents(events []sim.Event, c *client.ControlClient, sc scope
 		l.foldPause = true
 
 		// Centered between the two, with room around them.
-		if sp, ok := sc.(*stars.Scope); ok && len(e.WaypointInfo) == 2 {
+		if sp, ok := sc.(*stars.Scope); ok && !los.Surface && len(e.WaypointInfo) == 2 {
 			a, b := e.WaypointInfo[0], e.WaypointInfo[1]
 			mid := math.Point2LL{(a[0] + b[0]) / 2, (a[1] + b[1]) / 2}
 			sp.KeyUpFocusLOS(av.ADSBCallsign(los.A), av.ADSBCallsign(los.B), mid, max(5, los.Dist*2+3),
 				fmt.Sprintf("%.1f NM  %s FT", los.Dist, keyUpFeet(los.Vert)))
 		}
 
+		if los.Title != "" { // the tower: a runway or the taxiways
+			keyUpCoachAdd(fmt.Sprintf("%s and %s: %s. %s (%s)", los.A, los.B, strings.ToLower(los.Title[:1])+los.Title[1:], los.Detail, los.Rule))
+			continue
+		}
+
 		// For the coach window and the debrief ("loss of separation").
 		keyUpCoachAdd(fmt.Sprintf("%s and %s: loss of separation, %.1f NM and %s ft apart (%s, %s)",
 			los.A, los.B, los.Dist, keyUpFeet(los.Vert), los.Required, los.Rule))
 	}
+}
+
+// keyUpLOSShows reports whether the panel is about this aircraft; the ASDE-X
+// and the tower cab circle it.
+func keyUpLOSShows(cs av.ADSBCallsign) bool {
+	l := &keyUpLOS
+	return l.active && l.los.Title != "" && (string(cs) == l.los.A || string(cs) == l.los.B)
 }
 
 func keyUpFeet(ft float32) string {
@@ -118,13 +132,24 @@ func keyUpDrawLOS(c *client.ControlClient, sc scope.Scope) {
 	imgui.BeginV("###keyuplos", nil, flags)
 
 	gui.PushFont(keyUpBoldFont(20))
-	imgui.TextColored(keyUpBad, "Loss of separation")
+	imgui.TextColored(keyUpBad, util.Select(l.los.Title != "", l.los.Title, "Loss of separation"))
 	gui.PopFont()
 	gui.PushFont(keyUpFont(15))
 	imgui.TextColored(keyUpText, fmt.Sprintf("%s and %s  ·  %s", l.los.A, l.los.B, l.los.When))
 	imgui.Spacing()
-	imgui.TextColored(keyUpMuted, fmt.Sprintf("Required %s — they were %.1f NM and %s ft apart.",
-		l.los.Required, l.los.Dist, keyUpFeet(l.los.Vert)))
+	if l.los.Title != "" {
+		imgui.PushTextWrapPosV(w - 24)
+		imgui.PushStyleColorVec4(imgui.ColText, keyUpMuted)
+		imgui.TextUnformatted(l.los.Detail)
+		if l.los.Go != "" {
+			imgui.TextUnformatted(l.los.Go + ".")
+		}
+		imgui.PopStyleColor()
+		imgui.PopTextWrapPos()
+	} else {
+		imgui.TextColored(keyUpMuted, fmt.Sprintf("Required %s — they were %.1f NM and %s ft apart.",
+			l.los.Required, l.los.Dist, keyUpFeet(l.los.Vert)))
+	}
 	imgui.TextColored(keyUpLabel, l.los.Kind+"  ·  "+l.los.Rule)
 	imgui.Spacing()
 	imgui.Spacing()

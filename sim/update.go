@@ -287,6 +287,11 @@ func (s *Sim) updateState() {
 				continue
 			}
 
+			if ac.Cab != nil && ac.Cab.ownsMovement() {
+				// KeyUp: the tower cab moves it (keyup_cab.go).
+				continue
+			}
+
 			arrivalMETAR := s.State.METAR[ac.ArrivalAirport]
 			updateResult := ac.Update(s.wxModel, s.State.SimTime, &arrivalMETAR, s.bravoAirspace, nil /* s.lg*/)
 			passedWaypoint := updateResult.PassedWaypoint
@@ -430,6 +435,9 @@ func (s *Sim) updateState() {
 
 		s.possiblyRequestFlightFollowing()
 		s.keyUpUpdate()
+		if !s.prespawn {
+			s.keyUpCabUpdate()
+		}
 
 		s.processFutureFrequencyChanges()
 		s.processVirtualControllerContacts()

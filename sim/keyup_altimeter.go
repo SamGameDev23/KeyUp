@@ -7,15 +7,17 @@ package sim
 // KeyUp coach: the altimeter setting for arrivals (7110.65 4-7-10).
 //
 // An IFR arrival that reports the ATIS code on first contact has the
-// altimeter setting; one that doesn't needs it from the controller: the
-// setting of its destination. Airports without a tower have no ATIS, so
-// their arrivals never report one; in ZME training they may be given the
-// facility's main airport's setting (Nashville) as well as their own. An
-// arrival that is to advise when it has the weather gets it that way.
+// altimeter setting, and so does one that comes from another approach
+// position of the TRACON (the Finals scenarios); one that doesn't needs it
+// from the controller: the setting of its destination. Airports without a
+// tower have no ATIS, so their arrivals never report one; in ZME training
+// they may be given the facility's main airport's setting (Nashville) as
+// well as their own. An arrival that is to advise when it has the weather
+// gets it that way.
 //
 // When the first transmission to such an arrival has no altimeter setting,
-// the pilot asks for it at the end of the readback and a hint goes to the
-// messages window; a setting that is not the destination's gets a hint.
+// a hint goes to the messages window (the pilot does not ask: Sam, 17-12);
+// a setting that is not the destination's gets a hint too.
 // Arrivals report the ATIS 60% of the time (vice: 85%).
 
 import (
@@ -27,7 +29,6 @@ import (
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/aviation/db"
 	"github.com/mmp/vice/math"
-	"github.com/mmp/vice/rand"
 	"github.com/mmp/vice/speech"
 	"github.com/mmp/vice/util"
 )
@@ -59,7 +60,7 @@ func (s *Sim) keyUpCheckAltimeter(ac *Aircraft, before keyUpCoachState, executed
 		// Sam, 17-12): the setting is the digits in it.
 		saidSetting, saidOK = keyUpLooseAltimeter(said), true
 	}
-	if ac.ReportedATIS != "" && !c.AskedAltimeter && !c.ATISAltimeterHinted {
+	if ac.ReportedATIS != "" && !c.ATISAltimeterHinted {
 		if saidOK {
 			c.ATISAltimeterHinted, c.AltimeterDone = true, true
 			s.keyUpCoachHint(before.tcp, fmt.Sprintf("%s reported information %s: the altimeter is not needed, the ATIS has it (7110.65 4-7-10)",
@@ -75,10 +76,6 @@ func (s *Sim) keyUpCheckAltimeter(ac *Aircraft, before keyUpCoachState, executed
 
 	if setting, ok := saidSetting, saidOK; ok {
 		c.AltimeterDone = true
-		if c.AskedAltimeter && setting != 0 {
-			c.altimeterReadback = setting
-		}
-		c.AskedAltimeter = false
 		accepted := s.keyUpAcceptedAltimeters(dest)
 		if len(accepted) > 0 && setting != 0 && !slices.ContainsFunc(accepted, func(a keyUpAltimeter) bool { return a.setting == setting }) {
 			s.keyUpCoachHint(before.tcp, fmt.Sprintf("%s: the altimeter for %s is %s, not %s (7110.65 4-7-10)",
@@ -90,8 +87,9 @@ func (s *Sim) keyUpCheckAltimeter(ac *Aircraft, before keyUpCoachState, executed
 	if !before.firstContact {
 		return
 	}
-	if ac.ReportedATIS != "" || slices.Contains(executed, "ADVWX") {
-		// The ATIS has it, or the pilot will get the weather.
+	if ac.ReportedATIS != "" || slices.Contains(executed, "ADVWX") || c.FromTRACON {
+		// The ATIS has it, the pilot will get the weather, or the
+		// previous approach controller gave it.
 		c.AltimeterDone = true
 		return
 	}
@@ -175,7 +173,8 @@ func keyUpListAltimeters(dest string, alts []keyUpAltimeter) string {
 	return strings.Join(parts, " or ")
 }
 
-var keyUpDigitWords = map[string]string{"zero": "0", "one": "1", "two": "2", "three": "3", "four": "4",
+// keyUpWordDigits are the digits as a controller may say them.
+var keyUpWordDigits = map[string]string{"zero": "0", "one": "1", "two": "2", "three": "3", "four": "4",
 	"five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9", "niner": "9", "tree": "3", "fife": "5"}
 
 // keyUpLooseAltimeter finds an altimeter setting in what the controller
@@ -193,7 +192,7 @@ func keyUpLooseAltimeter(said string) int {
 		}
 	}
 	for _, w := range words {
-		if d, ok := keyUpDigitWords[w]; ok {
+		if d, ok := keyUpWordDigits[w]; ok {
 			digits += d
 		} else if strings.Trim(w, "0123456789") == "" {
 			digits += w
@@ -219,7 +218,7 @@ func keyUpSaidAltimeter(said string) (setting int, ok bool) {
 	digits := ""
 	for _, w := range words[i+1:] {
 		w = strings.TrimSuffix(w, ".")
-		if d, ok := keyUpDigitWords[w]; ok {
+		if d, ok := keyUpWordDigits[w]; ok {
 			digits += d
 		} else if n := strings.ReplaceAll(w, ".", ""); n != "" && strings.Trim(n, "0123456789") == "" {
 			digits += n
@@ -238,34 +237,21 @@ func keyUpSaidAltimeter(said string) (setting int, ok bool) {
 }
 
 // keyUpAnswerIntents adds what the pilot says to what the coach answered:
-// the altimeter setting the pilot asked for, read back (in place of a
-// "roger"), or "roger" if there is nothing else to read back.
-func (s *Sim) keyUpAnswerIntents(callsign av.ADSBCallsign, intents []speech.CommandIntent) []speech.CommandIntent {
-	if ac, ok := s.Aircraft[callsign]; ok && ac.KeyUp.Coach.altimeterReadback != 0 {
-		setting := ac.KeyUp.Coach.altimeterReadback
-		ac.KeyUp.Coach.altimeterReadback = 0
-		intents = slices.DeleteFunc(intents, func(i speech.CommandIntent) bool {
-			_, roger := i.(speech.RogerIntent)
-			return roger
-		})
-		return append(intents, altimeterReadbackIntent{Setting: setting})
-	}
+// "roger" if there is nothing else to read back.
+func keyUpAnswerIntents(intents []speech.CommandIntent) []speech.CommandIntent {
 	if len(intents) == 0 {
 		intents = append(intents, speech.RogerIntent{})
 	}
 	return intents
 }
 
-// altimeterReadbackIntent is the pilot reading back an altimeter setting.
-type altimeterReadbackIntent struct {
-	Setting int
-}
-
-func (a altimeterReadbackIntent) Render(rt *speech.RadioTransmission, r *rand.Rand) {
-	names := []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "niner"}
-	var words []string
-	for _, d := range fmt.Sprintf("%04d", a.Setting) {
-		words = append(words, names[d-'0'])
+// keyUpNoteFrequencyChange notes where an aircraft came from when it is
+// switched to pos: an arrival from another position of the TRACON (not
+// center, not another facility) already has the altimeter.
+func (s *Sim) keyUpNoteFrequencyChange(ac *Aircraft, from, pos ControlPosition) {
+	if ac.TypeOfFlight != av.FlightTypeArrival || from == "" || from == pos {
+		return
 	}
-	rt.Add("[altimeter|] " + strings.Join(words, " "))
+	ctrl, ok := s.State.Controllers[from]
+	ac.KeyUp.Coach.FromTRACON = ok && !ctrl.IsExternal()
 }

@@ -152,6 +152,8 @@ const (
 	PendingTransmissionDiversionRequest                                                // KeyUp: an emergency, request diversion (keyup_diversion.go)
 	PendingTransmissionDiversionWeather                                                // KeyUp: the diversion's weather and approach request
 	PendingTransmissionClassBRequest                                                   // KeyUp: a VFR pilot asks for a Class B clearance (keyup_classb.go)
+	PendingTransmissionCabLine                                                         // KeyUp: ground, local or departure on the landline (keyup_cabline.go)
+	PendingTransmissionCab                                                             // KeyUp: a call to ground or tower (keyup_cabradio.go)
 )
 
 // FutureFrequencyChange represents a pilot switching to a new frequency.
@@ -174,6 +176,7 @@ type PendingContact struct {
 	ReportDepartureHeading bool                      // For departures: include assigned heading
 	HasQueuedEmergency     bool                      // For departures: trigger emergency after contact
 	PrebuiltTransmission   *speech.RadioTransmission // For emergency transmissions: pre-built message
+	KeyUpTopic             string                    // KeyUp: what a call in the tower cab is about
 	ATIS                   string                    // For arrivals: the ATIS letter the pilot reports, if any
 }
 
@@ -218,7 +221,7 @@ func (s *Sim) contactReady(pc PendingContact) bool {
 		return true
 	}
 	ac, ok := s.Aircraft[pc.ADSBCallsign]
-	return ok && ac.IsAssociated()
+	return ok && (ac.IsAssociated() || s.keyUpNoAutoTrack(ac, nil))
 }
 
 // contactApplies reports whether a pending contact is still worth saying:
@@ -229,6 +232,9 @@ func (s *Sim) contactApplies(pc PendingContact) bool {
 	ac, ok := s.Aircraft[pc.ADSBCallsign]
 	if !ok {
 		return false
+	}
+	if pc.Type == PendingTransmissionCabLine {
+		return true // the aircraft only carries it
 	}
 	// A pilot who isn't ready to talk yet may still be switching to the
 	// frequency.
@@ -250,6 +256,8 @@ func (s *Sim) contactApplies(pc PendingContact) bool {
 		return ac.KeyUp.Dep.TowerRequested && !ac.Released && !ac.IsAirborne()
 	case PendingTransmissionTowerReply, PendingTransmissionCenterLine:
 		return true
+	case PendingTransmissionCab:
+		return s.cabCallApplies(ac, pc.KeyUpTopic)
 	case PendingTransmissionDirectRequest:
 		return ac.IsAirborne() && !ac.KeyUp.Dep.OnItsWay
 	case PendingTransmissionPopupRequest, PendingTransmissionPopupDetails:
@@ -446,6 +454,7 @@ func (s *Sim) processFutureFrequencyChanges() {
 func (s *Sim) setControllerFrequency(ac *Aircraft, pos ControlPosition) {
 	if ac.ControllerFrequency != pos {
 		s.clearAircraftSTTCommands(ac.ADSBCallsign)
+		s.keyUpNoteFrequencyChange(ac, ac.ControllerFrequency, pos)
 		ac.ControllerFrequency = pos
 		// A frequency change the previous controller wanted at a fix or an
 		// altitude, and a report they asked for, are moot.
@@ -557,6 +566,8 @@ func (s *Sim) NextPilotTransmission(tcw TCW) *PilotTransmission {
 	pt.Voice = s.GetReadbackVoice(pc.ADSBCallsign)
 	if pc.Type == PendingTransmissionCenterLine {
 		pt.Voice = s.keyUpCenterVoice() // KeyUp: center's own voice
+	} else if pc.Type == PendingTransmissionCabLine {
+		pt.Voice = s.cabLineVoice(pc.KeyUpTopic)
 	} else if pc.Type.keyUpTower() {
 		if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok {
 			pt.Voice = s.keyUpTowerVoice(ac) // KeyUp: the tower's own voice
@@ -1011,7 +1022,7 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 	case PendingTransmissionTowerReply:
 		rt = s.keyUpTowerTransmission(ac, ac.KeyUp.Dep.TowerReply)
 
-	case PendingTransmissionCenterLine:
+	case PendingTransmissionCenterLine, PendingTransmissionCab, PendingTransmissionCabLine:
 		t := *pc.PrebuiltTransmission
 		rt = &t
 

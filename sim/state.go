@@ -132,6 +132,10 @@ type DerivedState struct {
 	// launches are automatic.
 	DepartureLaunchSlots []DepartureLaunchSlot
 	InboundLaunchSlots   []InboundLaunchSlot
+
+	// KeyUpCab is what the ASDE-X and the tower cab display show (KeyUp,
+	// keyup_cabstate.go), nil if this is no tower cab sim.
+	KeyUpCab *CabState
 }
 
 type ReleaseDeparture struct {
@@ -175,6 +179,7 @@ func makeDerivedState(s *Sim) DerivedState {
 		}
 	}
 	ds.DepartureLaunchSlots, ds.InboundLaunchSlots = s.currentLaunchSlots()
+	ds.KeyUpCab = s.keyUpCabState()
 
 	// Build ReleaseDepartures from STARSComputer.HoldForRelease
 	for _, ac := range s.STARSComputer.HoldForRelease {
@@ -206,7 +211,7 @@ func makeDerivedState(s *Sim) DerivedState {
 	for callsign, ac := range util.SortedMap(s.Aircraft) {
 		// KeyUp: an aircraft on the ground waiting to cancel IFR stays
 		// visible so that the controller can answer it.
-		if !s.isRadarVisible(ac) && !ac.KeyUp.Landed && !ac.keyUpOnGroundForClearance() {
+		if !s.isRadarVisible(ac) && !ac.KeyUp.Landed && !ac.keyUpOnGroundForClearance() && ac.Cab == nil {
 			continue
 		}
 
@@ -252,6 +257,10 @@ func makeDerivedState(s *Sim) DerivedState {
 				s.isVirtualController(ac.FlightPlan.TrackingController),
 			KeyUpLA:     ac.KeyUp.Alert.LA,
 			KeyUpCAWith: slices.Clone(ac.KeyUp.Alert.CAWith),
+		}
+
+		if ac.Cab != nil {
+			s.keyUpCabTrack(ac, &rt)
 		}
 
 		if perf, ok := db.DB.AircraftPerformance[ac.AircraftType]; ok {
@@ -581,6 +590,12 @@ type Track struct {
 	// without a tower, below radar coverage, that has not cancelled IFR.
 	// Scopes don't show it; the pilot can still be answered.
 	RadarLost bool
+	// Cab is set (KeyUp) for an aircraft of a tower cab sim, with the
+	// airport and what speech recognition needs of it (keyup_cab.go).
+	Cab        bool
+	CabAirport av.ICAOAirportCode
+	CabType    string
+	CabState   string
 	// KeyUpGround is set (KeyUp) for an aircraft on the ground at a
 	// satellite that is talking to the controller about its clearance or
 	// release; the scope shows it in top-down mode (Ctrl+T).

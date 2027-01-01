@@ -140,6 +140,8 @@ type Aircraft struct {
 
 	// KeyUp is the state of an IFR arrival to an airport without a tower.
 	KeyUp KeyUpArrival
+	// Cab is its state in a tower cab sim (keyup_cab.go).
+	Cab *KeyUpCabAC
 
 	// LastInstructionTime and LastInstructionFrequency record when the
 	// pilot last got an instruction and on which frequency.

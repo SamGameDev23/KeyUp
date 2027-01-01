@@ -47,6 +47,14 @@ type KeyUpFacility struct {
 	// TowerSwitchDME is how close to the main airport (DME) an arrival may
 	// be switched to the tower at the earliest, 0 if the SOP has no rule.
 	TowerSwitchDME float32
+	// CabTower and CabGround are the local and ground control positions of
+	// the main airport's tower cab (keyup_cab.go).
+	CabTower, CabGround string
+	// CabAreas is how the cab is split (keyup_cabpos.go).
+	CabAreas *KeyUpCabAreas
+	// Cab is what the cab needs to know of the airport
+	// (keyup_cabairport.go).
+	Cab *KeyUpCabAirport
 }
 
 // keyUpFacilities are the TRACONs KeyUp is made for.
@@ -56,13 +64,15 @@ var keyUpFacilities = map[string]*KeyUpFacility{
 		Main:        "KBNA",
 		TopAltitude: 15000,
 		Towers: map[av.ICAOAirportCode]KeyUpTower{
-			"KBNA": {Name: "Nashville", Freq: "118.6"},
+			// BNA SOP appendix 5: LC1 has everything but 2R/20L.
+			"KBNA": {Name: "Nashville", Freq: "118.6", RunwayFreqs: map[string]string{"2R": "132.35", "20L": "132.35"}},
 			"KMQY": {Name: "Smyrna", Freq: "118.5"},
 			"KJWN": {Name: "John Tune", Freq: "119.45"},
 		},
 		Diversions:      []av.ICAOAirportCode{"KJWN", "KBNA", "KMQY", "KXNX", "KMBT"},
 		PopupOutside:    []av.ICAOAirportCode{"KMEM", "KHSV", "KCHA", "KBWG", "KCKV", "KEVV", "KTYS", "KSDF", "KMSL"},
 		PopupDepartures: []av.ICAOAirportCode{"KCKV", "KBWG", "KTHA", "KMRC", "KCSV", "KHSV", "KDYR", "KMKL", "KSRB"},
+		CabTower:        "1T", CabGround: "1L", CabAreas: &keyUpBNAAreas, Cab: &keyUpBNACab,
 	},
 	"M03": {
 		City: "Memphis",
@@ -98,15 +108,10 @@ var keyUpFacilities = map[string]*KeyUpFacility{
 		},
 		MainScratchpad: map[string]string{"18L": "18E", "18C": "18M", "18R": "18W", "36L": "36W", "36C": "36M",
 			"36R": "36E", "9": "9N", "27": "27N"},
+		CabTower: "2T", CabGround: "2G", CabAreas: &keyUpMEMAreas, Cab: &keyUpMEMCab,
 		// M03 SOP 4-1-1a.
 		TowerSwitchDME: 20,
 	},
-}
-
-// KeyUpFacilityInfo is what KeyUp knows of a facility; nil if it is not
-// one KeyUp is made for.
-func KeyUpFacilityInfo(facility string) *KeyUpFacility {
-	return keyUpFacilities[facility]
 }
 
 // KeyUpSupported reports whether KeyUp is made for the facility.

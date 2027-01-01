@@ -75,6 +75,9 @@ func (s *Sim) Prespawn() {
 }
 
 func (s *Sim) spawnAircraft() {
+	if s.IsCab() {
+		return // KeyUp: the tower cab has its own traffic (keyup_cab.go)
+	}
 	s.extendSchedule()
 	s.spawnScheduledFlights()
 	s.spawnVFRDepartures()
