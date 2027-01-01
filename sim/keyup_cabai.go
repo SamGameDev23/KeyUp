@@ -57,7 +57,28 @@ func cabStandardVias(airport av.ICAOAirportCode, ramp, runway string, arriving b
 	if airport != "KMEM" || arriving {
 		return nil
 	}
-	// Memphis: Sam's MEM training scenarios.
+	// Memphis: Sam's MEM training scenarios, and for the ramps in the east
+	// (1-1) the way around over Alpha: nothing for local to do. The last one
+	// to 36C goes over 36R, which local has it cross itself.
+	if strings.Contains("UCME", ramp) {
+		var around [][]string
+		switch runway {
+		case "36L":
+			around = [][]string{{"Y", "A", "C", "P", "N", "M1"}, {"Y", "A", "N", "M1"}}
+		case "36C":
+			around = [][]string{{"Y", "A", "C", "E", "J", "R"}, {"Y", "A", "C", "P", "J", "R"}}
+		}
+		if around != nil && ramp == "E" {
+			// The FBO is at Alpha: from its north side without Yankee.
+			around = append(around, around[0][1:], around[1][1:])
+		}
+		if around != nil {
+			if runway == "36C" {
+				around = append(around, []string{"Y", "R"})
+			}
+			return around
+		}
+	}
 	switch ramp + ">" + runway {
 	case "B>36C":
 		return [][]string{{"J", "R"}}
@@ -65,8 +86,6 @@ func cabStandardVias(airport av.ICAOAirportCode, ramp, runway string, arriving b
 		return [][]string{{"N"}}
 	case "E>36R":
 		return [][]string{{"Y", "P"}}
-	case "U>36L":
-		return [][]string{{"Y", "D", "C", "P", "N"}}
 	case "E>27":
 		return [][]string{{"A", "A1"}}
 	}
@@ -126,6 +145,23 @@ func (s *Sim) cabGroundAI(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 		}
 
 	case CabTaxi, CabTaxiIn:
+		if c.Partial {
+			// Local sent it over on its way: from here to the stand.
+			if now.Before(c.PlanAt) {
+				return
+			}
+			c.PlanAt = now.Add(5 * time.Second)
+			old, oldS := c.Path, c.S
+			phase := c.Phase
+			c.Path, c.S, c.Phase = nil, 0, CabClear // from where it is, as after landing
+			ok := s.cabPlanStand(cab, sf, ac, c.P, c.Hdg, cabStopFeet(c))
+			if c.Phase = phase; ok {
+				c.Path, c.S, c.Next, c.Partial, c.HoldTwy = c.Next, 0, nil, false, ""
+			} else {
+				c.Path, c.S = old, oldS
+			}
+			return
+		}
 		s.cabPlanUpdate(cab, sf, ac)
 		if s.cabUntangle(cab, sf, ac) {
 			return
@@ -142,15 +178,32 @@ func (s *Sim) cabGroundAI(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 			}
 			c.Held = 0
 		}
+		if c.Phase == CabTaxi && s.cabIntoLocalTaxi(cab, sf, c, h) {
+			if h.D-c.S-c.Half < 150 {
+				s.cabSwitch(ac, cab.local(cab.runwayName(sf, h.Runway)))
+			}
+			return
+		}
 		s.cabGroundCrosses(cab, sf, ac, h)
 
 	case CabHoldShort:
-		if now.Sub(c.Since) > 4*time.Second {
-			s.cabSwitch(ac, cab.local(c.Runway))
+		if now.Sub(c.Since) > 4*time.Second && c.SwitchTo == "" {
+			// With two at the runway already the next ones only monitor the
+			// tower (Sam, 1-1).
+			to, waiting := cab.local(c.Runway), 0
+			for _, o := range s.Aircraft {
+				if o != ac && o.Cab != nil && o.Cab.Phase == CabHoldShort && o.Cab.Runway == c.Runway {
+					waiting++
+				}
+			}
+			if waiting >= 2 {
+				c.Told["MONITOR"] = now
+			}
+			s.cabSwitch(ac, to)
 		}
 
 	case CabClear:
-		if now.Sub(c.Since) < 9*time.Second {
+		if now.Sub(c.Since) < 9*time.Second || c.Path != nil && c.Path.length()-c.S > 3 {
 			return
 		}
 		if c.Planned && c.Next != nil {
@@ -164,6 +217,46 @@ func (s *Sim) cabGroundAI(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 				c.setPhase(CabTaxiIn, now)
 			}
 		}
+	}
+}
+
+// cabIntoLocalTaxi reports whether a crossing brings an aircraft on to the
+// taxiway that is local's.
+func (s *Sim) cabIntoLocalTaxi(cab *KeyUpCab, sf *Surface, c *KeyUpCabAC, h PathHold) bool {
+	z := cab.at().LocalTaxi
+	if z == nil || c.Path == nil {
+		return false
+	}
+	for d := sf.cabFarSide(c.Path, h); d < h.D+900 && d < c.Path.length(); d += 50 {
+		if p, _ := c.Path.at(d); z.In(p) && !sf.onRunway(p) {
+			return !z.In(c.P)
+		}
+	}
+	return false
+}
+
+// cabTowerTaxi is the sim's local with an aircraft that taxis on its
+// frequency: it crosses the runways when they are free, and sends an arrival
+// to ground once it is clear of them or nearly at the taxiway where ground
+// begins.
+func (s *Sim) cabTowerTaxi(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
+	c := ac.Cab
+	if h, last, ok := c.nextHold(sf); ok && !last && !c.crossingCleared(h.Runway) {
+		if h.D-c.S-c.Half > 120 {
+			return
+		}
+		if c.Planned {
+			if stop, _ := s.cabPlanStop(sf, ac); stop < h.D {
+				return // not all the way across yet
+			}
+		}
+		if !cab.cabReserved(h.Runway, s.State.SimTime) && s.cabRunwayFree(sf, h.Runway, 2.8, ac) {
+			c.Cross = append(c.Cross, h.Runway)
+		}
+		return
+	}
+	if c.Partial && c.HoldTwy != "" && (c.HoldTwyD-c.S < 900 || c.V < 1) {
+		s.cabSwitch(ac, cab.ground(c.P))
 	}
 }
 
@@ -232,6 +325,23 @@ func (s *Sim) cabRunwayFree(sf *Surface, strip string, miles float32, me *Aircra
 		}
 		if oc.Phase == CabHoldShort && oc.Takeoff || oc.Phase == CabLineUp {
 			return false
+		}
+	}
+	for _, o := range s.Aircraft {
+		if o == me || o.Cab == nil {
+			continue
+		}
+		oc := o.Cab
+		// One that local has cross it.
+		if (oc.Phase == CabTaxi || oc.Phase == CabTaxiIn) && slices.Contains(oc.Cross, strip) && s.KeyUpCab.isLocal(TCP(o.ControllerFrequency)) {
+			if slices.ContainsFunc(oc.pathHolds(), func(h PathHold) bool {
+				return h.Runway == strip && h.D-oc.S-oc.Half < 400 && oc.S-h.D < 700
+			}) {
+				return false
+			}
+		}
+		if sf.StripOf(oc.Runway) != strip {
+			continue
 		}
 		if oc.Phase == CabVFR && (oc.Air.Leg == LegFinal || oc.Air.Leg == LegBase) && oc.P.sub(cabThreshold(sf, oc.Runway)).len() < miles*0.6*feetPerNM {
 			return false
@@ -309,6 +419,9 @@ func (s *Sim) cabTowerAI(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 				return
 			}
 		}
+		if crossing == "" && !s.cabClearOfCrossing(cab, sf, c.Runway) {
+			return
+		}
 		if !s.cabRunwayFree(sf, strip, util.Select(c.Phase == CabLinedUp, float32(2.2), 3.5), ac) || crossing != "" && !s.cabRunwayFree(sf, crossing, 2, ac) {
 			return
 		}
@@ -345,10 +458,33 @@ func (s *Sim) cabTowerAI(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 			c.Land = "LAND"
 		}
 
+	case CabTaxi, CabTaxiIn:
+		s.cabTowerTaxi(cab, sf, ac)
+
 	case CabClear:
-		if now.Sub(c.Since) > 6*time.Second {
-			s.cabSwitch(ac, cab.ground(c.P))
+		if now.Sub(c.Since) < 6*time.Second {
+			return
 		}
+		if z := cab.at().LocalTaxi; z != nil && z.In(c.P) && cab.UserGround {
+			// Its own piece of taxiway: across the next runway, or, when that
+			// takes long, along it to where ground begins.
+			strip := sf.StripOf(z.Across)
+			if !cab.cabReserved(strip, now) && s.cabRunwayFree(sf, strip, 2.8, ac) && s.cabRouteAcross(cab, sf, ac, strip, "") {
+				c.Cross = []string{strip}
+				c.setPhase(CabTaxiIn, now)
+				c.SwitchTo, c.SwitchAt = cab.ground(c.Path.Pts[len(c.Path.Pts)-1]), now // once it is across
+				return
+			}
+			if now.Sub(c.Since) < 60*time.Second {
+				return
+			}
+			if s.cabRoutePartial(cab, sf, ac, []string{z.Name}, z.Short) {
+				c.HoldTwy = z.Short
+				c.setPhase(CabTaxiIn, now)
+				return
+			}
+		}
+		s.cabSwitch(ac, cab.ground(c.P))
 
 	case CabGoAround:
 		if now.Sub(c.Since) > 60*time.Second {
@@ -362,6 +498,38 @@ func (s *Sim) cabTowerAI(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 		c.Told["CTC"] = now
 		c.SwitchTo, c.SwitchAt = "DEP", now.Add(3*time.Second)
 	}
+}
+
+// cabClearOfCrossing reports whether nobody who takes off from, or is about
+// to land on, the parallels would meet a departure on the crossing runway.
+func (s *Sim) cabClearOfCrossing(cab *KeyUpCab, sf *Surface, rwy string) bool {
+	a := cab.at()
+	if sf.StripOf(rwy) != sf.StripOf(a.Crossing) {
+		return true
+	}
+	for _, o := range s.Aircraft {
+		c := o.Cab
+		if c == nil || !slices.Contains(a.CrossedBy, c.Runway) && !slices.Contains(a.InUse[cab.flow()], c.Runway) || sf.StripOf(c.Runway) == sf.StripOf(rwy) {
+			continue
+		}
+		switch c.Phase {
+		case CabRoll, CabLineUp:
+			return false
+		case CabLinedUp:
+			if c.Takeoff {
+				return false
+			}
+		case CabClimb, CabGoAround:
+			if c.P.len() < 3*feetPerNM {
+				return false
+			}
+		case CabFinal:
+			if c.D < 1.5 {
+				return false // it might go around
+			}
+		}
+	}
+	return true
 }
 
 // cabConverging sends one around of two that would get to the runway

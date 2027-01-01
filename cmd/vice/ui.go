@@ -191,7 +191,7 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 	activeModal := hasActiveModalDialogs()
 	if controlClient != nil {
 		// Keep the Messages pane current even when modal dialogs suppress normal window drawing.
-		config.MessagesWindow.ProcessEvents(ui.showMessages && !activeModal, config.DisplaySimLogs,
+		config.MessagesWindow.ProcessEvents((ui.showMessages || keyUpDocked(displayMessages)) && !activeModal, config.DisplaySimLogs,
 			events, controlClient, p, lg)
 		keyUpCoachProcessEvents(events, controlClient)                 // KeyUp
 		keyUpLOSProcessEvents(events, controlClient, activeRadarScope) // KeyUp
@@ -218,10 +218,8 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 			ui.launchControlWindow.Draw(p, config)
 		}
 
-		if ui.showMessages {
+		if ui.showMessages && !keyUpDocked(displayMessages) {
 			applyPinWindowClass("Messages", config, p)
-		}
-		if ui.showMessages {
 			keyUpCabWindowPos(14, 330) // KeyUp
 		}
 		config.MessagesWindow.DrawWindow(&ui.showMessages, p, config.UnpinnedWindows)
@@ -235,6 +233,7 @@ func uiDraw(mgr *client.ConnectionManager, config *Config, p platform.Platform, 
 		keyUpDrawCoachWindow(config, p)                         // KeyUp
 		keyUpDrawControllerList(controlClient, config, p)       // KeyUp
 		keyUpDrawPauseScreen(mgr, controlClient, config, p, lg) // KeyUp
+		keyUpArrange.draw(mgr, controlClient, config, p)        // KeyUp
 		keyUpDrawMulti(mgr, controlClient, config, p, lg)       // KeyUp
 		keyUpDrawLobby(mgr, controlClient, config, p, lg)       // KeyUp
 		keyUpDrawLOS(controlClient, activeRadarScope)           // KeyUp
@@ -460,6 +459,9 @@ func uiHandlePTTKey(p platform.Platform, controlClient *client.ControlClient, co
 	}
 	ui.keyUpLandlineHeld = landDown
 	keyDown := imgui.IsKeyDown(pttKey) || landDown
+	if !keyDown && (ui.pttRecording || ui.pttGarbling) && p.KeyUpFocusMoved() {
+		keyDown = true // KeyUp: a click in another window, with the key held
+	}
 
 	// A key that goes down again during the release tail continues the
 	// same transmission.

@@ -8,8 +8,20 @@ package sim
 // every crossing of a runway that is in use (MEM ATCT SOP 3-1-1):
 //
 //	G: "Local, Ground, one to cross runway 27 at Bravo."
-//	L: "One to cross 27 at Bravo approved."
+//	L: "Approved, SV."
+//	G: "Roger, RL."
 //	G: "Crossing complete."
+//
+// or, when it does not fit yet (Sam, 1-1):
+//
+//	L: "Standby."
+//	L: "Ground, Local."
+//	G: "Ground."
+//	L: "One to cross 27 at Bravo approved, SV."
+//	G: "Roger, RL."
+//
+// Two controllers, one on ground and one on local, settle it between them,
+// outside the sim: then ground just gives the crossing clearance.
 //
 // and local may start it: "Cross runway 27 at Bravo". The sim plays the
 // position the controller did not take. A runway that is not in use has
@@ -44,11 +56,14 @@ import (
 // CabCrossing is a crossing ground and local talked about.
 type CabCrossing struct {
 	Runway   string // the strip
-	Twy      string // "" if it was not said
+	Twy      string // "P", or "P.S3" for more than one; "" if it was not said
 	N        int    // how many aircraft
 	At       Time   // when it was asked, or approved
 	Asked    bool   // the sim's ground waits for the controller's answer
 	Waiting  bool   // the sim's local said to stand by
+	Standby  bool   // the controller, as local, said so
+	Calls    int    // how often the sim's local called back about it
+	CalledAt Time
 	Approved bool
 	Cleared  int  // how many got their crossing clearance
 	Crossed  int  // how many are across
@@ -177,12 +192,19 @@ func cabCount(n int) string {
 	return []string{"one", "one", "two", "three", "four", "five", "six"}[min(max(n, 0), 6)]
 }
 
-// cabCrossText is "one to cross 27 at bravo".
+// cabCrossText is "one to cross 27 at bravo and sierra three".
 func cabCrossText(cab *KeyUpCab, sf *Surface, x *CabCrossing) (string, []any) {
-	if x.Twy == "" {
-		return cabCount(x.N) + " to cross {rwy}", []any{cab.runwayName(sf, x.Runway)}
+	text, args := cabCount(x.N)+" to cross {rwy}", []any{cab.runwayName(sf, x.Runway)}
+	for i, twy := range cabVia(x.Twy) {
+		text, args = text+util.Select(i == 0, " at {twy}", " and {twy}"), append(args, twy)
 	}
-	return cabCount(x.N) + " to cross {rwy} at {twy}", []any{cab.runwayName(sf, x.Runway), x.Twy}
+	return text, args
+}
+
+// at reports whether a crossing is at a taxiway, or at any if it was not
+// said where.
+func (x *CabCrossing) at(twy string) bool {
+	return x.Twy == "" || twy == "" || slices.Contains(cabVia(x.Twy), twy)
 }
 
 // KeyUpCabLine takes what a controller said on the landline.
@@ -216,6 +238,10 @@ func (s *Sim) KeyUpCabLine(tcw TCW, command string) {
 
 	switch what {
 	case "CALL":
+		if x := cab.calling(); x != nil && ground != "" && !both {
+			s.cabApprove(cab, sf, x, soon) // "Ground": the answer to its call
+			return
+		}
 		if !both {
 			say(other, util.Select(other == "T", "[Local|Local, go ahead]", "[Ground|Ground, go ahead]"))
 		}
@@ -303,7 +329,7 @@ func (s *Sim) KeyUpCabLine(tcw TCW, command string) {
 			return
 		}
 		n, _ := strconv.Atoi(arg(f, 4))
-		x := &CabCrossing{Runway: strip, Twy: twy, N: max(n, 1), At: now, By: ground}
+		x := &CabCrossing{Runway: strip, Twy: twy, N: max(n, 1, len(cabVia(twy))), At: now, By: ground}
 		cab.Crossings = slices.DeleteFunc(cab.Crossings, func(o *CabCrossing) bool { return o.Runway == strip && (o.Waiting || o.Twy == twy) })
 		cab.Crossings = append(cab.Crossings, x)
 		if s.cabRunwayFree(sf, strip, 3, nil) {
@@ -311,11 +337,7 @@ func (s *Sim) KeyUpCabLine(tcw TCW, command string) {
 			return
 		}
 		x.Waiting = true
-		text, args := "[stand by|hold short, I'll call you]", []any(nil)
-		if d := s.cabNextArrival(sf, strip); d < 5 {
-			text, args = "[stand by|hold short], traffic's on a {num} mile final", []any{max(int(d+0.5), 1)}
-		}
-		say("T", text, args...)
+		say("T", "[standby|stand by]")
 
 	case "DONE":
 		if both {
@@ -333,26 +355,57 @@ func (s *Sim) KeyUpCabLine(tcw TCW, command string) {
 		if local == "" || both {
 			return
 		}
-		x := cab.asked(strip)
-		if x == nil && strip != "" {
-			// Whoever holds short of it there.
-			if n, at := s.cabAtHold(cab, sf, strip, twy); n > 0 {
-				x = &CabCrossing{Runway: strip, Twy: at, N: n}
-				cab.Crossings = append(cab.Crossings, x)
+		var xs []*CabCrossing
+		for _, x := range cab.Crossings {
+			if (x.Asked || x.Standby) && (strip == "" || x.Runway == strip) {
+				xs = append(xs, x)
 			}
 		}
-		if x == nil {
+		// Those at the taxiways it named, if ground asked about them.
+		if named := util.FilterSlice(xs, func(x *CabCrossing) bool {
+			return slices.ContainsFunc(cabVia(twy), x.at)
+		}); len(named) > 0 {
+			xs = named
+		} else if len(xs) > 1 && strip == "" {
+			// "Approved" is about the one asked last.
+			slices.SortStableFunc(xs, func(a, b *CabCrossing) int { return b.At.Compare(a.At) })
+			xs = xs[:1]
+		}
+		if len(xs) == 0 && strip != "" {
+			// Whoever holds short of it there.
+			ways := cabVia(twy)
+			if len(ways) == 0 {
+				ways = []string{""}
+			}
+			for _, w := range ways {
+				if n, at := s.cabAtHold(cab, sf, strip, w); n > 0 {
+					x := &CabCrossing{Runway: strip, Twy: at, N: n}
+					cab.Crossings = append(cab.Crossings, x)
+					xs = append(xs, x)
+				}
+			}
+		}
+		if len(xs) == 0 {
 			say("G", "[we have nobody holding there|nobody to cross right now], "+s.cabInitials(cab))
 			return
 		}
-		x.Asked, x.Approved, x.At = false, true, now
-		text, args := cabCrossText(cab, sf, x)
-		say("G", "["+text+"|"+text+", "+s.cabInitials(cab)+"]", args...)
+		for _, x := range xs {
+			x.Asked, x.Standby, x.Approved, x.At = false, false, true, now
+		}
+		say("G", "roger, "+s.cabInitials(cab))
+
+	case "STANDBY":
+		// It calls back.
+		for _, x := range cab.Crossings {
+			if x.Asked && (strip == "" || x.Runway == strip) {
+				x.Asked, x.Standby, x.At = false, true, now
+			}
+		}
 
 	case "NO":
 		if x := cab.asked(strip); x != nil {
-			x.Asked, x.At = false, now
-			say("G", "[roger, holding short|holding short|roger]")
+			x.Asked, x.Standby, x.At = false, true, now
+			say("G", "roger, "+s.cabInitials(cab))
 		}
 	}
 }
@@ -376,18 +429,24 @@ func (cab *KeyUpCab) asked(strip string) *CabCrossing {
 	return nil
 }
 
+// calling is the crossing the sim's local has called ground about, and not
+// said yet.
+func (cab *KeyUpCab) calling() *CabCrossing {
+	for _, x := range cab.Crossings {
+		if x.Waiting && x.Calls > 0 {
+			return x
+		}
+	}
+	return nil
+}
+
 // cabApprove is the sim's local giving ground the crossing.
 func (s *Sim) cabApprove(cab *KeyUpCab, sf *Surface, x *CabCrossing, delay time.Duration) {
-	text, args := cabCrossText(cab, sf, x)
 	if x.Waiting {
-		// Local calls back.
-		text, args = "Ground, Local, cross runway {rwy}", args[:1]
-		if x.Twy != "" {
-			text, args = text+" at {twy}", append(args, x.Twy)
-		}
-		s.cabLineSay(cab, x.By, "T", delay, text, args...)
+		text, args := cabCrossText(cab, sf, x)
+		s.cabLineSay(cab, x.By, "T", delay, text+" approved, "+s.cabInitials(cab), args...)
 	} else {
-		s.cabLineSay(cab, x.By, "T", delay, text+" approved", args...)
+		s.cabLineSay(cab, x.By, "T", delay, "approved, "+s.cabInitials(cab))
 	}
 	x.Waiting, x.Approved, x.At = false, true, s.State.SimTime
 }
@@ -427,7 +486,7 @@ func (s *Sim) cabGroundCrosses(cab *KeyUpCab, sf *Surface, ac *Aircraft, h PathH
 		return
 	}
 	for _, x := range cab.Crossings {
-		if x.Runway != h.Runway || x.Twy != h.Twy {
+		if x.Runway != h.Runway || !x.at(h.Twy) {
 			continue
 		}
 		switch {
@@ -437,11 +496,11 @@ func (s *Sim) cabGroundCrosses(cab *KeyUpCab, sf *Surface, ac *Aircraft, h PathH
 			return
 		case x.Approved && x.Cleared < x.N:
 			return
-		case !x.Approved && (now.Sub(x.At) < 45*time.Second || x.Asked && now.Sub(x.At) < 70*time.Second):
-			return // asked, or told no a moment ago
+		case !x.Approved && now.Sub(x.At) < util.Select(x.Standby, 4*time.Minute, 70*time.Second):
+			return // asked, or told to stand by: local calls back
 		case !x.Approved:
 			n, _ := s.cabAtHold(cab, sf, h.Runway, h.Twy)
-			x.N, x.At, x.Asked = max(n, 1), now, true
+			x.N, x.At, x.Asked, x.Standby = max(n, 1), now, true, false
 			s.cabAsk(cab, sf, x)
 			return
 		}
@@ -467,7 +526,7 @@ func (s *Sim) cabAsk(cab *KeyUpCab, sf *Surface, x *CabCrossing) {
 // cabCrossed notes that an aircraft is across a runway.
 func (s *Sim) cabCrossed(cab *KeyUpCab, strip, twy string) {
 	for _, x := range cab.Crossings {
-		if x.Runway == strip && x.Approved && x.Crossed < x.N && (x.Twy == twy || x.Twy == "" || twy == "" || cab.UserGround) {
+		if x.Runway == strip && x.Approved && x.Crossed < x.N && (x.at(twy) || cab.UserGround) {
 			if x.Crossed++; x.Crossed >= x.N {
 				x.Done = s.State.SimTime
 			}
@@ -514,7 +573,16 @@ func (s *Sim) cabLineUpdate(cab *KeyUpCab, sf *Surface) {
 	}
 	for _, x := range cab.Crossings {
 		if x.Waiting && now.Sub(x.At) > 12*time.Second && s.cabRunwayFree(sf, x.Runway, 3, nil) {
-			s.cabApprove(cab, sf, x, 0)
+			// It calls ground, waits for the answer, and then gives it. When
+			// nobody answers it calls once more, and then just says it.
+			switch {
+			case x.Calls < 2 && (x.Calls == 0 || now.Sub(x.CalledAt) > 15*time.Second):
+				x.Calls++
+				x.CalledAt = now
+				s.cabLineSay(cab, x.By, "T", 0, "Ground, Local")
+			case x.Calls >= 2 && now.Sub(x.CalledAt) > 12*time.Second:
+				s.cabApprove(cab, sf, x, 0)
+			}
 		}
 		if !x.Done.IsZero() && !x.Hinted && now.Sub(x.Done) > 8*time.Second {
 			if cab.UserTower && !cab.UserGround {
@@ -529,6 +597,6 @@ func (s *Sim) cabLineUpdate(cab *KeyUpCab, sf *Surface) {
 		}
 	}
 	cab.Crossings = slices.DeleteFunc(cab.Crossings, func(x *CabCrossing) bool {
-		return x.Hinted || !x.Approved && !x.Asked && !x.Waiting && now.Sub(x.At) > 2*time.Minute || now.Sub(x.At) > 5*time.Minute
+		return x.Hinted || !x.Approved && !x.Asked && !x.Waiting && !x.Standby && now.Sub(x.At) > 2*time.Minute || now.Sub(x.At) > 5*time.Minute
 	})
 }

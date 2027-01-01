@@ -124,17 +124,28 @@ func KeyUpParseCabLine(text string) string {
 		}
 		rest = spoken[:from] + "| " + spoken[to:]
 	}
-	twy := ""
+	// "At Papa and Sierra three"; the letters after "approved" are the
+	// controller's initials.
+	var twys []string
 	for _, m := range keyUpCabTwyRe.FindAllStringSubmatch(rest, -1) {
+		t := ""
 		if l, ok := keyUpLetterWords[m[1]]; ok {
-			twy = l + m[2]
+			t = l + m[2]
 		} else if len(m[1]) == 1 && m[1] != "a" {
-			twy = strings.ToUpper(m[1]) + m[2]
+			t = strings.ToUpper(m[1]) + m[2]
+		}
+		if t != "" && !slices.Contains(twys, t) {
+			twys = append(twys, t)
 		}
 	}
+	twy := strings.Join(twys, ".")
 	if twy == "" {
 		// "Cross 27 Bravo."
-		for _, w := range strings.Fields(rest[strings.Index(rest, "|")+1:]) {
+		short := rest[strings.Index(rest, "|")+1:]
+		for _, w := range []string{"approve", "standby", "stand by", "roger"} {
+			short, _, _ = strings.Cut(short, w)
+		}
+		for _, w := range strings.Fields(short) {
 			if l, ok := keyUpLetterWords[w]; ok {
 				twy = l
 				break
@@ -146,7 +157,9 @@ func KeyUpParseCabLine(text string) string {
 	switch {
 	case has("complete", "completed", " all across", "clear of", "are across", "is across"):
 		return "LL/DONE/" + runway
-	case has("unable", "stand by", "standby", "hold short", "holding short", "hold them", "hold him", "disapproved", "not approved", " negative"):
+	case has("stand by", "standby", "call you back", "call you right back", "i'll call you", "i will call you"):
+		return "LL/STANDBY/" + runway
+	case has("unable", "hold short", "holding short", "hold them", "hold him", "disapproved", "not approved", " negative"):
 		return "LL/NO/" + runway
 	case has("approved", "approve", "go ahead and cross", "affirm"):
 		return "LL/OK/" + runway + "/" + twy
@@ -163,7 +176,9 @@ func KeyUpParseCabLine(text string) string {
 		return "LL/ASK/" + runway + "/" + twy + "/" + strconv.Itoa(n)
 	case dep:
 		return "LL/DEP"
-	case has("local", "tower", "ground"):
+	case has("roger", "copy", "wilco", "thank"):
+		return "LL/ROGER"
+	case has("local", "tower", "ground", "go ahead"):
 		return "LL/CALL"
 	}
 	return ""

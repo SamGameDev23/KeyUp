@@ -4,11 +4,14 @@
 
 package main
 
-// KeyUp: the display windows of the tower cab, as in CRC: windows with
-// tabs, each an ASDE-X, a tower cab or a STARS display. The first window
-// fills KeyUp's own; the others can go anywhere, also on another screen.
-// The keys are CRC's: Ctrl+N a new window, Ctrl+Alt+N a new tab, Ctrl+W
-// closes the tab, Ctrl+Tab goes to the next one.
+// KeyUp: the displays. KeyUp's window is a black canvas, divided in boxes
+// (keyup_layout.go), and each box has a display: STARS, the ASDE-X, the
+// tower cab, or one of the small windows. A box with more than one has tabs.
+// On another monitor there is either a canvas as well, over all of it, or
+// loose windows with the desktop behind them. All of it is set up in Arrange
+// screens (keyup_arrange.go); here the edges between boxes can be dragged.
+//
+// (Sam, 1-1: no bar over the displays, and nothing that needs a key.)
 
 import (
 	"fmt"
@@ -26,6 +29,7 @@ import (
 	"github.com/mmp/vice/renderer"
 	"github.com/mmp/vice/scope"
 	"github.com/mmp/vice/sim"
+	"github.com/mmp/vice/stars"
 	"github.com/mmp/vice/util"
 )
 
@@ -34,9 +38,17 @@ const (
 	displayASDEX = "ASDE-X"
 	displaySAID  = "SAID" // how the surface display goes by at an airport that has that
 	displayCab   = "Tower Cab"
+	// The small windows, which otherwise float over the displays.
+	displayMessages    = "Messages"
+	displayCoach       = "Coach"
+	displayControllers = "Controllers"
 )
 
-// CabTabConfig is a display tab as it is saved.
+var smallDisplays = []string{displayMessages, displayCoach, displayControllers}
+
+func isSmallDisplay(mode string) bool { return slices.Contains(smallDisplays, mode) }
+
+// CabTabConfig is a display as it is saved.
 type CabTabConfig struct {
 	Mode     string
 	Facility string
@@ -45,22 +57,37 @@ type CabTabConfig struct {
 	Cab      *towerCabPrefs
 }
 
-// CabDisplayConfig is what is kept of the displays of an airport: the
-// windows as they were left, and the setups the controller saved, by name.
+// CabDisplayConfig has the display windows of an airport from before there
+// were boxes, for the settings of the displays.
 type CabDisplayConfig struct {
 	Windows []CabWindowConfig
-	Setups  map[string][]CabWindowConfig
-	Setup   string // the one opened or saved last
 }
 
-// CabWindowConfig is a display window as it is saved.
+// CabWindowConfig is such a window.
 type CabWindowConfig struct {
-	ID          int
-	Tabs        []CabTabConfig
-	Active      int
-	HideTitle   bool
-	Pos, Size   [2]float32
-	PlacedByUse bool // Pos and Size are set
+	Tabs []CabTabConfig
+}
+
+// ScreensConfig is how the displays were left at a place, for one kind of
+// scenario.
+type ScreensConfig struct {
+	Arranged bool // not for the first time any more
+	Screens  []ScreenConfig
+}
+
+// ScreenConfig is a monitor; the first is the one with KeyUp's own window.
+type ScreenConfig struct {
+	Monitor platform.KeyUpMonitor
+	Whole   bool // black behind the displays
+	Boxes   []BoxConfig
+}
+
+// BoxConfig is a box and what is in it.
+type BoxConfig struct {
+	Rect      boxRect
+	Tabs      []CabTabConfig
+	Active    int
+	HideTitle bool
 }
 
 type cabTab struct {
@@ -72,87 +99,130 @@ type cabTab struct {
 	cab      *towerCabView
 }
 
+// name is what the display is called.
+func (t *cabTab) name() string {
+	if t.mode == displayASDEX && t.said {
+		return displaySAID
+	}
+	return t.mode
+}
+
 func (t *cabTab) title() string {
 	switch t.mode {
 	case displaySTARS:
 		return "STARS : " + t.facility + "-" + t.position
 	case displayASDEX:
-		if t.said {
-			return displaySAID + " : " + t.facility
-		}
-		return "ASDE-X : " + t.facility
+		return t.name() + " : " + t.facility
+	case displayCab:
+		return "Cab : " + t.facility
 	}
-	return "Cab : " + t.facility
+	return t.mode
 }
 
-type cabWindow struct {
-	id        int
-	tabs      []*cabTab
-	active    int
+func (t *cabTab) config() CabTabConfig {
+	tc := CabTabConfig{Mode: t.mode, Facility: t.facility, Position: t.position}
+	if t.asdex != nil {
+		pr := t.asdex.prefs
+		tc.ASDEX = &pr
+	}
+	if t.cab != nil {
+		pr := t.cab.prefs
+		tc.Cab = &pr
+	}
+	return tc
+}
+
+type cabBox struct {
+	id     int
+	rect   boxRect
+	tabs   []*cabTab
+	active int
+	// For a loose window.
 	hideTitle bool
-	pos, size imgui.Vec2
 	place     bool // set the position and size at the next frame
-	closed    bool
 }
 
-// cabDisplays are the display windows of a cab session.
+// cabScreen is a monitor with displays.
+type cabScreen struct {
+	monitor platform.KeyUpMonitor // as it was saved; not for the first
+	now     *platform.KeyUpMonitor
+	whole   bool
+	boxes   []*cabBox
+}
+
+func (s *cabScreen) rects() []boxRect {
+	return util.MapSlice(s.boxes, func(b *cabBox) boxRect { return b.rect })
+}
+
+func (s *cabScreen) setRects(rects []boxRect) {
+	for i, r := range rects {
+		if s.boxes[i].rect != r {
+			s.boxes[i].rect, s.boxes[i].place = r, true
+		}
+	}
+}
+
+// dock is where a small window goes that is in a box.
+type dock struct {
+	window  string
+	p0, p1  imgui.Vec2
+	visible bool
+}
+
+// cabDisplays are the displays of a session.
 type cabDisplays struct {
-	tracon   bool // the TRACON as well
+	cabin    bool // the tower or the ground
+	tracon   bool // the TRACON
 	client   *client.ControlClient
+	place    string // the airport or the TRACON
+	kind     string // what is worked there, one of the kinds below
 	airport  av.ICAOAirportCode
 	facility string
 	maps     *cabMaps
 	targets  cabTargets
 	safety   *safetyLogic
-	windows  []*cabWindow
-	focus    *cabTab // the display the keys go to
-	focusWin *cabWindow
-	add      *addDisplay
+
+	screens  []*cabScreen
+	guests   []*cabTab // what is on a monitor that is not there now
+	focus    *cabTab   // the display the keys go to
+	focusBox *cabBox
+	monitors []platform.KeyUpMonitor
+	mainMon  int
+	wasFull  bool
+	resolved bool
+	mainSize imgui.Vec2
+	lastID   int
+	docks    map[string]dock
+
+	dragEdge *layoutEdge // an edge that is being dragged, of dragOn
+	dragOn   *cabScreen
+	dragOff  float32
+
 	starsTex uint32
 	starsSz  [2]float32
 	drew     bool // STARS was drawn this frame
-	inFront  bool // a window other than the first came to the front
 	texts    map[string]cabFont
+	config   *Config
+	rotg     bool // show where RNAV departures go in scratchpad 1
 
-	saved     *CabDisplayConfig // what the config has for this airport
-	pending   func()            // changes the windows once they are all drawn
-	setupName string            // being typed
+	saved  *ScreensConfig          // what the config has for this
+	parked map[string]CabTabConfig // the settings of displays that were taken away
 }
+
+// The kinds of scenario that each have their own screens (Sam, 1-1).
+const (
+	kindGround       = "Ground"
+	kindTower        = "Tower"
+	kindTopDown      = "TRACON + Tower"
+	kindFinals       = "Finals"
+	kindConsolidated = "TRACON"
+)
 
 // What does not go with a session: the textures.
 var cabShared struct {
 	tiles *cabTileMap
 	fonts *cabFonts
 	maps  map[av.ICAOAirportCode]*cabMaps
-}
-
-// coversPause reports whether the window is partly over the first one, and
-// partly out of it, while the pause screen shows. Such a window is one of the
-// system's own, which would be in front of the pause screen: it goes away for
-// as long. One that is on another monitor stays.
-func (w *cabWindow) coversPause() bool {
-	if keyUpPause.shown == 0 {
-		return false
-	}
-	vp := imgui.MainViewport()
-	p0, p1 := vp.Pos(), imgui.Vec2{X: vp.Pos().X + vp.Size().X, Y: vp.Pos().Y + vp.Size().Y}
-	w1 := imgui.Vec2{X: w.pos.X + w.size.X, Y: w.pos.Y + w.size.Y}
-	over := w.pos.X < p1.X && w1.X > p0.X && w.pos.Y < p1.Y && w1.Y > p0.Y
-	inside := w.pos.X >= p0.X && w1.X <= p1.X && w.pos.Y >= p0.Y && w1.Y <= p1.Y
-	return over && !inside
-}
-
-// pinnedToFront keeps the small windows that are pinned in front of a display
-// window that was clicked.
-func (d *cabDisplays) pinnedToFront(config *Config) {
-	for _, name := range []string{"Messages", keyUpCoachWindowTitle, keyUpControllersTitle} {
-		if _, unpinned := config.UnpinnedWindows[name]; unpinned {
-			continue
-		}
-		if w := imgui.InternalFindWindowByName(name); w != nil && w.CData != nil {
-			imgui.InternalBringWindowToDisplayFront(w)
-		}
-	}
 }
 
 func (d *cabDisplays) font(name string, advance, line float32) cabFont {
@@ -193,58 +263,86 @@ func (d *cabDisplays) simClock(c *client.ControlClient) time.Time {
 
 var keyUpCab *cabDisplays
 
-// keyUpCabActive reports whether the session is one of the tower cab, which
-// has its own windows.
+// keyUpCabActive reports whether the user works a tower or a ground.
 func keyUpCabActive(c *client.ControlClient) bool {
 	return c != nil && c.State.KeyUpWorksCab()
 }
 
-// keyUpCabFrame draws the display windows, in place of the scope that fills
+// keyUpHasDisplays reports whether the session is drawn here: all but the
+// ones with ERAM.
+func keyUpHasDisplays(c *client.ControlClient, sc scope.Scope) bool {
+	_, ok := sc.(*stars.Scope)
+	return c != nil && (ok || keyUpCabActive(c))
+}
+
+// keyUpDisplaysFrame draws the displays, in place of the scope that fills
 // the window otherwise. It is called once a frame, before the rest of the
 // user interface.
-func keyUpCabFrame(config *Config, p platform.Platform, r renderer.Renderer, c *client.ControlClient, sc scope.Scope,
+func keyUpDisplaysFrame(config *Config, p platform.Platform, r renderer.Renderer, c *client.ControlClient, sc scope.Scope,
 	events []sim.Event, lg *log.Logger) renderer.Stats {
-	clearFramebuffer(r, lg)
 	d := keyUpCab
-	if d == nil || d.client != c || d.tracon != c.State.KeyUpWorksTRACON() {
+	if d == nil || d.client != c || d.cabin != c.State.KeyUpWorksCab() || d.tracon != c.State.KeyUpWorksTRACON() {
+		same := d != nil && d.client == c
 		if d != nil {
-			d.save(config)
+			d.save()
 		}
 		if d = makeCabDisplays(config, p, r, c, lg); d == nil {
-			return renderer.Stats{}
+			keyUpCab = nil
+			return scope.DrawScope(sc, p, r, c, ui.menuBarHeight, events, lg)
 		}
 		keyUpCab = d
-	}
-	d.targets.update(c)
-	cabShared.tiles.beginFrame(r)
-	if d.targets.state != nil {
-		var visible []sim.CabTarget
-		for _, t := range d.asdexTargets() {
-			visible = append(visible, t)
+		// The first time here one sets up the screens; not in the middle of
+		// a game, when positions change hands.
+		if !d.saved.Arranged && !same {
+			keyUpArrange.open(d, true)
 		}
-		d.safety.update(d.maps, visible, time.Now(), d.targets.state.Tower)
-		d.safety.ring(p, c.State.Paused)
 	}
+	d.config, d.rotg = config, config.KeyUpROTGFix
+	d.resolve(p)
+	d.keepSmallInside()
+	if d.cabin {
+		d.targets.update(c)
+		cabShared.tiles.beginFrame(r)
+		if d.targets.state != nil {
+			d.safety.update(d.maps, d.asdexTargets(), time.Now(), d.targets.state.Tower)
+			d.safety.ring(p, c.State.Paused)
+		}
+	}
+	if !hasActiveModalDialogs() && !imgui.CurrentIO().WantTextInput() && !keyUpArrange.shown {
+		d.hotkeys()
+	}
+	if time.Now().Second()%20 == 0 {
+		d.save()
+	}
+	d.docks = make(map[string]dock)
+	if d.onlySTARS() {
+		// Nothing else: the scope as vice draws it.
+		d.focusBox = d.screens[0].boxes[0]
+		d.focus = d.focusBox.tabs[0]
+		return scope.DrawScope(sc, p, r, c, ui.menuBarHeight, events, lg)
+	}
+
+	clearFramebuffer(r, lg)
 	d.drew = false
-	modal := hasActiveModalDialogs()
-	if !modal && !imgui.CurrentIO().WantTextInput() && d.add == nil {
-		d.hotkeys(p)
-	}
 	var stats renderer.Stats
-	for i, w := range slices.Clone(d.windows) {
-		if i > 0 && w.coversPause() {
-			continue
+	draw := &displayDraw{d: d, p: p, r: r, c: c, sc: sc, events: events, lg: lg, stats: &stats}
+	draw.live = d.focusable()
+	for i, s := range slices.Clone(d.screens) {
+		switch {
+		case i == 0:
+			mv := imgui.MainViewport()
+			draw.canvas(s, i, mv.Pos(), mv.Size())
+		case s.now == nil:
+		case s.whole:
+			draw.canvas(s, i, imgui.Vec2{X: s.now.Pos[0], Y: s.now.Pos[1]}, imgui.Vec2{X: s.now.Size[0], Y: s.now.Size[1]})
+		default:
+			for _, b := range slices.Clone(s.boxes) {
+				draw.loose(s, b)
+			}
 		}
-		s := d.drawWindow(w, i == 0, config, p, r, c, sc, events, lg)
-		stats.NDrawCalls += s.NDrawCalls
-	}
-	d.windows = slices.DeleteFunc(d.windows, func(w *cabWindow) bool { return w.closed })
-	if d.pending != nil {
-		d.pending() // another setup
-		d.pending = nil
 	}
 	if !d.drew {
-		// STARS is in no tab that shows: it keeps up all the same.
+		// STARS is in no box that shows: it keeps up all the same.
 		size := d.starsSz
 		if size[0] == 0 {
 			size = [2]float32{800, 600}
@@ -252,11 +350,60 @@ func keyUpCabFrame(config *Config, p platform.Platform, r renderer.Renderer, c *
 		scope.KeyUpDrawPane(sc, p, r, c, scope.KeyUpPane{Size: size}, events, lg)
 		clearFramebuffer(r, lg)
 	}
-	d.drawAdd(p)
-	if time.Now().Second()%20 == 0 {
-		d.save(config)
-	}
 	return stats
+}
+
+// keepSmallInside has the floating windows stay at their side of KeyUp's
+// window when that gets another size, as when it goes to full screen or back:
+// they would be next to it otherwise.
+func (d *cabDisplays) keepSmallInside() {
+	mv := imgui.MainViewport()
+	pos, size, was := mv.Pos(), mv.Size(), d.mainSize
+	if size.X < 200 || size.Y < 200 || size == was {
+		return
+	}
+	d.mainSize = size
+	if was.X == 0 {
+		return
+	}
+	move := func(at, length, was, now float32) float32 {
+		if at+length/2 > was/2 {
+			at += now - was
+		}
+		return max(min(at, now-length), 0)
+	}
+	for _, title := range smallTitles {
+		w := imgui.InternalFindWindowByName(title)
+		if w == nil || w.CData == nil {
+			continue
+		}
+		x, y := w.Pos().X-pos.X, w.Pos().Y-pos.Y
+		ws := w.Size()
+		if x+ws.X/2 < 0 || y+ws.Y/2 < 0 || x+ws.X/2 > was.X || y+ws.Y/2 > was.Y {
+			continue // somewhere else
+		}
+		imgui.SetWindowPosStrV(title, imgui.Vec2{X: pos.X + move(x, ws.X, was.X, size.X), Y: pos.Y + move(y, ws.Y, was.Y, size.Y)}, imgui.CondAlways)
+	}
+}
+
+// focusable reports whether the displays get the mouse and the keyboard.
+func (d *cabDisplays) focusable() bool {
+	return !hasActiveModalDialogs() && !keyUpArrange.shown
+}
+
+// onlySTARS reports whether there is nothing but STARS, over all of KeyUp's
+// window.
+func (d *cabDisplays) onlySTARS() bool {
+	if d.cabin || len(d.guests) > 0 {
+		return false
+	}
+	for i, s := range d.screens {
+		if i > 0 && s.now != nil && len(s.boxes) > 0 {
+			return false
+		}
+	}
+	m := d.screens[0]
+	return len(m.boxes) == 1 && m.boxes[0].rect.full() && len(m.boxes[0].tabs) == 1 && m.boxes[0].tabs[0].mode == displaySTARS
 }
 
 func clearFramebuffer(r renderer.Renderer, lg *log.Logger) {
@@ -267,116 +414,249 @@ func clearFramebuffer(r renderer.Renderer, lg *log.Logger) {
 }
 
 func makeCabDisplays(config *Config, p platform.Platform, r renderer.Renderer, c *client.ControlClient, lg *log.Logger) *cabDisplays {
-	airport := c.State.KeyUpCab.Airport
-	if cabShared.tiles == nil {
-		cabShared.tiles = makeCabTileMap(lg)
-		cabShared.fonts = loadCabFonts(r, p, lg)
-		cabShared.maps = make(map[av.ICAOAirportCode]*cabMaps)
-	}
-	m := cabShared.maps[airport]
-	if m == nil {
-		sf := sim.LoadSurface(airport)
-		if sf == nil {
-			return nil
+	d := &cabDisplays{client: c, config: config, cabin: c.State.KeyUpWorksCab(), tracon: c.State.KeyUpWorksTRACON(), safety: makeSafetyLogic(),
+		texts: make(map[string]cabFont), parked: make(map[string]CabTabConfig), facility: c.State.Facility, place: c.State.Facility}
+	if d.cabin {
+		d.airport = c.State.KeyUpCab.Airport
+		if cabShared.tiles == nil {
+			cabShared.tiles = makeCabTileMap(lg)
+			cabShared.fonts = loadCabFonts(r, p, lg)
+			cabShared.maps = make(map[av.ICAOAirportCode]*cabMaps)
 		}
-		m = makeCabMaps(sf)
-		cabShared.maps[airport] = m
+		d.maps = cabShared.maps[d.airport]
+		if d.maps == nil {
+			sf := sim.LoadSurface(d.airport)
+			if sf == nil {
+				return nil
+			}
+			d.maps = makeCabMaps(sf)
+			cabShared.maps[d.airport] = d.maps
+		}
+		d.facility, d.place = strings.TrimPrefix(string(d.airport), "K"), string(d.airport)
+		if i := slices.Index(safetyConfigs, c.State.KeyUpCab.RunwayConfig); i >= 0 {
+			d.safety.config = i
+		}
 	}
-	d := &cabDisplays{client: c, airport: airport, facility: strings.TrimPrefix(string(airport), "K"), maps: m, safety: makeSafetyLogic(),
-		texts: make(map[string]cabFont)}
-	if i := slices.Index(safetyConfigs, c.State.KeyUpCab.RunwayConfig); i >= 0 {
-		d.safety.config = i
+	switch kind, _ := keyUpScenarioKind(c.State.ScenarioName); {
+	case d.cabin && d.tracon:
+		d.kind = kindTopDown
+	case d.cabin && c.State.KeyUpCab.Ground && !c.State.KeyUpCab.Tower:
+		d.kind = kindGround
+	case d.cabin:
+		d.kind = kindTower
+	case kind == keyUpKindFinals:
+		d.kind = kindFinals
+	default: // the satellites too
+		d.kind = kindConsolidated
 	}
-	if config.KeyUpCab == nil {
-		config.KeyUpCab = make(map[av.ICAOAirportCode]*CabDisplayConfig)
+
+	if config.KeyUpScreens == nil {
+		config.KeyUpScreens = make(map[string]*ScreensConfig)
 	}
-	// With the TRACON as well there is more to show: that is saved apart.
-	key := airport
-	if d.tracon = c.State.KeyUpWorksTRACON(); d.tracon {
-		key += " TRACON"
+	key := d.key()
+	if config.KeyUpScreens[key] == nil {
+		config.KeyUpScreens[key] = &ScreensConfig{}
+		if d.cabin {
+			// The first time at this airport: with the small windows, whatever
+			// was closed elsewhere.
+			config.KeyUpHideCoach, config.KeyUpShowControllers = false, true
+			ui.showMessages = true
+		}
 	}
-	first := config.KeyUpCab[key] == nil
-	if first {
-		// The first time at this airport: with the small windows, whatever
-		// was closed elsewhere.
-		config.KeyUpCab[key] = &CabDisplayConfig{}
-		config.KeyUpHideCoach, config.KeyUpShowControllers = false, true
-		ui.showMessages = true
-	}
-	d.saved = config.KeyUpCab[key]
-	d.load(d.saved.Windows)
+	d.saved = config.KeyUpScreens[key]
+	d.load(d.saved.Screens)
 	return d
 }
 
-// towerSymbol is the position symbol of the tower that opens first.
-func (d *cabDisplays) towerSymbol() string {
-	return string(sim.KeyUpCabLocalOf(d.client.State.Facility, ""))
+// key is what the screens are kept under.
+func (d *cabDisplays) key() string { return d.place + " " + d.kind }
+
+// displays are the displays there are here, the one that matters most
+// first.
+func (d *cabDisplays) displays() []string {
+	surface := d.cabin && len(d.maps.asdex) > 0
+	var out []string
+	switch d.kind {
+	case kindGround:
+		out = []string{displayASDEX, displayCab, displaySTARS}
+	case kindTower:
+		out = []string{displayASDEX, displaySTARS, displayCab}
+	case kindTopDown:
+		out = []string{displaySTARS, displayASDEX, displayCab} // the TRACON's is the main one (Sam, 1-1)
+	default:
+		out = []string{displaySTARS}
+	}
+	if !surface {
+		out = slices.DeleteFunc(out, func(m string) bool { return m == displayASDEX })
+		if d.kind == kindTower {
+			out = []string{displayCab, displaySTARS}
+		}
+	}
+	return append(out, displayMessages, displayControllers, displayCoach)
 }
 
-// initialPositions are the choices for the tower's STARS: local and ground
-// go by the same symbol.
-func (d *cabDisplays) initialPositions() []string {
-	sym := d.towerSymbol()
-	if d.facility == "MEM" {
-		return []string{sym + " - Local 2", sym + " - Ground 2"}
+// modeName is the name of a kind of display at this airport.
+func (d *cabDisplays) modeName(mode string) string {
+	if mode == displayASDEX && d.maps != nil && d.maps.sf.SAID {
+		return displaySAID
 	}
-	return []string{sym + " - Local 1", sym + " - Ground"}
+	return mode
 }
 
-// defaultWindows is what the controller gets the first time: as a new
-// profile in CRC, one window with one tab, the main display of the airport.
-// That is the ASDE-X where there is one, or else the cab. The rest is up to
-// the controller, who can save it as a setup.
-//
-// An airport with a SAID has that in the place of the ASDE-X (Sam, 31-12).
-func (d *cabDisplays) defaultWindows() {
-	mode := displayCab
-	if len(d.maps.asdex) > 0 {
-		mode = displayASDEX
+// standard puts up the screens that one starts with.
+func (d *cabDisplays) standard() {
+	preset := presetOne
+	switch d.kind {
+	case kindGround:
+		preset = presetTwo
+	case kindTower, kindTopDown:
+		preset = presetThree
 	}
-	d.windows = []*cabWindow{{id: 1}}
-	if d.tracon {
-		mode = displaySTARS // the TRACON's is the main one (Sam, 1-1)
+	all := d.displays()
+	n := len(slices.DeleteFunc(slices.Clone(all), isSmallDisplay))
+	if n < len(screenPresets[preset].boxes) {
+		preset = max(n-1, 0)
 	}
-	d.windows[0].tabs = []*cabTab{d.makeTab(CabTabConfig{Mode: mode})}
+	s := &cabScreen{whole: true}
+	d.screens = []*cabScreen{s}
+	for i, r := range screenPresets[preset].boxes {
+		s.boxes = append(s.boxes, d.newBox(r, d.newTab(all[i])))
+	}
+	d.resolved = false
+	d.focusFirst()
 }
 
-// load puts up windows that were saved.
-func (d *cabDisplays) load(windows []CabWindowConfig) {
-	d.windows = nil
-	for _, wc := range windows {
-		w := &cabWindow{id: wc.ID, active: wc.Active, hideTitle: wc.HideTitle, pos: imgui.Vec2{X: wc.Pos[0], Y: wc.Pos[1]},
-			size: imgui.Vec2{X: wc.Size[0], Y: wc.Size[1]}, place: wc.PlacedByUse}
-		for _, tc := range wc.Tabs {
-			if t := d.makeTab(tc); t != nil {
-				w.tabs = append(w.tabs, t)
+// load puts up screens that were saved.
+func (d *cabDisplays) load(screens []ScreenConfig) {
+	d.screens, d.guests, d.dragEdge = nil, nil, nil
+	for i, sc := range screens {
+		s := &cabScreen{monitor: sc.Monitor, whole: sc.Whole || i == 0}
+		d.screens = append(d.screens, s)
+		for _, bc := range sc.Boxes {
+			if bc.Rect.w() <= 0 || bc.Rect.h() <= 0 {
+				continue
+			}
+			b := d.newBox(bc.Rect, nil)
+			b.active, b.hideTitle = bc.Active, bc.HideTitle
+			for _, tc := range bc.Tabs {
+				if t := d.makeTab(tc); t != nil {
+					b.tabs = append(b.tabs, t)
+				}
+			}
+			s.boxes = append(s.boxes, b)
+		}
+	}
+	if len(d.screens) == 0 || d.tabCount() == 0 {
+		d.standard()
+		return
+	}
+	d.resolved = false
+	d.focusFirst()
+}
+
+func (d *cabDisplays) tabCount() int {
+	n := 0
+	d.each(func(*cabScreen, *cabBox, *cabTab) bool { n++; return true })
+	return n
+}
+
+// each goes over the displays until f returns false.
+func (d *cabDisplays) each(f func(s *cabScreen, b *cabBox, t *cabTab) bool) {
+	for _, s := range d.screens {
+		for _, b := range s.boxes {
+			for _, t := range b.tabs {
+				if !f(s, b, t) {
+					return
+				}
 			}
 		}
-		if len(w.tabs) > 0 || len(d.windows) == 0 {
-			d.windows = append(d.windows, w)
+	}
+}
+
+// find returns where the first display of a kind is.
+func (d *cabDisplays) find(mode string) (*cabScreen, *cabBox, *cabTab) {
+	var fs *cabScreen
+	var fb *cabBox
+	var ft *cabTab
+	d.each(func(s *cabScreen, b *cabBox, t *cabTab) bool {
+		if t.mode == mode {
+			fs, fb, ft = s, b, t
+			return false
+		}
+		return true
+	})
+	return fs, fb, ft
+}
+
+// focusFirst has the keyboard go to the display that matters most.
+func (d *cabDisplays) focusFirst() {
+	d.focus, d.focusBox = nil, nil
+	for _, mode := range d.displays() {
+		if _, b, t := d.find(mode); t != nil && !isSmallDisplay(mode) {
+			d.focus, d.focusBox = t, b
+			return
 		}
 	}
-	if len(d.windows) == 0 {
-		d.defaultWindows()
+}
+
+func (d *cabDisplays) newBox(r boxRect, t *cabTab) *cabBox {
+	d.lastID++
+	b := &cabBox{id: d.lastID, rect: r, place: true}
+	if t != nil {
+		b.tabs = []*cabTab{t}
 	}
-	d.focusWin = d.windows[len(d.windows)-1]
-	d.focus = d.focusWin.current()
+	return b
+}
+
+// newTab makes a display with the settings that one of its kind had last at
+// this airport; nil if there can't be another one.
+func (d *cabDisplays) newTab(mode string) *cabTab {
+	tc := CabTabConfig{Mode: mode}
+	if pc, ok := d.parked[mode]; ok {
+		tc = pc
+	} else if _, _, t := d.find(mode); t != nil {
+		tc = t.config()
+	} else if mode == displayASDEX || mode == displayCab {
+		ok := func(c CabTabConfig) bool { return c.Mode == mode && (c.ASDEX != nil || c.Cab != nil) }
+		var found []CabTabConfig
+		for key, sc := range util.SortedMap(d.config.KeyUpScreens) {
+			if strings.HasPrefix(key, d.place+" ") {
+				for _, s := range sc.Screens {
+					for _, b := range s.Boxes {
+						found = append(found, util.FilterSlice(b.Tabs, ok)...)
+					}
+				}
+			}
+		}
+		for _, key := range []av.ICAOAirportCode{d.airport, d.airport + " TRACON"} {
+			if old := d.config.KeyUpCab[key]; old != nil {
+				for _, w := range old.Windows {
+					found = append(found, util.FilterSlice(w.Tabs, ok)...)
+				}
+			}
+		}
+		if len(found) > 0 {
+			tc = found[0]
+		}
+	}
+	tc.Position = ""
+	return d.makeTab(tc)
 }
 
 func (d *cabDisplays) makeTab(tc CabTabConfig) *cabTab {
-	t := &cabTab{mode: tc.Mode, facility: d.facility, position: tc.Position, said: d.maps.sf.SAID}
+	if !slices.Contains(d.displays(), tc.Mode) {
+		return nil
+	}
+	t := &cabTab{mode: tc.Mode, facility: d.facility, said: d.maps != nil && d.maps.sf.SAID}
 	switch tc.Mode {
 	case displaySTARS:
-		if t.position == "" {
-			t.position = d.towerSymbol() // Sam: ground uses the tower's, too
+		if _, _, o := d.find(displaySTARS); o != nil {
+			return nil // there is one
 		}
 		if d.tracon { // the TRACON's own
 			t.facility, t.position = d.client.State.Facility, string(d.client.State.PrimaryPositionForTCW(d.client.State.UserTCW))
-		}
-		for _, w := range d.windows {
-			if slices.ContainsFunc(w.tabs, func(o *cabTab) bool { return o.mode == displaySTARS }) {
-				return nil // there is one
-			}
+		} else {
+			t.position = string(sim.KeyUpCabLocalOf(d.client.State.Facility, "")) // Sam: ground uses the tower's, too
 		}
 	case displayASDEX:
 		pr := asdexPrefs{}
@@ -390,351 +670,617 @@ func (d *cabDisplays) makeTab(tc CabTabConfig) *cabTab {
 			pr = *tc.Cab
 		}
 		t.cab = makeTowerCabView(pr)
-	default:
-		return nil
+	default: // a small window, of which there is one
+		if _, _, o := d.find(tc.Mode); o != nil {
+			return nil
+		}
 	}
 	return t
 }
 
-func (d *cabDisplays) save(config *Config) { d.saved.Windows = d.windowConfigs() }
+func (d *cabDisplays) save() {
+	if len(d.screens) > 0 {
+		d.saved.Screens = d.screenConfigs()
+	}
+}
 
-// windowConfigs is what there is on the screen, to save.
-func (d *cabDisplays) windowConfigs() []CabWindowConfig {
-	var out []CabWindowConfig
-	for i, w := range d.windows {
-		wc := CabWindowConfig{ID: w.id, Active: w.active, HideTitle: w.hideTitle, Pos: [2]float32{w.pos.X, w.pos.Y},
-			Size: [2]float32{w.size.X, w.size.Y}, PlacedByUse: i > 0 && w.size.X > 0}
-		for _, t := range w.tabs {
-			tc := CabTabConfig{Mode: t.mode, Facility: t.facility, Position: t.position}
-			if t.asdex != nil {
-				pr := t.asdex.prefs
-				tc.ASDEX = &pr
-			}
-			if t.cab != nil {
-				pr := t.cab.prefs
-				tc.Cab = &pr
-			}
-			wc.Tabs = append(wc.Tabs, tc)
+// keyUpSaveDisplays keeps the displays as they are, when KeyUp closes.
+func keyUpSaveDisplays() {
+	if keyUpCab != nil {
+		keyUpCab.save()
+	}
+}
+
+// screenConfigs is what there is on the screens, to save.
+func (d *cabDisplays) screenConfigs() []ScreenConfig {
+	var out []ScreenConfig
+	for i, s := range d.screens {
+		if i > 0 && len(s.boxes) == 0 {
+			continue
 		}
-		out = append(out, wc)
+		sc := ScreenConfig{Monitor: s.monitor, Whole: s.whole}
+		for _, b := range s.boxes {
+			sc.Boxes = append(sc.Boxes, BoxConfig{Rect: b.rect, Active: min(b.active, max(len(b.tabs)-1, 0)), HideTitle: b.hideTitle,
+				Tabs: util.MapSlice(b.tabs, func(t *cabTab) CabTabConfig { return t.config() })})
+		}
+		out = append(out, sc)
 	}
 	return out
 }
 
-func (w *cabWindow) current() *cabTab {
-	if len(w.tabs) == 0 {
-		return nil
-	}
-	w.active = min(max(w.active, 0), len(w.tabs)-1)
-	return w.tabs[w.active]
-}
-
-func (d *cabDisplays) hotkeys(p platform.Platform) {
-	io := imgui.CurrentIO()
-	w := d.focusWin
-	if !io.KeyCtrl() || w == nil {
+// resolve finds the monitors that the screens were on, when the monitors
+// change or KeyUp goes to another one. The displays of a monitor that is not
+// there go to the first box, as tabs, for as long.
+func (d *cabDisplays) resolve(p platform.Platform) {
+	ms := p.KeyUpMonitors()
+	if d.resolved && slices.Equal(ms, d.monitors) && p.IsFullScreen() == d.wasFull {
 		return
 	}
-	key := func(k imgui.Key) bool { return imgui.IsKeyPressedBoolV(k, false) }
-	n := len(w.tabs)
-	switch {
-	case key(imgui.KeyN) && io.KeyAlt():
-		d.add = &addDisplay{window: w}
-	case key(imgui.KeyN):
-		d.add = &addDisplay{}
-	case key(imgui.KeyW) && n > 0:
-		d.closeTab(w, w.active)
-	case key(imgui.KeyTab) && n > 1:
-		if io.KeyShift() {
-			w.active = (w.active + n - 1) % n
-		} else {
-			w.active = (w.active + 1) % n
-		}
-		d.focus = w.current()
-	case key(imgui.KeyPageUp) && io.KeyShift() && w.active > 0:
-		w.tabs[w.active], w.tabs[w.active-1] = w.tabs[w.active-1], w.tabs[w.active]
-		w.active--
-	case key(imgui.KeyPageDown) && io.KeyShift() && w.active < n-1:
-		w.tabs[w.active], w.tabs[w.active+1] = w.tabs[w.active+1], w.tabs[w.active]
-		w.active++
-	case key(imgui.KeyB):
-		w.hideTitle = !w.hideTitle
+	d.monitors, d.wasFull, d.resolved = ms, p.IsFullScreen(), true
+	mv := imgui.MainViewport()
+	d.mainMon = monitorAt(ms, mv.Pos().X+mv.Size().X/2, mv.Pos().Y+mv.Size().Y/2)
+	taken := map[int]bool{d.mainMon: true}
+	for _, s := range d.screens {
+		s.now = nil
 	}
-}
-
-func (d *cabDisplays) closeTab(w *cabWindow, i int) {
-	w.tabs = slices.Delete(w.tabs, i, i+1)
-	if w.active >= i && w.active > 0 {
-		w.active--
-	}
-	if len(w.tabs) == 0 && w != d.windows[0] {
-		w.closed = true
-		d.focusWin = d.windows[0]
-	}
-	d.focus = d.focusWin.current()
-}
-
-func (d *cabDisplays) nextID() int {
-	id := 1
-	for slices.ContainsFunc(d.windows, func(w *cabWindow) bool { return w.id == id }) {
-		id++
-	}
-	return id
-}
-
-const cabTitleH, cabTabH = 25, 21
-
-func (d *cabDisplays) drawWindow(w *cabWindow, main bool, config *Config, p platform.Platform, r renderer.Renderer, c *client.ControlClient, sc scope.Scope,
-	events []sim.Event, lg *log.Logger) renderer.Stats {
-	name := fmt.Sprintf("KeyUp : %d##cabwindow%d", w.id, w.id)
-	flags := imgui.WindowFlagsNoTitleBar | imgui.WindowFlagsNoScrollbar | imgui.WindowFlagsNoScrollWithMouse | imgui.WindowFlagsNoCollapse |
-		imgui.WindowFlagsNoSavedSettings
-	if main {
-		mv := imgui.MainViewport()
-		imgui.SetNextWindowPos(mv.Pos())
-		imgui.SetNextWindowSize(mv.Size())
-		imgui.SetNextWindowViewport(mv.ID())
-		flags |= imgui.WindowFlagsNoMove | imgui.WindowFlagsNoResize | imgui.WindowFlagsNoBringToFrontOnFocus
-	} else if w.place {
-		imgui.SetNextWindowPos(w.pos)
-		imgui.SetNextWindowSize(w.size)
-		w.place = false
-	}
-	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: 320, Y: 220}, imgui.Vec2{X: 8000, Y: 8000})
-	imgui.PushStyleVarVec2(imgui.StyleVarWindowPadding, imgui.Vec2{})
-	imgui.PushStyleVarFloat(imgui.StyleVarWindowRounding, 0)
-	imgui.PushStyleVarFloat(imgui.StyleVarWindowBorderSize, 0)
-	imgui.PushStyleColorVec4(imgui.ColWindowBg, imgui.Vec4{X: 0, Y: 0, Z: 0, W: 1})
-	imgui.BeginV(name, nil, flags)
-	imgui.PopStyleColor()
-	imgui.PopStyleVarV(3)
-
-	wp, ws := imgui.WindowPos(), imgui.WindowSize()
-	w.pos, w.size = wp, ws
-	if imgui.IsWindowFocusedV(imgui.FocusedFlagsRootAndChildWindows) {
-		d.focusWin = w
-		if !d.inFront && !main {
-			d.pinnedToFront(config)
-		}
-		d.inFront = !main
-	} else if d.focusWin == w {
-		d.inFront = false
-	}
-	dl := imgui.WindowDrawList()
-	gui.PushFont(keyUpWindowFont())
-	y := wp.Y
-	if !main && !w.hideTitle {
-		d.drawTitle(w, dl, wp, ws)
-		y += cabTitleH
-	}
-	d.drawTabs(w, main, dl, imgui.Vec2{X: wp.X, Y: y}, ws.X)
-	gui.PopFont()
-	y += cabTabH
-
-	p0, p1 := imgui.Vec2{X: wp.X, Y: y}, imgui.Vec2{X: wp.X + ws.X, Y: wp.Y + ws.Y}
-	if !main {
-		p1.X, p1.Y = p1.X-1, p1.Y-1
-		dl.AddRectV(wp, imgui.Vec2{X: wp.X + ws.X, Y: wp.Y + ws.Y}, rgb8{60, 60, 60}.u32(1), 0, 0, 1)
-	}
-	var stats renderer.Stats
-	if t := w.current(); t != nil && p1.X > p0.X+20 && p1.Y > p0.Y+20 {
-		// A button over all of it, so that clicks don't move the window;
-		// a few pixels stay free at the edges to resize it.
-		edge := float32(5)
-		if main {
-			edge = 0
-		}
-		imgui.SetCursorScreenPos(imgui.Vec2{X: p0.X + edge, Y: p0.Y})
-		imgui.InvisibleButtonV("##display", imgui.Vec2{X: p1.X - p0.X - 2*edge, Y: p1.Y - p0.Y - edge},
-			imgui.ButtonFlagsMouseButtonLeft|imgui.ButtonFlagsMouseButtonRight|imgui.ButtonFlagsMouseButtonMiddle)
-		hovered := imgui.IsItemHoveredV(imgui.HoveredFlagsAllowWhenBlockedByActiveItem) && d.add == nil && !hasActiveModalDialogs()
-		if imgui.IsItemActivated() {
-			d.focus, d.focusWin = t, w
-		}
-		focused := d.focus == t && d.add == nil && !imgui.CurrentIO().WantTextInput() && !hasActiveModalDialogs()
-		switch t.mode {
-		case displayASDEX:
-			t.asdex.draw(d, c, p, dl, p0, p1, hovered, focused)
-		case displayCab:
-			t.cab.draw(d, c, p, dl, p0, p1, hovered, focused)
-		case displaySTARS:
-			stats = d.drawSTARS(p, r, c, sc, dl, p0, p1, hovered, focused, events, lg)
-		}
-	} else if t == nil && len(d.windows) == 1 {
-		imgui.SetCursorScreenPos(imgui.Vec2{X: p0.X + 20, Y: p0.Y + 20})
-		imgui.TextDisabled("No displays. Ctrl+Alt+N adds one.")
-	}
-	imgui.End()
-
-	for _, t := range w.tabs {
-		if t.cab != nil {
-			t.cab.drawSettings(fmt.Sprintf("%p", t))
-		}
-	}
-	return stats
-}
-
-func (d *cabDisplays) drawTitle(w *cabWindow, dl *imgui.DrawList, wp, ws imgui.Vec2) {
-	dl.AddRectFilledV(wp, imgui.Vec2{X: wp.X + ws.X, Y: wp.Y + cabTitleH}, rgb8{20, 20, 20}.u32(1), 0, 0)
-	white := rgb8{225, 225, 225}.u32(1)
-	d.menuButton(w, dl, imgui.Vec2{X: wp.X + 9, Y: wp.Y + 7})
-	dl.AddTextVec2(imgui.Vec2{X: wp.X + 34, Y: wp.Y + 5}, white, fmt.Sprintf("KeyUp : %d", w.id))
-	// Close.
-	x := wp.X + ws.X - 24
-	imgui.SetCursorScreenPos(imgui.Vec2{X: x - 6, Y: wp.Y})
-	if imgui.InvisibleButton("##close", imgui.Vec2{X: 30, Y: cabTitleH}) {
-		w.closed = true
-		d.focusWin = d.windows[0]
-		d.focus = d.focusWin.current()
-	}
-	if imgui.IsItemHovered() {
-		dl.AddRectFilledV(imgui.Vec2{X: x - 6, Y: wp.Y}, imgui.Vec2{X: x + 24, Y: wp.Y + cabTitleH}, rgb8{196, 43, 28}.u32(1), 0, 0)
-	}
-	dl.AddLineV(imgui.Vec2{X: x + 4, Y: wp.Y + 8}, imgui.Vec2{X: x + 14, Y: wp.Y + 18}, white, 1.2)
-	dl.AddLineV(imgui.Vec2{X: x + 14, Y: wp.Y + 8}, imgui.Vec2{X: x + 4, Y: wp.Y + 18}, white, 1.2)
-}
-
-// menuButton is the three lines that open the window's menu.
-func (d *cabDisplays) menuButton(w *cabWindow, dl *imgui.DrawList, at imgui.Vec2) {
-	imgui.SetCursorScreenPos(imgui.Vec2{X: at.X - 6, Y: at.Y - 5})
-	id := fmt.Sprintf("##cabmenu%d", w.id)
-	if imgui.InvisibleButton("##menu", imgui.Vec2{X: 24, Y: 22}) {
-		imgui.OpenPopupStr(id)
-	}
-	col := rgb8{210, 210, 210}.u32(1)
-	if imgui.IsItemHovered() {
-		col = rgb8{255, 255, 255}.u32(1)
-	}
-	for i := range 3 {
-		y := at.Y + 2 + float32(i)*4
-		dl.AddLineV(imgui.Vec2{X: at.X, Y: y}, imgui.Vec2{X: at.X + 12, Y: y}, col, 1.3)
-	}
-	imgui.PushStyleVarVec2(imgui.StyleVarWindowPadding, imgui.Vec2{X: 8, Y: 8})
-	gui.PushFont(keyUpFont(14))
-	defer gui.PopFont()
-	if imgui.BeginPopup(id) {
-		if imgui.MenuItemBoolV("Add display window...", "Ctrl+N", false, true) {
-			d.add = &addDisplay{}
-		}
-		if imgui.MenuItemBoolV("Add display tab...", "Ctrl+Alt+N", false, true) {
-			d.add = &addDisplay{window: w}
-		}
-		t := w.current()
-		if imgui.MenuItemBoolV("Close tab", "Ctrl+W", false, t != nil) {
-			d.closeTab(w, w.active)
-		}
-		if t != nil && t.cab != nil {
-			imgui.Separator()
-			if imgui.MenuItemBoolV("Display settings...", "Ctrl+D", false, true) {
-				t.cab.settings = true
-			}
-		}
-		imgui.Separator()
-		d.setupMenu()
-		if w != d.windows[0] {
-			imgui.Separator()
-			if imgui.MenuItemBoolV("Hide title bar", "Ctrl+B", w.hideTitle, true) {
-				w.hideTitle = !w.hideTitle
-			}
-		}
-		imgui.EndPopup()
-	}
-	imgui.PopStyleVar()
-}
-
-// setupMenu is the part of the menu with the display setups: the windows,
-// their tabs and the settings of each display, saved under a name.
-func (d *cabDisplays) setupMenu() {
-	var names []string
-	for name := range util.SortedMap(d.saved.Setups) {
-		names = append(names, name)
-	}
-	if imgui.BeginMenu("Open display setup") {
-		if imgui.MenuItemBoolV("Default", "", false, true) {
-			d.pending = func() { d.load(nil) }
-		}
-		if len(names) > 0 {
-			imgui.Separator()
-		}
-		for _, name := range names {
-			if imgui.MenuItemBoolV(name, "", name == d.saved.Setup, true) {
-				d.pending = func() {
-					d.saved.Setup = name
-					d.load(d.saved.Setups[name])
+	for _, same := range []func(a, b platform.KeyUpMonitor) bool{
+		func(a, b platform.KeyUpMonitor) bool { return a == b },
+		func(a, b platform.KeyUpMonitor) bool { return a.Pos == b.Pos },
+		func(a, b platform.KeyUpMonitor) bool { return a.Name == b.Name },
+		func(a, b platform.KeyUpMonitor) bool { return true },
+	} {
+		for _, s := range d.screens[1:] {
+			for i := range ms {
+				if s.now == nil && !taken[i] && len(s.boxes) > 0 && same(s.monitor, ms[i]) {
+					s.now, taken[i] = &ms[i], true
 				}
 			}
 		}
-		imgui.EndMenu()
 	}
-	if name := d.saved.Setup; name != "" && slices.Contains(names, name) {
-		if imgui.MenuItemBoolV("Save display setup \""+name+"\"", "", false, true) {
-			d.saved.Setups[name] = d.windowConfigs()
+	d.screens = slices.DeleteFunc(d.screens, func(s *cabScreen) bool { return s != d.screens[0] && len(s.boxes) == 0 })
+	d.guests = nil
+	for _, s := range d.screens[1:] {
+		if s.now != nil {
+			s.monitor = *s.now
 		}
-	}
-	if imgui.BeginMenu("Save display setup as") {
-		imgui.SetNextItemWidth(200)
-		enter := imgui.InputTextWithHint("##setupname", "Name", &d.setupName, imgui.InputTextFlagsEnterReturnsTrue, nil)
-		imgui.SameLine()
-		name := strings.TrimSpace(d.setupName)
-		imgui.BeginDisabledV(name == "" || name == "Default")
-		if (imgui.Button("Save") || enter) && name != "" && name != "Default" {
-			if d.saved.Setups == nil {
-				d.saved.Setups = make(map[string][]CabWindowConfig)
-			}
-			d.saved.Setups[name] = d.windowConfigs()
-			d.saved.Setup, d.setupName = name, ""
-			imgui.CloseCurrentPopup()
-		}
-		imgui.EndDisabled()
-		imgui.EndMenu()
-	}
-	if len(names) > 0 && imgui.BeginMenu("Delete display setup") {
-		for _, name := range names {
-			if imgui.MenuItemBoolV(name, "", false, true) {
-				delete(d.saved.Setups, name)
+		for _, b := range s.boxes {
+			b.place = true
+			if s.now == nil {
+				d.guests = append(d.guests, b.tabs...)
 			}
 		}
-		imgui.EndMenu()
+	}
+	// The other ones, for Arrange screens.
+	for i := range ms {
+		if !taken[i] {
+			d.screens = append(d.screens, &cabScreen{monitor: ms[i], now: &ms[i]})
+		}
+	}
+	if len(d.screens[0].boxes) == 0 && len(d.guests) > 0 {
+		d.screens[0].boxes = []*cabBox{d.newBox(fullBox, nil)}
 	}
 }
 
-func (d *cabDisplays) drawTabs(w *cabWindow, main bool, dl *imgui.DrawList, at imgui.Vec2, width float32) {
-	dl.AddRectFilledV(at, imgui.Vec2{X: at.X + width, Y: at.Y + cabTabH}, rgb8{0, 0, 0}.u32(1), 0, 0)
-	dl.AddRectFilledV(imgui.Vec2{X: at.X, Y: at.Y + cabTabH - 1}, imgui.Vec2{X: at.X + width, Y: at.Y + cabTabH}, rgb8{51, 51, 51}.u32(1), 0, 0)
-	x := at.X
-	if main || w.hideTitle {
-		d.menuButton(w, dl, imgui.Vec2{X: x + 8, Y: at.Y + 5})
-		x += 28
+func monitorAt(ms []platform.KeyUpMonitor, x, y float32) int {
+	return max(0, slices.IndexFunc(ms, func(m platform.KeyUpMonitor) bool {
+		return x >= m.Pos[0] && x < m.Pos[0]+m.Size[0] && y >= m.Pos[1] && y < m.Pos[1]+m.Size[1]
+	}))
+}
+
+// tabsOf are the displays in a box.
+func (d *cabDisplays) tabsOf(b *cabBox) []*cabTab {
+	if len(d.guests) > 0 && len(d.screens[0].boxes) > 0 && d.screens[0].boxes[0] == b {
+		return append(slices.Clone(b.tabs), d.guests...)
 	}
-	closing, moving := -1, -1
-	for i, t := range w.tabs {
+	return b.tabs
+}
+
+func (d *cabDisplays) current(b *cabBox) *cabTab {
+	tabs := d.tabsOf(b)
+	if len(tabs) == 0 {
+		return nil
+	}
+	b.active = min(max(b.active, 0), len(tabs)-1)
+	return tabs[b.active]
+}
+
+// park keeps the settings of a display that is taken away.
+func (d *cabDisplays) park(t *cabTab) {
+	if !isSmallDisplay(t.mode) {
+		d.parked[t.mode] = t.config()
+	}
+}
+
+// closeTab takes a display away.
+func (d *cabDisplays) closeTab(s *cabScreen, b *cabBox, i int) {
+	if i >= len(b.tabs) {
+		return // one from another monitor
+	}
+	d.park(b.tabs[i])
+	b.tabs = slices.Delete(b.tabs, i, i+1)
+	if b.active >= i && b.active > 0 {
+		b.active--
+	}
+	if len(b.tabs) == 0 && s != d.screens[0] && !s.whole {
+		s.boxes = slices.DeleteFunc(s.boxes, func(o *cabBox) bool { return o == b })
+	}
+	if d.focus = d.current(b); d.focus == nil {
+		d.focusFirst()
+	}
+}
+
+// screenOf returns the screen that a box is on.
+func (d *cabDisplays) screenOf(b *cabBox) *cabScreen {
+	for _, s := range d.screens {
+		if slices.Contains(s.boxes, b) {
+			return s
+		}
+	}
+	return nil
+}
+
+// hotkeys are the ones of CRC. They are never needed.
+func (d *cabDisplays) hotkeys() {
+	io := imgui.CurrentIO()
+	if !io.KeyCtrl() {
+		return
+	}
+	key := func(k imgui.Key) bool { return imgui.IsKeyPressedBoolV(k, false) }
+	if key(imgui.KeyN) {
+		keyUpArrange.open(d, false)
+		return
+	}
+	b := d.focusBox
+	if b == nil {
+		return
+	}
+	s := d.screenOf(b)
+	n := len(d.tabsOf(b))
+	loose := s != nil && s != d.screens[0] && !s.whole
+	switch {
+	case key(imgui.KeyW) && (n > 1 || loose):
+		d.closeTab(s, b, b.active)
+	case key(imgui.KeyTab) && n > 1:
+		b.active = (b.active + util.Select(io.KeyShift(), n-1, 1)) % n
+		d.focus = d.current(b)
+	case key(imgui.KeyB) && loose:
+		b.hideTitle = !b.hideTitle
+	}
+}
+
+// keyUpToggleFullScreen is Alt+Enter: full screen for KeyUp's window, or for
+// the displays on another monitor if one of those is in use.
+func keyUpToggleFullScreen(p platform.Platform, c *client.ControlClient) {
+	if d := keyUpCab; d != nil && c != nil && d.client == c && d.focusBox != nil && keyUpPause.shown == 0 && !keyUpArrange.shown {
+		if s := d.screenOf(d.focusBox); s != nil && s != d.screens[0] && s.now != nil {
+			d.setWhole(s, !s.whole)
+			return
+		}
+	}
+	p.EnableFullScreen(!p.IsFullScreen())
+}
+
+// setWhole makes another monitor all KeyUp's, or only has windows on it.
+func (d *cabDisplays) setWhole(s *cabScreen, whole bool) {
+	s.whole = whole
+	for _, b := range s.boxes {
+		b.place = true
+		if len(s.boxes) == 1 {
+			if whole {
+				b.rect = fullBox
+			} else if b.rect.full() {
+				b.rect = boxRect{0.1, 0.1, 0.9, 0.9}
+			}
+		}
+	}
+	if whole {
+		// Windows can be over each other; boxes can't.
+		rects := s.rects()
+		for i := range rects {
+			for j := range i {
+				if rects[i].overlaps(rects[j]) {
+					d.applyPreset(s, min(len(rects), len(screenPresets))-1, false)
+					return
+				}
+			}
+		}
+	}
+}
+
+// applyPreset divides a screen again. What was in the boxes stays there, in
+// the same order; with fill, new ones get what is not shown yet. It returns
+// the displays for which there is no box any more.
+func (d *cabDisplays) applyPreset(s *cabScreen, preset int, fill bool) []*cabTab {
+	rects := screenPresets[preset].boxes
+	slices.SortStableFunc(s.boxes, func(a, b *cabBox) int { // the empty ones go first
+		return util.Select(len(a.tabs) == 0, 1, 0) - util.Select(len(b.tabs) == 0, 1, 0)
+	})
+	var left []*cabTab
+	for i, r := range rects {
+		if i >= len(s.boxes) {
+			s.boxes = append(s.boxes, d.newBox(r, nil))
+		}
+		s.boxes[i].rect, s.boxes[i].place = r, true
+	}
+	for _, b := range s.boxes[len(rects):] {
+		for _, t := range b.tabs {
+			d.park(t)
+			left = append(left, t)
+		}
+	}
+	s.boxes = s.boxes[:len(rects)]
+	if fill {
+		for _, b := range s.boxes {
+			if len(b.tabs) > 0 {
+				continue
+			}
+			for _, mode := range d.displays() {
+				if _, _, t := d.find(mode); t == nil {
+					if t := d.newTab(mode); t != nil {
+						b.tabs = []*cabTab{t}
+						break
+					}
+				}
+			}
+		}
+	}
+	return left
+}
+
+///////////////////////////////////////////////////////////////////////////
+// Drawing
+
+const cabTitleH, cabTabH = 25, 21
+
+// displayDraw is what it takes to draw the displays in a frame.
+type displayDraw struct {
+	d      *cabDisplays
+	p      platform.Platform
+	r      renderer.Renderer
+	c      *client.ControlClient
+	sc     scope.Scope
+	events []sim.Event
+	lg     *log.Logger
+	stats  *renderer.Stats
+	live   bool // the displays get the mouse and the keyboard
+}
+
+const displayWindowFlags = imgui.WindowFlagsNoTitleBar | imgui.WindowFlagsNoScrollbar | imgui.WindowFlagsNoScrollWithMouse |
+	imgui.WindowFlagsNoCollapse | imgui.WindowFlagsNoSavedSettings | imgui.WindowFlagsNoNav
+
+func pushDisplayStyle() {
+	imgui.PushStyleVarVec2(imgui.StyleVarWindowPadding, imgui.Vec2{})
+	imgui.PushStyleVarFloat(imgui.StyleVarWindowRounding, 0)
+	imgui.PushStyleVarFloat(imgui.StyleVarWindowBorderSize, 0)
+	imgui.PushStyleVarFloat(imgui.StyleVarChildBorderSize, 0)
+	imgui.PushStyleVarFloat(imgui.StyleVarChildRounding, 0)
+	imgui.PushStyleColorVec4(imgui.ColWindowBg, imgui.Vec4{W: 1})
+	imgui.PushStyleColorVec4(imgui.ColChildBg, imgui.Vec4{W: 1})
+}
+
+func popDisplayStyle() {
+	imgui.PopStyleColorV(2)
+	imgui.PopStyleVarV(5)
+}
+
+// least is the smallest size of a box, as parts of the screen.
+func leastBox(size imgui.Vec2) [2]float32 {
+	return [2]float32{min(180/max(size.X, 1), 0.5), min(110/max(size.Y, 1), 0.5)}
+}
+
+// boxPixels is where a box is on a screen. Boxes side by side have a thin
+// line between them.
+func boxPixels(r boxRect, pos, size imgui.Vec2) (p0, p1 imgui.Vec2) {
+	at := func(f, o, s float32) float32 { return o + float32(int(f*s+0.5)) }
+	p0 = imgui.Vec2{X: at(r[0], pos.X, size.X), Y: at(r[1], pos.Y, size.Y)}
+	p1 = imgui.Vec2{X: at(r[2], pos.X, size.X), Y: at(r[3], pos.Y, size.Y)}
+	if r[0] > layoutEps {
+		p0.X++
+	}
+	if r[1] > layoutEps {
+		p0.Y++
+	}
+	if r[2] < 1-layoutEps {
+		p1.X--
+	}
+	if r[3] < 1-layoutEps {
+		p1.Y--
+	}
+	return p0, p1
+}
+
+// canvas draws a screen that is all KeyUp's.
+func (dd *displayDraw) canvas(s *cabScreen, i int, pos, size imgui.Vec2) {
+	d := dd.d
+	if size.X < 50 || size.Y < 50 {
+		return // minimized
+	}
+	name := fmt.Sprintf("KeyUp##canvas%d", i)
+	imgui.SetNextWindowPos(pos)
+	if i == 0 {
+		imgui.SetNextWindowSize(size)
+		imgui.SetNextWindowViewport(imgui.MainViewport().ID())
+	} else {
+		// One pixel taller than the monitor, as the main window
+		// (platform/glfw/keyup_borderless.go).
+		imgui.SetNextWindowSize(imgui.Vec2{X: size.X, Y: size.Y + 1})
+	}
+	pushDisplayStyle()
+	imgui.BeginV(name, nil, displayWindowFlags|imgui.WindowFlagsNoMove|imgui.WindowFlagsNoResize|imgui.WindowFlagsNoBringToFrontOnFocus)
+	popDisplayStyle()
+
+	over := dd.live && keyUpPause.shown == 0 && imgui.IsWindowHoveredV(imgui.HoveredFlagsChildWindows|imgui.HoveredFlagsAllowWhenBlockedByActiveItem)
+	busy := dd.edges(s, pos, size, over)
+	dl := imgui.WindowDrawList()
+	line := rgb8{58, 62, 66}.u32(1)
+	for _, b := range s.boxes {
+		p0, p1 := boxPixels(b.rect, pos, size)
+		if p1.X-p0.X < 20 || p1.Y-p0.Y < 20 {
+			continue
+		}
+		if !b.rect.full() {
+			dl.AddRectV(imgui.Vec2{X: p0.X - 1, Y: p0.Y - 1}, imgui.Vec2{X: p1.X + 1, Y: p1.Y + 1}, line, 0, 0, 1)
+		}
+		imgui.SetCursorScreenPos(p0)
+		pushDisplayStyle()
+		imgui.BeginChildStrV(fmt.Sprintf("##box%d", b.id), imgui.Vec2{X: p1.X - p0.X, Y: p1.Y - p0.Y}, 0,
+			imgui.WindowFlagsNoScrollbar|imgui.WindowFlagsNoScrollWithMouse|imgui.WindowFlagsNoMove|imgui.WindowFlagsNoNav)
+		popDisplayStyle()
+		dd.box(s, b, name, p0, p1, 0, !busy)
+		imgui.EndChild()
+	}
+	if e := d.dragEdge; e != nil && d.dragOn == s {
+		drawEdge(imgui.ForegroundDrawListViewportPtrV(imgui.WindowViewport()), e, pos, size, keyUpU32(keyUpAccent))
+	}
+	if len(s.boxes) == 0 {
+		lobbyText(dl, imgui.Vec2{X: pos.X + size.X/2, Y: pos.Y + size.Y/2}, 17, false, keyUpU32(keyUpMuted), "No displays here. Pause with Ctrl+P and choose Arrange screens.", 0.5)
+	}
+	if i > 0 && keyUpPause.shown > 0 { // the pause screen is on the first one
+		fg := imgui.ForegroundDrawListViewportPtrV(imgui.WindowViewport())
+		fg.AddRectFilled(pos, imgui.Vec2{X: pos.X + size.X, Y: pos.Y + size.Y + 1}, keyUpU32(imgui.Vec4{X: 0.055, Y: 0.059, Z: 0.063, W: 0.93 * keyUpPause.shown}))
+		lobbyText(fg, imgui.Vec2{X: pos.X + size.X/2, Y: pos.Y + size.Y/2}, 64, true, keyUpU32(imgui.Vec4{X: 1, Y: 1, Z: 1, W: 0.85 * keyUpPause.shown}), "PAUSED", 0.5)
+	}
+	imgui.End()
+	dd.settings(s)
+}
+
+func drawEdge(dl *imgui.DrawList, e *layoutEdge, pos, size imgui.Vec2, col uint32) {
+	if e.axis == 0 {
+		x := float32(int(pos.X + e.at*size.X))
+		dl.AddRectFilled(imgui.Vec2{X: x - 1, Y: pos.Y + e.visible[0]*size.Y}, imgui.Vec2{X: x + 1, Y: pos.Y + e.visible[1]*size.Y}, col)
+	} else {
+		y := float32(int(pos.Y + e.at*size.Y))
+		dl.AddRectFilled(imgui.Vec2{X: pos.X + e.visible[0]*size.X, Y: y - 1}, imgui.Vec2{X: pos.X + e.visible[1]*size.X, Y: y + 1}, col)
+	}
+}
+
+// edges has the lines between the boxes dragged. It reports whether the
+// mouse is taken for that.
+func (dd *displayDraw) edges(s *cabScreen, pos, size imgui.Vec2, over bool) bool {
+	d := dd.d
+	mouse := imgui.MousePos()
+	x, y := (mouse.X-pos.X)/size.X, (mouse.Y-pos.Y)/size.Y
+	if d.dragEdge != nil && d.dragOn == s {
+		e := d.dragEdge
+		if !imgui.IsMouseDown(imgui.MouseButtonLeft) {
+			d.dragEdge = nil
+			d.save()
+			return true
+		}
+		rects := s.rects()
+		e.move(rects, util.Select(e.axis == 0, x, y)-d.dragOff, 8/util.Select(e.axis == 0, size.X, size.Y))
+		s.setRects(rects)
+		setEdgeCursor(e.axis)
+		return true
+	}
+	if !over || d.dragEdge != nil || imgui.IsMouseDragging(imgui.MouseButtonLeft) {
+		return false
+	}
+	e, ok := edgeAt(s.rects(), x, y, 4/size.X, 4/size.Y, false)
+	if !ok {
+		return false
+	}
+	setEdgeCursor(e.axis)
+	if imgui.IsMouseClickedBool(imgui.MouseButtonLeft) {
+		e.limit(s.rects(), leastBox(size))
+		d.dragEdge, d.dragOn, d.dragOff = &e, s, util.Select(e.axis == 0, x, y)-e.at
+	}
+	return true
+}
+
+func setEdgeCursor(axis int) {
+	imgui.SetMouseCursor(util.Select(axis == 0, imgui.MouseCursorResizeEW, imgui.MouseCursorResizeNS))
+}
+
+// box draws what is in a box.
+func (dd *displayDraw) box(s *cabScreen, b *cabBox, window string, p0, p1 imgui.Vec2, edge float32, free bool) {
+	d := dd.d
+	dl := imgui.WindowDrawList()
+	if len(d.tabsOf(b)) > 1 {
+		gui.PushFont(keyUpWindowFont())
+		dd.tabs(s, b, dl, p0, p1.X-p0.X)
+		gui.PopFont()
+		p0.Y += cabTabH
+	}
+	t := d.current(b) // sets b.active right as well
+	for i, o := range d.tabsOf(b) {
+		if isSmallDisplay(o.mode) {
+			d.docks[o.mode] = dock{window: window, p0: p0, p1: p1, visible: i == b.active}
+		}
+	}
+	if p1.X < p0.X+20 || p1.Y < p0.Y+20 {
+		return
+	}
+	if t != nil && isSmallDisplay(t.mode) {
+		return // it is drawn later (keyUpBeginDock)
+	}
+	// A button over all of it, so that clicks don't move the window; a few
+	// pixels stay free at the edges of a loose one to resize it.
+	imgui.SetCursorScreenPos(imgui.Vec2{X: p0.X + edge, Y: p0.Y})
+	imgui.InvisibleButtonV("##display", imgui.Vec2{X: p1.X - p0.X - 2*edge, Y: p1.Y - p0.Y - edge},
+		imgui.ButtonFlagsMouseButtonLeft|imgui.ButtonFlagsMouseButtonRight|imgui.ButtonFlagsMouseButtonMiddle)
+	hovered := imgui.IsItemHoveredV(imgui.HoveredFlagsAllowWhenBlockedByActiveItem) && dd.live && free
+	if t == nil {
+		lobbyText(dl, imgui.Vec2{X: (p0.X + p1.X) / 2, Y: (p0.Y + p1.Y) / 2}, 15, false, keyUpU32(keyUpMuted), "Empty", 0.5)
+		return
+	}
+	if imgui.IsItemActivated() && free {
+		d.focus, d.focusBox = t, b
+	}
+	focused := d.focus == t && dd.live && !imgui.CurrentIO().WantTextInput()
+	switch t.mode {
+	case displayASDEX:
+		t.asdex.draw(d, dd.c, dd.p, dl, p0, p1, hovered, focused)
+	case displayCab:
+		t.cab.draw(d, dd.c, dd.p, dl, p0, p1, hovered, focused)
+	case displaySTARS:
+		st := d.drawSTARS(dd.p, dd.r, dd.c, dd.sc, dl, p0, p1, hovered, focused, dd.events, dd.lg)
+		dd.stats.NDrawCalls += st.NDrawCalls
+	}
+}
+
+// settings draws the settings windows of the cab displays.
+func (dd *displayDraw) settings(s *cabScreen) {
+	for _, b := range s.boxes {
+		for _, t := range dd.d.tabsOf(b) {
+			if t.cab != nil {
+				t.cab.drawSettings(fmt.Sprintf("%p", t))
+			}
+		}
+	}
+}
+
+// loose draws a window of its own on a monitor with the desktop.
+func (dd *displayDraw) loose(s *cabScreen, b *cabBox) {
+	d, m := dd.d, *s.now
+	abs := func(r boxRect) (pos, size imgui.Vec2) {
+		return imgui.Vec2{X: m.Pos[0] + r[0]*m.Size[0], Y: m.Pos[1] + r[1]*m.Size[1]}, imgui.Vec2{X: r.w() * m.Size[0], Y: r.h() * m.Size[1]}
+	}
+	if b.place {
+		pos, size := abs(b.rect)
+		imgui.SetNextWindowPos(pos)
+		imgui.SetNextWindowSize(size)
+	}
+	placed := b.place
+	b.place = false
+	label := "KeyUp"
+	if t := d.current(b); t != nil {
+		label = "KeyUp : " + t.name()
+	}
+	name := fmt.Sprintf("%s###keyuploose%d", label, b.id)
+	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: 240, Y: 120}, imgui.Vec2{X: 8000, Y: 8000})
+	pushDisplayStyle()
+	imgui.BeginV(name, nil, displayWindowFlags)
+	popDisplayStyle()
+	pos, size := imgui.WindowPos(), imgui.WindowSize()
+
+	if !placed && !imgui.IsMouseDown(imgui.MouseButtonLeft) {
+		r := boxRect{(pos.X - m.Pos[0]) / m.Size[0], (pos.Y - m.Pos[1]) / m.Size[1], (pos.X + size.X - m.Pos[0]) / m.Size[0], (pos.Y + size.Y - m.Pos[1]) / m.Size[1]}
+		switch on := monitorAt(d.monitors, pos.X+size.X/2, pos.Y+min(size.Y/2, 200)); {
+		case d.monitors[on] == m:
+			b.rect = r
+		case on == d.mainMon && d.wasFull:
+			b.place = true // that one is full: back to where it was
+		default:
+			for _, o := range d.screens[1:] {
+				if o.now == nil || *o.now != d.monitors[on] {
+					continue
+				}
+				if o.whole {
+					b.place = true
+				} else {
+					n := *o.now
+					b.rect = boxRect{(pos.X - n.Pos[0]) / n.Size[0], (pos.Y - n.Pos[1]) / n.Size[1], (pos.X + size.X - n.Pos[0]) / n.Size[0], (pos.Y + size.Y - n.Pos[1]) / n.Size[1]}
+					s.boxes = slices.DeleteFunc(s.boxes, func(x *cabBox) bool { return x == b })
+					o.boxes = append(o.boxes, b)
+				}
+				break
+			}
+		}
+	}
+	closed := false
+	if vp := imgui.WindowViewport(); vp != nil && vp.ID() != imgui.MainViewport().ID() && vp.PlatformRequestClose() {
+		closed = true // Alt+F4 in the window
+	}
+	dl := imgui.WindowDrawList()
+	p0, p1 := pos, imgui.Vec2{X: pos.X + size.X, Y: pos.Y + size.Y}
+	if !b.hideTitle {
+		full, cl := drawLooseTitle(label, dl, pos, size)
+		if full {
+			d.setWhole(s, true)
+		}
+		closed = closed || cl
+		p0.Y += cabTitleH
+	}
+	dl.AddRectV(pos, p1, rgb8{70, 74, 78}.u32(1), 0, 0, 1)
+	p0.X, p1.X, p1.Y = p0.X+1, p1.X-1, p1.Y-1
+	dd.box(s, b, name, p0, p1, 5, true)
+	imgui.End()
+	if closed {
+		for len(b.tabs) > 0 && slices.Contains(s.boxes, b) {
+			d.closeTab(s, b, 0)
+		}
+		s.boxes = slices.DeleteFunc(s.boxes, func(x *cabBox) bool { return x == b })
+		d.focusFirst()
+	}
+}
+
+// drawLooseTitle draws the title bar of a loose window, with its buttons.
+func drawLooseTitle(title string, dl *imgui.DrawList, pos, size imgui.Vec2) (full, closed bool) {
+	white := rgb8{225, 225, 225}.u32(1)
+	dl.AddRectFilled(pos, imgui.Vec2{X: pos.X + size.X, Y: pos.Y + cabTitleH}, rgb8{28, 30, 32}.u32(1))
+	gui.PushFont(keyUpWindowFont())
+	dl.AddTextVec2(imgui.Vec2{X: pos.X + 11, Y: pos.Y + 5}, white, title)
+	gui.PopFont()
+	const bw = 30
+	mid := pos.Y + cabTitleH/2
+	button := func(id string, x float32, hover rgb8) bool {
+		imgui.SetCursorScreenPos(imgui.Vec2{X: x, Y: pos.Y})
+		hit := imgui.InvisibleButton(id, imgui.Vec2{X: bw, Y: cabTitleH})
+		if imgui.IsItemHovered() {
+			dl.AddRectFilled(imgui.Vec2{X: x, Y: pos.Y}, imgui.Vec2{X: x + bw, Y: pos.Y + cabTitleH}, hover.u32(1))
+		}
+		return hit
+	}
+	x := pos.X + size.X - bw
+	closed = button("##close", x, rgb8{196, 43, 28})
+	dl.AddLineV(imgui.Vec2{X: x + 10, Y: mid - 5}, imgui.Vec2{X: x + 20, Y: mid + 5}, white, 1.2)
+	dl.AddLineV(imgui.Vec2{X: x + 20, Y: mid - 5}, imgui.Vec2{X: x + 10, Y: mid + 5}, white, 1.2)
+	x -= bw
+	full = button("##full", x, rgb8{60, 60, 60})
+	dl.AddRectV(imgui.Vec2{X: x + 10, Y: mid - 5}, imgui.Vec2{X: x + 20, Y: mid + 5}, white, 0, 0, 1)
+	mouse := imgui.MousePos()
+	if imgui.IsWindowHovered() && imgui.IsMouseDoubleClicked(0) && mouse.Y >= pos.Y && mouse.Y < pos.Y+cabTitleH && mouse.X < x {
+		full = true
+	}
+	return full, closed
+}
+
+// tabs draws the row of tabs of a box with more than one display.
+func (dd *displayDraw) tabs(s *cabScreen, b *cabBox, dl *imgui.DrawList, at imgui.Vec2, width float32) {
+	d := dd.d
+	dl.AddRectFilled(at, imgui.Vec2{X: at.X + width, Y: at.Y + cabTabH}, rgb8{0, 0, 0}.u32(1))
+	dl.AddRectFilled(imgui.Vec2{X: at.X, Y: at.Y + cabTabH - 1}, imgui.Vec2{X: at.X + width, Y: at.Y + cabTabH}, rgb8{51, 51, 51}.u32(1))
+	x := at.X
+	closing := -1
+	for i, t := range d.tabsOf(b) {
 		title := t.title()
-		tw := float32(int(imgui.CalcTextSize(title).X + util.Select(i == w.active, float32(23), 42)))
+		closes := i != b.active && i < len(b.tabs) // the one that shows has no cross, as in CRC
+		tw := float32(int(imgui.CalcTextSize(title).X + util.Select(closes, float32(42), 23)))
 		imgui.SetCursorScreenPos(imgui.Vec2{X: x, Y: at.Y})
 		imgui.PushIDInt(int32(i))
-		if imgui.InvisibleButton("##tab", imgui.Vec2{X: tw - util.Select(i == w.active, float32(0), 18), Y: cabTabH}) {
-			w.active = i
-		}
-		if imgui.IsItemActivated() {
-			w.active = i
-			d.focus, d.focusWin = t, w
+		imgui.InvisibleButton("##tab", imgui.Vec2{X: tw - util.Select(closes, float32(18), 0), Y: cabTabH})
+		if imgui.IsItemActivated() && dd.live {
+			b.active = i
+			if !isSmallDisplay(t.mode) {
+				d.focus, d.focusBox = t, b
+			}
 		}
 		hot := imgui.IsItemHovered()
-		imgui.PushStyleVarVec2(imgui.StyleVarWindowPadding, imgui.Vec2{X: 8, Y: 8})
-		if imgui.BeginPopupContextItem() {
-			if imgui.MenuItemBoolV("Move to a new window", "", false, len(w.tabs) > 1 || main) {
-				moving = i
-			}
-			if imgui.MenuItemBoolV("Close", "", false, true) {
-				closing = i
-			}
-			imgui.EndPopup()
-		}
-		imgui.PopStyleVar()
 		hotX := false
-		if i != w.active { // the one that shows has no cross, as in CRC
+		if closes {
 			imgui.SetCursorScreenPos(imgui.Vec2{X: x + tw - 22, Y: at.Y})
-			if imgui.InvisibleButton("##x", imgui.Vec2{X: 18, Y: cabTabH}) {
+			if imgui.InvisibleButton("##x", imgui.Vec2{X: 18, Y: cabTabH}) && dd.live {
 				closing = i
 			}
 			hotX = imgui.IsItemHovered()
@@ -742,7 +1288,7 @@ func (d *cabDisplays) drawTabs(w *cabWindow, main bool, dl *imgui.DrawList, at i
 		imgui.PopID()
 
 		text, cross := rgb8{128, 128, 128}, rgb8{128, 128, 128}
-		if i == w.active {
+		if i == b.active {
 			text = rgb8{255, 255, 255}
 		} else if hot || hotX {
 			text = rgb8{215, 215, 215}
@@ -750,23 +1296,17 @@ func (d *cabDisplays) drawTabs(w *cabWindow, main bool, dl *imgui.DrawList, at i
 		if hotX {
 			cross = rgb8{255, 255, 255}
 		}
-		dl.AddRectFilledV(imgui.Vec2{X: x + tw - 1, Y: at.Y}, imgui.Vec2{X: x + tw, Y: at.Y + cabTabH}, rgb8{51, 51, 51}.u32(1), 0, 0)
+		dl.AddRectFilled(imgui.Vec2{X: x + tw - 1, Y: at.Y}, imgui.Vec2{X: x + tw, Y: at.Y + cabTabH}, rgb8{51, 51, 51}.u32(1))
 		dl.AddTextVec2(imgui.Vec2{X: x + 11, Y: at.Y + 4}, text.u32(1), title)
-		mx, my := float32(int(x+tw-14)), float32(int(at.Y+cabTabH/2))
-		if i != w.active {
+		if closes {
+			mx, my := float32(int(x+tw-14)), float32(int(at.Y+cabTabH/2))
 			dl.AddLineV(imgui.Vec2{X: mx - 3, Y: my - 3}, imgui.Vec2{X: mx + 4, Y: my + 4}, cross.u32(1), 1)
 			dl.AddLineV(imgui.Vec2{X: mx + 3, Y: my - 3}, imgui.Vec2{X: mx - 4, Y: my + 4}, cross.u32(1), 1)
 		}
 		x += tw
 	}
-	if moving >= 0 {
-		t := w.tabs[moving]
-		d.closeTab(w, moving)
-		mv := imgui.MainViewport()
-		d.windows = append(d.windows, &cabWindow{id: d.nextID(), tabs: []*cabTab{t}, place: true,
-			pos: imgui.Vec2{X: mv.Pos().X + mv.Size().X*0.3, Y: mv.Pos().Y + 60}, size: imgui.Vec2{X: mv.Size().X * 0.6, Y: mv.Size().Y * 0.7}})
-	} else if closing >= 0 {
-		d.closeTab(w, closing)
+	if closing >= 0 {
+		d.closeTab(s, b, closing)
 	}
 }
 
@@ -777,16 +1317,28 @@ func (d *cabDisplays) drawSTARS(p platform.Platform, r renderer.Renderer, c *cli
 	if !ok || d.drew {
 		return renderer.Stats{}
 	}
-	// It is drawn in KeyUp's own window first, so it can't be larger.
+	// It is drawn in KeyUp's main window first, or offscreen where it is
+	// larger than that.
 	disp := p.DisplaySize()
-	size := [2]float32{float32(int(min(p1.X-p0.X, disp[0]))), float32(int(min(p1.Y-p0.Y, disp[1])))}
+	size := [2]float32{float32(int(p1.X - p0.X)), float32(int(p1.Y - p0.Y))}
+	if disp[0] < 1 || disp[1] < 1 {
+		return renderer.Stats{} // minimized
+	}
+	scale := p.FramebufferSize()[1] / disp[1]
+	offscreen := (size[0] > disp[0] || size[1] > disp[1]) && copier.KeyUpBeginOffscreen(int(size[0]*scale), int(size[1]*scale))
+	if !offscreen {
+		size = [2]float32{min(size[0], float32(int(disp[0]))), min(size[1], float32(int(disp[1])))}
+	}
 	if size[0] < 10 || size[1] < 10 {
 		return renderer.Stats{}
 	}
 	d.drew, d.starsSz = true, size
 	stats := scope.KeyUpDrawPane(sc, p, r, c, scope.KeyUpPane{Origin: [2]float32{p0.X, p0.Y}, Size: size, Hovered: hovered, Focused: focused}, events, lg)
-	scale := p.FramebufferSize()[1] / disp[1]
-	d.starsTex = copier.KeyUpCopyFramebuffer(d.starsTex, int(size[0]*scale), int(size[1]*scale))
+	if offscreen {
+		d.starsTex = copier.KeyUpEndOffscreen(d.starsTex)
+	} else {
+		d.starsTex = copier.KeyUpCopyFramebuffer(d.starsTex, int(size[0]*scale), int(size[1]*scale))
+	}
 	clearFramebuffer(r, lg)
 	dl.AddImageV(*imgui.NewTextureRefTextureID(imgui.TextureID(d.starsTex)), p0, imgui.Vec2{X: p0.X + size[0], Y: p0.Y + size[1]},
 		imgui.Vec2{X: 0, Y: 1}, imgui.Vec2{X: 1, Y: 0}, 0xffffffff)
@@ -794,104 +1346,43 @@ func (d *cabDisplays) drawSTARS(p platform.Platform, r renderer.Renderer, c *cli
 }
 
 ///////////////////////////////////////////////////////////////////////////
-// Add Display Window
+// The small windows
 
-// addDisplay is the dialog that adds a display: in a new window, or as a
-// tab of a window.
-type addDisplay struct {
-	window   *cabWindow
-	mode     string
-	facility string
-	area     string
-	position string
-	opened   bool
+// keyUpDocked reports whether a small window is in a box.
+func keyUpDocked(mode string) bool {
+	if keyUpCab == nil {
+		return false
+	}
+	_, ok := keyUpCab.docks[mode]
+	return ok
 }
 
-func (d *cabDisplays) drawAdd(p platform.Platform) {
-	a := d.add
-	if a == nil {
-		return
+// keyUpBeginDock starts a small window in its box. It returns false if
+// another tab is in front of it; keyUpEndDock is only for when it is not.
+func keyUpBeginDock(mode string) bool {
+	dk := keyUpCab.docks[mode]
+	if !dk.visible {
+		return false
 	}
-	title := "Add Display Window"
-	if a.window != nil {
-		title = "Add Display Tab"
-	}
-	open := true
-	mv := imgui.MainViewport()
-	imgui.SetNextWindowPosV(imgui.Vec2{X: mv.Pos().X + mv.Size().X/2, Y: mv.Pos().Y + mv.Size().Y/2}, imgui.CondAppearing, imgui.Vec2{X: 0.5, Y: 0.5})
-	imgui.SetNextWindowSizeV(imgui.Vec2{X: 320, Y: 0}, imgui.CondAlways)
-	if !a.opened {
-		imgui.SetNextWindowFocus()
-		a.opened = true
-	}
-	gui.PushFont(keyUpFont(15))
-	defer gui.PopFont()
-	imgui.BeginV(title+"##cab", &open, imgui.WindowFlagsNoResize|imgui.WindowFlagsNoCollapse|imgui.WindowFlagsNoSavedSettings)
-	starsOpen := slices.ContainsFunc(d.windows, func(w *cabWindow) bool {
-		return slices.ContainsFunc(w.tabs, func(t *cabTab) bool { return t.mode == displaySTARS })
-	})
-	combo := func(label string, value *string, choices ...string) {
-		imgui.Text(label)
-		imgui.SetNextItemWidth(-1)
-		if imgui.BeginCombo("##"+label, *value) {
-			for _, ch := range choices {
-				if imgui.SelectableBoolV(ch, ch == *value, 0, imgui.Vec2{}) {
-					*value = ch
-				}
-			}
-			imgui.EndCombo()
-		}
-	}
-	facility := d.facility + " - " + keyUpFacilityNames[d.facility]
-	mode := a.mode
-	surface := util.Select(d.maps.sf.SAID, displaySAID, displayASDEX)
-	combo("Display Mode:", &a.mode, displaySTARS, surface, displayCab)
-	if a.mode != mode {
-		a.facility, a.area, a.position = "", "", ""
-	}
-	if a.facility == "" && a.mode != "" {
-		a.facility = facility // the only one
-	}
-	imgui.BeginDisabledV(a.mode == "")
-	combo("Facility:", &a.facility, facility)
-	imgui.EndDisabled()
-	ready := a.mode != "" && a.facility != ""
-	if a.mode == displaySTARS {
-		if a.area == "" {
-			a.area = d.facility + " TOWER"
-		}
-		combo("Initial Area:", &a.area, d.facility+" TOWER")
-		combo("Initial Position:", &a.position, d.initialPositions()...)
-		ready = ready && a.position != "" && !starsOpen
-		if starsOpen {
-			imgui.TextWrapped("STARS is open already. KeyUp has one STARS display.")
-		}
-	}
-	imgui.Spacing()
-	imgui.BeginDisabledV(!ready)
-	add := imgui.ButtonV("Add Display", imgui.Vec2{X: 100, Y: 0})
-	imgui.EndDisabled()
-	imgui.SameLine()
-	cancel := imgui.ButtonV("Cancel", imgui.Vec2{X: 70, Y: 0}) || imgui.IsKeyPressedBoolV(imgui.KeyEscape, false)
-	imgui.End()
+	pushDisplayStyle()
+	imgui.BeginV(dk.window, nil, 0) // goes on with the window the box is in
+	popDisplayStyle()
+	imgui.SetCursorScreenPos(dk.p0)
+	imgui.PushStyleVarVec2(imgui.StyleVarWindowPadding, imgui.Vec2{X: 10, Y: 8})
+	imgui.PushStyleVarFloat(imgui.StyleVarChildRounding, 0)
+	imgui.PushStyleColorVec4(imgui.ColChildBg, imgui.Vec4{X: 0.02, Y: 0.024, Z: 0.027, W: 1})
+	imgui.BeginChildStrV("##dock"+mode, imgui.Vec2{X: dk.p1.X - dk.p0.X, Y: dk.p1.Y - dk.p0.Y}, imgui.ChildFlagsAlwaysUseWindowPadding, 0)
+	imgui.PopStyleColor()
+	imgui.PopStyleVarV(2)
+	imgui.PushStyleColorVec4(imgui.ColText, keyUpLabel)
+	imgui.TextUnformatted(mode)
+	imgui.PopStyleColor()
+	return true
+}
 
-	if add {
-		position, _, _ := strings.Cut(a.position, " ")
-		if t := d.makeTab(CabTabConfig{Mode: util.Select(a.mode == displaySAID, displayASDEX, a.mode), Position: position}); t != nil {
-			w := a.window
-			if w == nil {
-				w = &cabWindow{id: d.nextID(), place: true, pos: imgui.Vec2{X: mv.Pos().X + mv.Size().X*0.25, Y: mv.Pos().Y + 60},
-					size: imgui.Vec2{X: mv.Size().X * 0.6, Y: mv.Size().Y * 0.75}}
-				d.windows = append(d.windows, w)
-			}
-			w.tabs = append(w.tabs, t)
-			w.active = len(w.tabs) - 1
-			d.focus, d.focusWin = t, w
-		}
-		d.add = nil
-	} else if cancel || !open {
-		d.add = nil
-	}
+func keyUpEndDock() {
+	imgui.EndChild()
+	imgui.End()
 }
 
 // keyUpCabWindowPos is where a small window goes the first time: along the

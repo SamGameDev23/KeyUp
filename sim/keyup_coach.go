@@ -96,6 +96,9 @@ var keyUpVectorWords = []string{"vector", "spacing", "sequenc", "traffic", "fina
 // commands run.
 func (s *Sim) keyUpCoachBefore(tcw TCW, callsign av.ADSBCallsign, transcript string) keyUpCoachState {
 	ac, ok := s.Aircraft[callsign]
+	if ok && ac.Cab != nil {
+		s.cabIdentifies(tcw, ac, transcript)
+	}
 	if !ok || ac.Cab != nil || strings.TrimSpace(transcript) == "" || !s.TCWControlsPosition(tcw, ac.ControllerFrequency) {
 		return keyUpCoachState{}
 	}

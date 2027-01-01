@@ -653,7 +653,6 @@ type cabTargets struct {
 	arrived   time.Time
 	interval  time.Duration
 	history   map[av.ADSBCallsign][]sim.FeetPt // newest last
-	airborne  map[av.ADSBCallsign]time.Time
 }
 
 func (t *cabTargets) update(c *client.ControlClient) {
@@ -711,16 +710,6 @@ func (t *cabTargets) smooth(tg sim.CabTarget, paused bool) sim.CabTarget {
 	return tg
 }
 
-// feetRunway is the surface's strip of a runway.
-func feetRunway(sf *sim.Surface, strip string) *sim.SurfaceRunway {
-	for i := range sf.Runways {
-		if sf.Runways[i].ID == strip {
-			return &sf.Runways[i]
-		}
-	}
-	return nil
-}
-
 // cabHeavy reports whether the ASDE-X shows the type as a heavy: CWT A to
 // E, and the 757 (Sam, 31-12: B752 and B753 are orange).
 func cabHeavy(t sim.CabTarget) bool {
@@ -728,4 +717,19 @@ func cabHeavy(t sim.CabTarget) bool {
 		return true
 	}
 	return t.CWT != "" && t.CWT[0] >= 'A' && t.CWT[0] <= 'E'
+}
+
+// cabDeleteCommand is what the surface displays show after the Delete key:
+// the aircraft clicked next goes, as on STARS (Sam, 1-1).
+const cabDeleteCommand = "DELETE"
+
+// cabDeletePressed reports whether Delete was pressed, as long as it is not
+// the key to talk with.
+func cabDeletePressed() bool {
+	return imgui.IsKeyPressedBoolV(imgui.KeyDelete, false) && !slices.Contains(platform.KeyUpPTTKeys, imgui.KeyDelete)
+}
+
+// cabDelete takes an aircraft out of the sim.
+func cabDelete(c *client.ControlClient, callsign av.ADSBCallsign) {
+	c.RunAircraftCommands(client.AircraftCommandRequest{Callsign: callsign, Commands: "X"}, func(error, string) {})
 }

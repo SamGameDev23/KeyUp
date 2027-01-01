@@ -37,7 +37,7 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 	lg *log.Logger) {
 	ps := &keyUpPause
 	// A friend's menu is another one: the clock is the host's.
-	paused := c != nil && c.Connected() && c.State.Paused && !keyUpGuest(mgr) && !keyUpMulti.open
+	paused := c != nil && c.Connected() && c.State.Paused && !keyUpGuest(mgr) && !keyUpMulti.open && !keyUpArrange.shown
 	if !paused {
 		ps.folded, ps.shown = false, 0
 		return
@@ -115,36 +115,36 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 		gui.PopFont()
 
 		// The buttons.
+		shared := keyUpShared(mgr)
+		bw := float32(200)
+		n := float32(util.Select(shared, 5, 4))
+		bw = min(bw, max((colW-12*(n-1))/n, 150))
 		imgui.SetCursorPos(imgui.Vec2{X: left, Y: top + 30 + bigH + 64})
 		gui.PushFont(keyUpBoldFont(17))
-		if keyUpButton(gui.Icons.PlayCircle+"  Resume", keyUpPrimary, 200, 52) {
+		if keyUpButton(gui.Icons.PlayCircle+"  Resume", keyUpPrimary, bw, 52) {
 			c.ToggleSimPause()
 		}
 		gui.PopFont()
 		gui.PushFont(keyUpFont(16))
+		if shared {
+			imgui.SameLineV(0, 12)
+			if keyUpButton("Positions", keyUpSecondary, bw, 52) {
+				keyUpMulti.open = true
+			}
+		}
+		if keyUpCab != nil && keyUpCab.client == c {
+			imgui.SameLineV(0, 12)
+			if keyUpButton("Arrange screens", keyUpSecondary, bw, 52) {
+				keyUpArrange.open(keyUpCab, false)
+			}
+		}
 		imgui.SameLineV(0, 12)
-		if keyUpButton("New simulation", keyUpSecondary, 200, 52) {
+		if keyUpButton("New simulation", keyUpSecondary, bw, 52) {
 			uiShowConnectDialog(mgr, true, config, p, lg)
 		}
 		imgui.SameLineV(0, 12)
-		if keyUpButton(util.Select(keyUpShared(mgr), "End game", "End session"), keyUpDanger, 200, 52) {
+		if keyUpButton(util.Select(shared, "End game", "End session"), keyUpDanger, bw, 52) {
 			keyUpEndSession(mgr, c, config, p, lg)
-		}
-		gui.PopFont()
-
-		// The screen covers the displays and the windows. They can be moved,
-		// sized, added and closed while the traffic is on hold, which is what
-		// one does first at a new airport (Sam, 31-12).
-		imgui.SetCursorPos(imgui.Vec2{X: left, Y: top + 30 + bigH + 64 + 52 + 12})
-		gui.PushFont(keyUpFont(16))
-		if keyUpButton("Arrange windows", keyUpSecondary, 200, 52) {
-			ps.folded = true
-		}
-		if keyUpShared(mgr) {
-			imgui.SameLineV(0, 12)
-			if keyUpButton("Players and positions", keyUpSecondary, 200, 52) {
-				keyUpMulti.open = true
-			}
 		}
 		gui.PopFont()
 
@@ -179,14 +179,19 @@ func keyUpDrawPauseScreen(mgr *client.ConnectionManager, c *client.ControlClient
 			if i > 0 {
 				imgui.SameLineV(0, 8)
 			}
-			if keyUpChip(w.label, *w.on) {
+			if keyUpDocked(w.label) {
+				keyUpChip(w.label, true)
+				if imgui.IsItemHovered() {
+					imgui.SetTooltip("In a box: change it in Arrange screens.")
+				}
+			} else if keyUpChip(w.label, *w.on) {
 				*w.on = !*w.on
 			}
 		}
 		config.KeyUpHideCoach = !coach
 
 		// Bottom right: the scenario briefing and launch control.
-		bw := imgui.CalcTextSize("Scenario briefing").X + 32
+		bw = imgui.CalcTextSize("Scenario briefing").X + 32
 		lw := imgui.CalcTextSize("Launch control").X + 32
 		imgui.SetCursorPos(imgui.Vec2{X: size.X - 20 - lw - 10 - bw, Y: size.Y - 20 - 38 + dy})
 		// On and off (Sam, 14-12: a second click left them open).

@@ -20,6 +20,7 @@ import (
 	"github.com/mmp/vice/client"
 	"github.com/mmp/vice/gui"
 	"github.com/mmp/vice/platform"
+	"github.com/mmp/vice/scope"
 	"github.com/mmp/vice/sim"
 	"github.com/mmp/vice/util"
 )
@@ -143,9 +144,10 @@ func (t *towerCabView) draw(d *cabDisplays, c *client.ControlClient, p platform.
 	}
 	d.drawFog(dl, v, tower, reach)
 
-	// The aircraft, and then their data blocks over them.
+	// The leader lines, the aircraft over them, and then the data blocks.
 	ft := d.cabTextFont(pr.FontSize)
 	var blocks []cabBlock
+	col := pr.Block.u32(1)
 	if d.targets.state != nil {
 		for _, tg := range d.targets.state.Targets {
 			tg = d.targets.smooth(tg, c.State.Paused)
@@ -156,36 +158,28 @@ func (t *towerCabView) draw(d *cabDisplays, c *client.ControlClient, p platform.
 			if at.X < p0.X-200 || at.X > p1.X+200 || at.Y < p0.Y-100 || at.Y > p1.Y+100 {
 				continue
 			}
-			sym, length := cabSymbolFor(tg)
-			size := max(length/pr.FtPx, util.Select(tg.Half < 25, float32(10), 14))
+			_, length := cabSymbolFor(tg)
+			b := cabBlock{t: tg, at: at, size: max(length/pr.FtPx, util.Select(tg.Half < 25, float32(10), 14))}
+			if !pr.HideBlocks && !t.hidden[tg.Callsign] {
+				if b.lines = t.lines(tg); len(b.lines) > 0 {
+					t.place(&b, ft)
+					end := imgui.Vec2{X: min(max(at.X, b.p0.X), b.p1.X), Y: min(max(at.Y, b.p0.Y), b.p1.Y)}
+					dl.AddLineV(at, end, col, 1)
+				}
+			}
+			blocks = append(blocks, b)
+		}
+		for _, b := range blocks {
+			tg, at, size := b.t, b.at, b.size
+			sym, _ := cabSymbolFor(tg)
 			hdg := v.heading(tg.Hdg)
 			// Its shadow, farther off the higher it is.
 			off := min(size*0.045+max(tg.Alt-d.maps.sf.Elevation, 0)/pr.FtPx*0.12, 60)
 			sym.draw(dl, imgui.Vec2{X: at.X - off, Y: at.Y - off*0.8}, size, hdg, rgb8{0, 0, 0}.u32(0.3))
 			sym.draw(dl, at, size, hdg, pr.Aircraft.u32(1))
 			if keyUpLOSShows(tg.Callsign) {
-				dl.AddCircleV(at, max(size*0.8, 14), asdexRed.u32(1), 32, 2)
+				dl.AddCircleV(at, max(size*0.6, 9), asdexRed.u32(1), 32, 2)
 			}
-			if pr.HideBlocks || t.hidden[tg.Callsign] {
-				blocks = append(blocks, cabBlock{t: tg, at: at, size: size})
-				continue
-			}
-			b := cabBlock{t: tg, at: at, size: size, lines: t.lines(tg)}
-			if len(b.lines) > 0 {
-				t.place(&b, ft)
-			}
-			blocks = append(blocks, b)
-		}
-	}
-	col := pr.Block.u32(1)
-	for _, b := range blocks {
-		if len(b.lines) == 0 {
-			continue
-		}
-		end := imgui.Vec2{X: min(max(b.at.X, b.p0.X), b.p1.X), Y: min(max(b.at.Y, b.p0.Y), b.p1.Y)}
-		if l := float32(gomath.Hypot(float64(end.X-b.at.X), float64(end.Y-b.at.Y))); l > b.size*0.45 {
-			f := b.size * 0.45 / l
-			dl.AddLineV(imgui.Vec2{X: b.at.X + (end.X-b.at.X)*f, Y: b.at.Y + (end.Y-b.at.Y)*f}, end, col, 1)
 		}
 	}
 	for _, b := range blocks {
@@ -408,7 +402,12 @@ func (t *towerCabView) mouse(d *cabDisplays, p platform.Platform, mouse imgui.Ve
 			}
 		}
 		if t.pressed != "" {
-			if t.typed != "" && len(t.typed) == 1 {
+			if io.KeyCtrl() {
+				scope.KeyUpRequestFlightPlanWindow(t.pressed)
+			} else if t.typed == cabDeleteCommand {
+				cabDelete(c, t.pressed)
+				t.typed = ""
+			} else if t.typed != "" && len(t.typed) == 1 {
 				t.dirs[t.pressed] = int(t.typed[0] - '0')
 				delete(t.offsets, t.pressed)
 				t.typed = ""
@@ -449,6 +448,10 @@ func (t *towerCabView) keys(p platform.Platform) {
 	}
 	switch {
 	case imgui.IsKeyPressedBoolV(imgui.KeyEscape, false):
+		t.typed = ""
+	case cabDeletePressed():
+		t.typed = cabDeleteCommand
+	case imgui.IsKeyPressedBoolV(imgui.KeyBackspace, true) && t.typed == cabDeleteCommand:
 		t.typed = ""
 	case imgui.IsKeyPressedBoolV(imgui.KeyBackspace, true) && t.typed != "":
 		t.typed = t.typed[:len(t.typed)-1]

@@ -98,6 +98,9 @@ type Config struct {
 	// KeyUpBriefAtStart opens the scenario briefing when a scenario starts;
 	// off unless the user turns it on (Sam, 15-12).
 	KeyUpBriefAtStart bool
+	// KeyUpROTGFix puts the fix an RNAV departure goes to off the ground in
+	// scratchpad 1 of the surface display (Sam, 1-1).
+	KeyUpROTGFix bool
 
 	// Which child windows are open (persisted across sessions)
 	ShowSettings     bool
@@ -119,9 +122,14 @@ type Config struct {
 	// KeyUpShowControllers is set while the KeyUp controller list is open
 	// (Ctrl+L, cmd/vice/keyup_controllers.go).
 	KeyUpShowControllers bool
-	// KeyUpCab has the display windows of the tower cab
-	// (keyup_displays.go).
-	KeyUpCab map[av.ICAOAirportCode]*CabDisplayConfig
+	// KeyUpCab has the display windows of the tower cab from before
+	// KeyUpScreens; only the settings of the displays are still used.
+	KeyUpCab map[av.ICAOAirportCode]*CabDisplayConfig `json:",omitempty"`
+	// KeyUpScreens has how the displays are arranged at each place, for
+	// each kind of scenario, and KeyUpLayouts the arrangements that were
+	// saved under a name (keyup_displays.go, keyup_arrange.go).
+	KeyUpScreens map[string]*ScreensConfig
+	KeyUpLayouts map[string][]ScreenConfig
 	// KeyUpShowUnsupportedScenarios shows vice's facilities that KeyUp is
 	// not made for (client/keyup_scenarios.go).
 	KeyUpShowUnsupportedScenarios bool

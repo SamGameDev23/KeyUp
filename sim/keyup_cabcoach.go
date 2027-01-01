@@ -465,6 +465,33 @@ func (s *Sim) cabAirCheck(cab *KeyUpCab, sf *Surface, a, b *Aircraft, facing map
 ///////////////////////////////////////////////////////////////////////////
 // Hints
 
+// cabIdentifies checks that the controller says who they are on the first
+// transmission (7110.65 2-4-8). To a VFR aircraft in the air that is what
+// makes it two-way radio communication (Sam, 1-1), so for those each time;
+// about the others one hint a session is enough.
+func (s *Sim) cabIdentifies(tcw TCW, ac *Aircraft, transcript string) {
+	cab, c := s.KeyUpCab, ac.Cab
+	pos := TCP(ac.ControllerFrequency)
+	if cab == nil || strings.TrimSpace(transcript) == "" || !cab.user(pos) || !s.TCWControlsPosition(tcw, ac.ControllerFrequency) || c.told("ID "+string(pos)) {
+		return
+	}
+	c.Told["ID "+string(pos)] = s.State.SimTime
+	ctrl := s.State.Controllers[ControlPosition(pos)]
+	if ctrl == nil || ctrl.RadioName == "" || keyUpSaysFacility(strings.ToLower(transcript), ctrl.RadioName) {
+		return
+	}
+	if cab.Warned == nil {
+		cab.Warned = make(map[string]bool)
+	}
+	switch vfr := ac.FlightRules == av.FlightRulesVFR && !c.onSurface(); {
+	case vfr:
+		s.cabHint(cab, ac, fmt.Sprintf("%s: say \"%s\" on your first transmission, two-way radio communication starts with it (7110.65 2-4-8)", ac.ADSBCallsign, ctrl.RadioName))
+	case !cab.Warned["ID"]:
+		cab.Warned["ID"] = true
+		s.cabHint(cab, ac, fmt.Sprintf("%s: on the first transmission to an aircraft, say \"%s\" (7110.65 2-4-8)", ac.ADSBCallsign, ctrl.RadioName))
+	}
+}
+
 func (s *Sim) cabHints(cab *KeyUpCab, sf *Surface, acs []*Aircraft) {
 	now := s.State.SimTime
 	once := func(ac *Aircraft, what string) bool {

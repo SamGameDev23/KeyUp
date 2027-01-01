@@ -94,32 +94,53 @@ func (k *keyUpNotice) alive() bool { return time.Now().Before(k.until) }
 ///////////////////////////////////////////////////////////////////////////
 // Host or join
 
-// keyUpMultiplayerDialog is the window "Multiplayer".
+// keyUpMultiplayerDialog is the window "Multiplayer": first whether to host or
+// to join, and then one page with what that takes (Sam, 1-1).
 type keyUpMultiplayerDialog struct {
 	mgr      *client.ConnectionManager
 	config   *Config
 	platform platform.Platform
 	lg       *log.Logger
 
-	code, address, port, hostPort string
-	joining                       *client.KeyUpJoining
-	err                           string
-	done, focused                 bool
+	page          keyUpMultiPage
+	where         string // the code or the address of the host
+	hostPort      string
+	joining       *client.KeyUpJoining
+	err           string
+	done, focused bool
+	settings      bool
 }
+
+type keyUpMultiPage int
+
+const (
+	keyUpMultiChoose keyUpMultiPage = iota
+	keyUpMultiHost
+	keyUpMultiJoin
+)
 
 func uiShowMultiplayerDialog(mgr *client.ConnectionManager, config *Config, p platform.Platform, lg *log.Logger) {
-	port := func(n int) string { return strconv.Itoa(util.Select(n > 0, n, server.KeyUpDefaultPort)) }
+	port := util.Select(config.KeyUpHostPort > 0, config.KeyUpHostPort, server.KeyUpDefaultPort)
+	where := config.KeyUpJoinAddress
+	if where != "" && config.KeyUpJoinPort > 0 && config.KeyUpJoinPort != server.KeyUpDefaultPort {
+		where += ":" + strconv.Itoa(config.KeyUpJoinPort)
+	}
 	uiShowModalDialog(gui.NewModalDialog(&keyUpMultiplayerDialog{mgr: mgr, config: config, platform: p, lg: lg,
-		address: config.KeyUpJoinAddress, port: port(config.KeyUpJoinPort), hostPort: port(config.KeyUpHostPort)}, p), false)
+		where: where, hostPort: strconv.Itoa(port)}, p), false)
 }
 
-func (d *keyUpMultiplayerDialog) Title() string         { return "Multiplayer" }
-func (d *keyUpMultiplayerDialog) Opening()              {}
-func (d *keyUpMultiplayerDialog) FixedSize() [2]float32 { return [2]float32{940, 470} }
-func (d *keyUpMultiplayerDialog) Centered() bool        { return true }
-func (d *keyUpMultiplayerDialog) PushStyle()            { keyUpPushDialogStyle() }
-func (d *keyUpMultiplayerDialog) PopStyle()             { keyUpPopDialogStyle() }
+func (d *keyUpMultiplayerDialog) Title() string  { return "Multiplayer" }
+func (d *keyUpMultiplayerDialog) Opening()       {}
+func (d *keyUpMultiplayerDialog) Centered() bool { return true }
+func (d *keyUpMultiplayerDialog) PushStyle()     { keyUpPushDialogStyle() }
+func (d *keyUpMultiplayerDialog) PopStyle()      { keyUpPopDialogStyle() }
 func (d *keyUpMultiplayerDialog) Buttons() []gui.DialogButton {
+	if d.page != keyUpMultiChoose {
+		return []gui.DialogButton{{Text: "Back", Disabled: d.joining != nil, Action: func() bool {
+			d.page, d.err, d.focused = keyUpMultiChoose, "", false
+			return false
+		}}, {Text: "Close"}}
+	}
 	return []gui.DialogButton{{Text: "Close"}}
 }
 
@@ -132,43 +153,112 @@ func (d *keyUpMultiplayerDialog) Draw() int {
 				d.mgr.KeyUpJoined(d.joining)
 				keyUpLobbyReset()
 				d.joining = nil
-				return 0
+				return len(d.Buttons()) - 1
 			}
 			d.joining = nil
 		}
 	}
 	if d.done {
-		return 0
+		return len(d.Buttons()) - 1
 	}
-	digits := imgui.InputTextFlagsCharsDecimal
-	avail := imgui.ContentRegionAvail()
-	h := avail.Y - 108
-	colW := (avail.X - 40) / 2
-	heading := func(s string) {
-		gui.PushFont(keyUpBoldFont(20))
-		imgui.TextUnformatted(s)
-		gui.PopFont()
+	// Everything goes by the size of the text, so that nothing falls off at
+	// another scale of the screen.
+	u := imgui.TextLineHeight() / 16
+	w := 800 * u
+	imgui.Dummy(imgui.Vec2{X: w, Y: 2 * u})
+	switch d.page {
+	case keyUpMultiChoose:
+		d.drawChoose(u, w)
+	case keyUpMultiHost:
+		d.drawHost(u, w)
+	case keyUpMultiJoin:
+		d.drawJoin(u, w)
 	}
-	soft := func(s string) {
-		imgui.PushTextWrapPosV(imgui.CursorPosX() + colW - 10)
-		imgui.TextColored(lobbySoft, s)
-		imgui.PopTextWrapPos()
-	}
-	p0 := imgui.CursorPos()
-	wp := imgui.WindowPos()
+	return -1
+}
 
-	// Host.
-	imgui.BeginChildStrV("##mphost", imgui.Vec2{X: colW, Y: h}, 0, imgui.WindowFlagsNoScrollbar)
-	heading("Host a game")
+func keyUpMultiHeading(s string) {
+	gui.PushFont(keyUpBoldFont(24))
+	imgui.TextUnformatted(s)
+	gui.PopFont()
 	imgui.Spacing()
-	soft("The simulation runs on your computer. Your friends join with a code, or with your address and port.")
-	imgui.Spacing()
-	imgui.Spacing()
-	imgui.TextColored(lobbySoft, "Port")
-	imgui.SetNextItemWidth(110)
-	imgui.InputTextWithHint("##hostport", "8031", &d.hostPort, digits, nil)
-	imgui.SetCursorPos(imgui.Vec2{X: 0, Y: h - 50})
-	if keyUpButton("Choose a scenario", keyUpPrimary, colW-4, 44) {
+}
+
+// keyUpMultiText writes a text that wraps at a width.
+func keyUpMultiText(s string, w float32, col imgui.Vec4) {
+	imgui.PushTextWrapPosV(imgui.CursorPosX() + w)
+	imgui.TextColored(col, s)
+	imgui.PopTextWrapPos()
+}
+
+// card is a large button with a title and what it is for.
+func (d *keyUpMultiplayerDialog) card(id, icon, title, text string, w, h, u float32) bool {
+	p := imgui.CursorScreenPos()
+	clicked := imgui.InvisibleButton(id, imgui.Vec2{X: w, Y: h})
+	over := imgui.IsItemHovered()
+	dl := imgui.WindowDrawList()
+	q := imgui.Vec2{X: p.X + w, Y: p.Y + h}
+	fill, edge := imgui.Vec4{X: 1, Y: 1, Z: 1, W: 0.035}, lobbyEdge
+	if over {
+		fill, edge = keyUpAlpha(keyUpAccent, 0.14), keyUpAccent
+		imgui.SetMouseCursor(imgui.MouseCursorHand)
+	}
+	dl.AddRectFilledV(p, q, keyUpU32(fill), 8*u, 0)
+	dl.AddRectV(p, q, keyUpU32(edge), 8*u, 0, max(1, u))
+	after := imgui.CursorPos()
+	imgui.SetCursorScreenPos(imgui.Vec2{X: p.X + 24*u, Y: p.Y + 24*u})
+	imgui.BeginGroup()
+	gui.PushFont(keyUpBoldFont(22))
+	imgui.TextColored(keyUpAccent, icon)
+	imgui.SameLineV(0, 12*u)
+	imgui.TextUnformatted(title)
+	gui.PopFont()
+	imgui.Dummy(imgui.Vec2{Y: 4 * u})
+	keyUpMultiText(text, w-48*u, lobbySoft)
+	imgui.EndGroup()
+	imgui.SetCursorPos(after)
+	return clicked
+}
+
+func (d *keyUpMultiplayerDialog) drawChoose(u, w float32) {
+	gap := 20 * u
+	cw, h := (w-gap)/2, 116*u
+	at := imgui.CursorPos()
+	if d.card("##mphost", gui.Icons.PlayCircle, "Host a game", "You choose the scenario. It runs on your computer and your friends come to you.", cw, h, u) {
+		d.page = keyUpMultiHost
+	}
+	imgui.SetCursorPos(imgui.Vec2{X: at.X + cw + gap, Y: at.Y})
+	if d.card("##mpjoin", gui.Icons.ArrowRight, "Join a game", "A friend hosts. You need the code or the address that they see in their lobby.", cw, h, u) {
+		d.page = keyUpMultiJoin
+	}
+	imgui.SetCursorPos(imgui.Vec2{X: at.X, Y: at.Y + h + 18*u})
+	d.drawInitials(u)
+	imgui.SameLineV(0, 24*u)
+	imgui.TextColored(lobbyGrey, "Everyone needs the same version of KeyUp.")
+}
+
+func (d *keyUpMultiplayerDialog) drawInitials(u float32) {
+	imgui.AlignTextToFramePadding()
+	imgui.TextColored(lobbySoft, "Your initials")
+	imgui.SameLineV(0, 10*u)
+	imgui.SetNextItemWidth(58 * u)
+	keyUpInitialsInput("##mpinitials", &d.config.ControllerInitials)
+}
+
+func (d *keyUpMultiplayerDialog) drawHost(u, w float32) {
+	keyUpMultiHeading("Host a game")
+	for i, s := range []string{
+		"Choose the scenario and the traffic.",
+		"The lobby shows your address, with a button to copy it. Send it to your friends.",
+		"Everybody picks positions, and you start the game.",
+	} {
+		imgui.TextColored(keyUpAccent, strconv.Itoa(i+1))
+		imgui.SameLineV(0, 14*u)
+		keyUpMultiText(s, w-40*u, keyUpText)
+		imgui.Dummy(imgui.Vec2{Y: 2 * u})
+	}
+	imgui.Dummy(imgui.Vec2{Y: 8 * u})
+	if keyUpButton("Choose a scenario", keyUpPrimary, w, 46*u) {
 		if n, err := strconv.Atoi(d.hostPort); err == nil && n > 0 && n < 65536 {
 			d.config.KeyUpHostPort = n
 		}
@@ -176,89 +266,89 @@ func (d *keyUpMultiplayerDialog) Draw() int {
 		d.done = true
 		uiShowScenarioDialog(d.mgr, d.config, d.platform, d.lg)
 	}
-	imgui.EndChild()
+	imgui.Dummy(imgui.Vec2{Y: 8 * u})
+	d.drawSettings(u, w, true)
+}
 
-	imgui.WindowDrawList().AddLine(imgui.Vec2{X: wp.X + p0.X + colW + 20, Y: wp.Y + p0.Y}, imgui.Vec2{X: wp.X + p0.X + colW + 20, Y: wp.Y + p0.Y + h}, keyUpU32(lobbyEdge))
-
-	// Join.
-	imgui.SetCursorPos(imgui.Vec2{X: p0.X + colW + 40, Y: p0.Y})
-	imgui.BeginChildStrV("##mpjoin", imgui.Vec2{X: colW, Y: h}, 0, imgui.WindowFlagsNoScrollbar)
-	heading("Join a game")
-	imgui.SameLineV(colW-170, 0)
-	imgui.AlignTextToFramePadding()
-	imgui.TextColored(lobbySoft, "Your initials")
-	imgui.SameLine()
-	imgui.SetNextItemWidth(58)
-	keyUpInitialsInput("##mpinitials", &d.config.ControllerInitials)
-	imgui.Spacing()
-	busy := d.joining != nil
-	const jw = 92
-	join := func(id string, code string) {
-		imgui.SameLineV(0, 10)
-		if busy {
-			imgui.BeginDisabled()
-		}
-		if keyUpButton(util.Select(busy, "...", "Join")+id, keyUpPrimary, jw, imgui.FrameHeight()) {
-			port, err := strconv.Atoi(strings.TrimSpace(d.port))
-			if err != nil || port <= 0 || port > 65535 {
-				port = server.KeyUpDefaultPort
-			}
-			d.err = ""
-			if code == "" {
-				d.config.KeyUpJoinAddress, d.config.KeyUpJoinPort = strings.TrimSpace(d.address), port
-			}
-			d.joining = d.mgr.KeyUpJoin(d.config.KeyUpRelay, code, d.address, port, d.config.ControllerInitials, d.lg)
-		}
-		if busy {
-			imgui.EndDisabled()
-		}
-	}
-	imgui.TextColored(lobbySoft, "Code from the host")
-	imgui.SetNextItemWidth(colW - jw - 14)
+func (d *keyUpMultiplayerDialog) drawJoin(u, w float32) {
+	keyUpMultiHeading("Join a game")
+	imgui.TextColored(lobbySoft, "Code or address of the host")
+	const bw = 150
+	imgui.PushStyleVarVec2(imgui.StyleVarFramePadding, imgui.Vec2{X: 12 * u, Y: 11 * u})
+	imgui.SetNextItemWidth(w - (bw+12)*u)
 	if !d.focused {
 		imgui.SetKeyboardFocusHere()
 		d.focused = true
 	}
-	imgui.InputTextWithHint("##mpcode", "RKT 4827", &d.code, imgui.InputTextFlagsCharsUppercase, nil)
-	join("##code", util.Select(strings.TrimSpace(d.code) == "", " ", d.code))
-	imgui.Spacing()
-	y := imgui.CursorScreenPos()
-	dl := imgui.WindowDrawList()
-	ow := imgui.CalcTextSize("or").X
-	mid := y.Y + imgui.TextLineHeight()/2
-	dl.AddLine(imgui.Vec2{X: y.X, Y: mid}, imgui.Vec2{X: y.X + colW/2 - ow, Y: mid}, keyUpU32(lobbyEdge))
-	dl.AddLine(imgui.Vec2{X: y.X + colW/2 + ow, Y: mid}, imgui.Vec2{X: y.X + colW - 4, Y: mid}, keyUpU32(lobbyEdge))
-	imgui.SetCursorPosX(imgui.CursorPosX() + colW/2 - ow/2)
-	imgui.TextColored(lobbyGrey, "or")
-	imgui.Spacing()
-	const pw = 84
-	imgui.TextColored(lobbySoft, "Address of the host")
-	imgui.SameLineV(colW-jw-pw-14, 0)
-	imgui.TextColored(lobbySoft, "Port")
-	imgui.SetNextItemWidth(colW - jw - pw - 24)
-	imgui.InputTextWithHint("##mpaddress", "100.84.12.7", &d.address, 0, nil)
-	imgui.SameLineV(0, 10)
-	imgui.SetNextItemWidth(pw)
-	imgui.InputTextWithHint("##mpport", "8031", &d.port, digits, nil)
-	join("##address", "")
-	if d.err != "" {
-		imgui.Spacing()
-		imgui.PushTextWrapPosV(colW - 10)
-		imgui.TextColored(keyUpBad, d.err)
-		imgui.PopTextWrapPos()
+	enter := imgui.InputTextWithHint("##mpwhere", "RKT 4827 or 100.84.12.7", &d.where, imgui.InputTextFlagsEnterReturnsTrue, nil)
+	h := imgui.ItemRectSize().Y
+	imgui.PopStyleVar()
+	imgui.SameLineV(0, 12*u)
+	busy := d.joining != nil
+	if busy {
+		imgui.BeginDisabled()
 	}
-	imgui.EndChild()
+	if keyUpButton(util.Select(busy, "Joining...", "Join")+"##mpgo", keyUpPrimary, bw*u, h) || enter && !busy {
+		d.join()
+	}
+	if busy {
+		imgui.EndDisabled()
+	}
+	if d.err != "" {
+		keyUpMultiText(d.err, w, keyUpBad)
+	} else {
+		keyUpMultiText("An address works on the same network, or over a private one such as Tailscale.", w, lobbyGrey)
+	}
+	imgui.Dummy(imgui.Vec2{Y: 8 * u})
+	d.drawInitials(u)
+	imgui.Dummy(imgui.Vec2{Y: 4 * u})
+	d.drawSettings(u, w, false)
+}
 
-	imgui.SetCursorPos(imgui.Vec2{X: p0.X, Y: p0.Y + h + 10})
-	imgui.Separator()
-	imgui.Spacing()
-	imgui.TextColored(lobbyGrey, "Everyone needs the same version of KeyUp. An address works on the same network, or over a private one such as Tailscale.")
+// join goes to the game at the code or the address that was filled in.
+func (d *keyUpMultiplayerDialog) join() {
+	d.err = ""
+	where, code := strings.TrimSpace(d.where), ""
+	if server.KeyUpCodeParse(where) != "" {
+		code = where
+	} else {
+		d.config.KeyUpJoinAddress, d.config.KeyUpJoinPort = where, server.KeyUpDefaultPort
+		if h, p, ok := strings.Cut(where, ":"); ok {
+			if n, err := strconv.Atoi(strings.TrimSpace(p)); err == nil && n > 0 && n < 65536 {
+				d.config.KeyUpJoinAddress, d.config.KeyUpJoinPort = strings.TrimSpace(h), n
+			}
+		}
+	}
+	d.joining = d.mgr.KeyUpJoin(d.config.KeyUpRelay, code, d.config.KeyUpJoinAddress,
+		util.Select(d.config.KeyUpJoinPort > 0, d.config.KeyUpJoinPort, server.KeyUpDefaultPort), d.config.ControllerInitials, d.lg)
+}
+
+// drawSettings are the things that most people never touch.
+func (d *keyUpMultiplayerDialog) drawSettings(u, w float32, host bool) {
+	imgui.PushStyleColorVec4(imgui.ColText, lobbyGrey)
+	gui.PushFont(keyUpFont(15))
+	open := util.Select(d.settings, gui.Icons.CaretDown, gui.Icons.CaretRight)
+	if imgui.SelectableBoolV(open+"  Connection settings", false, imgui.SelectableFlagsNoAutoClosePopups, imgui.Vec2{X: 190 * u}) {
+		d.settings = !d.settings
+	}
+	gui.PopFont()
+	imgui.PopStyleColor()
+	if !d.settings {
+		return
+	}
+	if host {
+		imgui.AlignTextToFramePadding()
+		imgui.TextColored(lobbySoft, "Port")
+		imgui.SameLineV(90*u, 0)
+		imgui.SetNextItemWidth(110 * u)
+		imgui.InputTextWithHint("##hostport", strconv.Itoa(server.KeyUpDefaultPort), &d.hostPort, imgui.InputTextFlagsCharsDecimal, nil)
+	}
 	imgui.AlignTextToFramePadding()
-	imgui.TextColored(lobbyGrey, "Codes go by a KeyUp relay:")
-	imgui.SameLine()
-	imgui.SetNextItemWidth(260)
-	imgui.InputTextWithHint("##mprelay", "not set up yet: address:port", &d.config.KeyUpRelay, 0, nil)
-	return -1
+	imgui.TextColored(lobbySoft, "Relay")
+	imgui.SameLineV(90*u, 0)
+	imgui.SetNextItemWidth(260 * u)
+	imgui.InputTextWithHint("##mprelay", "none: address:port", &d.config.KeyUpRelay, 0, nil)
+	keyUpMultiText("Codes need a KeyUp relay. Without one, use the address.", w, lobbyGrey)
 }
 
 func keyUpInitialsInput(id string, v *string) {
@@ -1273,6 +1363,12 @@ func keyUpDrawGuestMenu(mgr *client.ConnectionManager, c *client.ControlClient, 
 			m.menu = false
 		}
 		bx += 212
+	}
+	if keyUpCab != nil && keyUpCab.client == c {
+		if u.button(bx, by, 166, 52, 16, "Arrange screens", lobbyPlain) {
+			keyUpArrange.open(keyUpCab, false)
+		}
+		bx += 178
 	}
 	if u.button(bx, by, 132, 52, 16, "Leave game", lobbyDanger) {
 		keyUpEndSession(mgr, c, config, p, lg)

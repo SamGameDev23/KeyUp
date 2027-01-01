@@ -12,6 +12,7 @@ package sim
 // afternoon the airlines.
 
 import (
+	"strings"
 	"time"
 
 	av "github.com/mmp/vice/aviation"
@@ -101,7 +102,7 @@ func (s *Sim) cabRealFlights(cab *KeyUpCab) *cabFlights {
 		for day := -7; day <= 7; day++ {
 			t := now.AddDate(0, 0, day)
 			for _, f := range traffic.SelectFlights(all, at, at, db.DB.Airlines, t.Add(-window), t.Add(window)) {
-				if _, ok := db.DB.AircraftPerformance[f.AircraftType]; !ok || f.Other == cab.Airport {
+				if _, ok := db.DB.AircraftPerformance[f.AircraftType]; !ok || f.Other == cab.Airport || !cabKnownOperator(f.Callsign) {
 					continue
 				}
 				k := keyUpMixOf(f.Callsign, f.AircraftType)
@@ -122,6 +123,20 @@ func (s *Sim) cabRealFlights(cab *KeyUpCab) *cabFlights {
 		}
 	}
 	return s.cabFlights
+}
+
+// cabKnownOperator reports whether controllers would know the callsign: an
+// airline, a freighter or a charter operator of the tables in keyup_cab.go,
+// or a registration (Sam, 1-1: who is FTD?).
+func cabKnownOperator(callsign string) bool {
+	if len(callsign) < 4 {
+		return false
+	}
+	if callsign[0] == 'N' && callsign[1] >= '0' && callsign[1] <= '9' {
+		return true
+	}
+	_, ok := cabKinds[callsign[:3]]
+	return ok || strings.Contains(cabPassenger, callsign[:3]+" ")
 }
 
 // cabDrawFlight draws a flight with the airport's mix; ok is false if there
@@ -163,9 +178,17 @@ func (s *Sim) cabRealDeparture(cab *KeyUpCab) (*Aircraft, string) {
 	}
 	f.DepartureAirport, f.Source, f.SpawnTime = cab.Airport, TrafficSourceHistorical, s.State.SimTime
 	e := ScheduledDeparture{ScheduledFlight: f}
-	runway, categories, _, err := s.State.resolvePublishedDepartureRunway(&e, s.routedPairsIndex(), s.DepartureState[cab.Airport])
+	runway, categories, choice, err := s.State.resolvePublishedDepartureRunway(&e, s.routedPairsIndex(), s.DepartureState[cab.Airport])
 	if err != nil {
 		return nil, ""
+	}
+	// The preferred runway for its SID, where the scenario has another.
+	if want := av.RunwayID(cab.preferredFor(choice.candidate.dep.Exit.Base())); want != "" && want != runway {
+		if enabled := s.State.LaunchConfig.DepartureEnabled[cab.Airport][want]; len(enabled) > 0 {
+			if ac, err := s.createPublishedIFRDeparture(e, want, append(util.SortedMapKeys(enabled), categories...)); err == nil {
+				return ac, string(want)
+			}
+		}
 	}
 	ac, err := s.createPublishedIFRDeparture(e, runway, categories)
 	if err != nil {

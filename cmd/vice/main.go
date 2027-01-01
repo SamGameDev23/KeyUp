@@ -786,9 +786,9 @@ func runGUI(config *Config, configErr error, lg *log.Logger) error {
 		}
 		if controlClient == nil && keyUpBackgroundShowing() {
 			stats.drawWindows = keyUpBackgroundDraw(render, lg)
-		} else if keyUpCabActive(controlClient) {
-			// KeyUp: the tower cab's windows (keyup_displays.go).
-			stats.drawWindows = keyUpCabFrame(config, plat, render, controlClient, activeRadarScope, frameEvents, lg)
+		} else if fuzzController == nil && keyUpHasDisplays(controlClient, activeRadarScope) {
+			// KeyUp: the displays in their boxes (keyup_displays.go).
+			stats.drawWindows = keyUpDisplaysFrame(config, plat, render, controlClient, activeRadarScope, frameEvents, lg)
 		} else {
 			stats.drawWindows = scope.DrawScope(activeRadarScope, plat, render, controlClient,
 				ui.menuBarHeight, frameEvents, lg)
@@ -833,6 +833,7 @@ func runGUI(config *Config, configErr error, lg *log.Logger) error {
 				controlClient.StopStreamingSTT(lg)
 			}
 
+			keyUpSaveDisplays()                                     // KeyUp
 			saveSim := mgr.ClientIsLocal() && fuzzController == nil // Don't save fuzz sims
 			config.SaveAtExit(plat, controlClient, saveSim, lg)
 			mgr.Disconnect()

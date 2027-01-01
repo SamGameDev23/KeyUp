@@ -12,4 +12,13 @@ type KeyUpFramebufferCopier interface {
 	// if id is 0, and returns its id. The first row of the texture is the
 	// bottom one.
 	KeyUpCopyFramebuffer(id uint32, w, h int) uint32
+
+	// KeyUpBeginOffscreen has what follows drawn in a framebuffer of w by h
+	// pixels of its own, for what does not fit in the main window's, until
+	// KeyUpEndOffscreen. It returns false where that is not possible.
+	KeyUpBeginOffscreen(w, h int) bool
+
+	// KeyUpEndOffscreen is KeyUpCopyFramebuffer for what was drawn since
+	// KeyUpBeginOffscreen.
+	KeyUpEndOffscreen(id uint32) uint32
 }

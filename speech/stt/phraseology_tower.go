@@ -238,6 +238,9 @@ func (p *phraseology) defineTowerRules() {
 	}
 
 	p.command("{the_rwy} {via}", func(c captured) string { return "TW/TAXI/" + str(c, 0) + "/" + str(c, 1) })
+	// "Runway three six left, taxi November, Mike one."
+	p.command("{the_rwy} taxi [on] [taxiway|taxiways] {taxiways}", func(c captured) string { return "TW/TAXI/" + str(c, 0) + "/" + str(c, 1) })
+	p.command("taxi [to] {the_rwy} [on] [taxiway|taxiways] {taxiways}", func(c captured) string { return "TW/TAXI/" + str(c, 0) + "/" + str(c, 1) })
 	p.command("{the_rwy} {at_twy} {via}", func(c captured) string {
 		return "TW/TAXI/" + str(c, 0) + "/" + str(c, 2) + "." + str(c, 1)
 	})
@@ -374,6 +377,9 @@ func (p *phraseology) defineTowerRules() {
 	p.command("turn {side} when able", func(c captured) string { return "TW/EXIT/" + str(c, 0) })
 	p.command("turn {side} [at] [the] next available [taxiway|intersection]", func(c captured) string { return "TW/EXIT/" + str(c, 0) })
 	p.command("turn {side} [at] [the] next taxiway|intersection", func(c captured) string { return "TW/EXIT/" + str(c, 0) })
+	p.command("vacate [to] [the] {side} [when] [able]", func(c captured) string { return "TW/EXIT/" + str(c, 0) })
+	p.command("vacate [{side}] [at|on|onto|via] [taxiway] {taxiway}", func(c captured) string { return "TW/EXIT/" + str(c, 0) + "/" + str(c, 1) })
+	p.command("vacate [the] runway [when] [able]", cmd("EXIT/"))
 	p.command("exit [to] [the] {side} [when] [able]", func(c captured) string { return "TW/EXIT/" + str(c, 0) })
 	p.command("exit [the] runway [when] [able]", cmd("EXIT/"))
 	p.command("number {digit}", func(c captured) string { return fmt.Sprintf("TW/SEQ/%d", c.int(0)) })
@@ -441,6 +447,10 @@ func (p *phraseology) defineTowerRules() {
 	})
 	p.command("traffic [is] [{where}] report [it|traffic|them] in sight", cmd("TRF/"))
 	p.command("report [the] traffic in sight", cmd("TRF/"))
+	// "Traffic, ten o'clock, one zero miles, an Embraer on final for three
+	// six right, report in sight": by the clock, as the TRACON does it.
+	p.command("traffic [is] [at|to] [your] {traffic}", func(c captured) string { return c.str(0) }).in(categoryTraffic)
+	p.command("traffic [is] {traffic_in_sight}", func(captured) string { return "TRAFFIC/INSIGHT" }).in(categoryTraffic)
 
 	p.command("report [{side}] [midfield] [{side}] downwind", cmd("RPT/DOWNWIND"))
 	p.command("report midfield [{side}] [downwind]", cmd("RPT/DOWNWIND"))

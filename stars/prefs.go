@@ -29,6 +29,9 @@ type PreferenceSet struct {
 	Current  Preferences
 	Selected *int // if non-nil, an index into Saved
 	Saved    [numSavedPreferenceSets]*Preferences
+	// KeyUpFused is set once the tower's scope, which used the airport's own
+	// radar at first, was changed to fused (keyup_tower.go).
+	KeyUpFused bool
 }
 
 func (p *PreferenceSet) Upgrade(from, to int) {
@@ -674,6 +677,10 @@ func (sp *Scope) initPrefsForLoadedSim(ss client.SimState, pl platform.Platform)
 			prefSet.Current.keyUpTowerDefaults(ss)
 		}
 		sp.TRACONPreferenceSets[key] = prefSet
+	}
+	if ss.KeyUpTowerScope() && !prefSet.KeyUpFused {
+		prefSet.KeyUpFused = true
+		prefSet.Current.RadarSiteSelected, prefSet.Current.FusedRadarMode = "", true
 	}
 
 	// Cache the PreferenceSet for use throughout the rest of the Scope

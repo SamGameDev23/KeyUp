@@ -462,6 +462,16 @@ func keyUpDrawSetupStep(c *NewSimConfiguration, p platform.Platform, config *Con
 		keyUpDrawAutoTrack(lc)
 	}
 
+	if strings.Contains(c.ScenarioName, "Tower") || keyUpKindOf(key) == keyUpKindBoth {
+		// The same as in Settings.
+		imgui.TextUnformatted("RNAV fix in SP1")
+		imgui.SameLineV(170, 0)
+		imgui.Checkbox("##rotg", &config.KeyUpROTGFix)
+		if imgui.IsItemHovered() {
+			imgui.SetTooltip("Where each RNAV departure goes off the ground, in scratchpad 1 of the surface display.\nFor the tower with the computer on ground.")
+		}
+	}
+
 	imgui.TextUnformatted("Pilot reply delay")
 	for i, ch := range []struct {
 		label  string

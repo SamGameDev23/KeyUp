@@ -116,6 +116,15 @@ func (msg *Message) ImguiColor() imgui.Vec4 {
 }
 
 func (mp *MessagesWindow) DrawWindow(show *bool, p platform.Platform, unpinnedWindows map[string]struct{}) {
+	if keyUpDocked(displayMessages) { // KeyUp: in a box
+		gui.PushFont(keyUpWindowFont())
+		if keyUpBeginDock(displayMessages) {
+			mp.drawMessages()
+			keyUpEndDock()
+		}
+		gui.PopFont()
+		return
+	}
 	if !*show {
 		return
 	}
@@ -132,6 +141,16 @@ func (mp *MessagesWindow) DrawWindow(show *bool, p platform.Platform, unpinnedWi
 	}
 	imgui.BeginV("Messages", show, 0)
 	drawPinButton("Messages", unpinnedWindows, p)
+	mp.drawMessages()
+	imgui.End()
+	if font != nil {
+		gui.PopFont()
+	}
+
+}
+
+// drawMessages draws the messages, in the window or in a box (KeyUp).
+func (mp *MessagesWindow) drawMessages() {
 	if imgui.BeginChildStrV("##messages_scroll", imgui.Vec2{}, 0, 0) {
 		for _, msg := range mp.messages {
 			color := msg.ImguiColor()
@@ -148,11 +167,6 @@ func (mp *MessagesWindow) DrawWindow(show *bool, p platform.Platform, unpinnedWi
 		}
 	}
 	imgui.EndChild()
-	imgui.End()
-	if font != nil {
-		gui.PopFont()
-	}
-
 }
 
 func (mp *MessagesWindow) ProcessEvents(playSound, showSimLogging bool, events []sim.Event, c *client.ControlClient,

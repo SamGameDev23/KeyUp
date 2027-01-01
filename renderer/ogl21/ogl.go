@@ -24,6 +24,7 @@ type ogl struct {
 	createdTextures map[uint32]int
 	vendor, device  string
 	version         string
+	offscreen       offscreen // KeyUp: keyup_copy.go
 }
 
 // NewRenderer initializes OpenGL in the current context and returns a

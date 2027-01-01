@@ -36,6 +36,8 @@ type CabTarget struct {
 	Half      float32 // half its length, feet
 	Stand     bool    // parked
 	Frequency ControlPosition
+	FirstFix  string // where an RNAV departure goes off the ground
+	Monitors  bool   // it only listens to the tower
 }
 
 // CabState is the tower cab sim as the client sees it.
@@ -70,6 +72,10 @@ func (s *Sim) keyUpCabState() *CabState {
 			Squawk: ac.Squawk, Standby: ac.Mode == av.TransponderModeStandby, VFR: ac.FlightRules == av.FlightRulesVFR,
 			Fix: c.Fix, Departure: ac.TypeOfFlight == av.FlightTypeDeparture, Runway: c.Runway, Phase: c.Phase, Half: c.Half,
 			Stand: c.Phase == CabParked || c.Phase == CabArrived, Frequency: ac.ControllerFrequency}
+		if t.Departure && c.Phase <= CabLinedUp {
+			t.FirstFix = s.cabFirstFix(ac)
+			t.Monitors = c.told("MONITOR") && !c.LUAW && !c.Takeoff
+		}
 		if c.Phase == CabClimb {
 			t.Hdg = s.cabMagToTrue(float32(ac.Heading()))
 		}

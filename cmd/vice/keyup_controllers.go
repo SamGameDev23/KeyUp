@@ -166,7 +166,8 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 	if io.KeyCtrl() && !io.KeyShift() && imgui.IsKeyPressedBool(imgui.KeyL) {
 		config.KeyUpShowControllers = !config.KeyUpShowControllers
 	}
-	if !config.KeyUpShowControllers || c == nil {
+	docked := keyUpDocked(displayControllers) // in a box
+	if (!config.KeyUpShowControllers && !docked) || c == nil {
 		return
 	}
 
@@ -254,20 +255,26 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 	}
 	slices.SortStableFunc(order, func(a, b string) int { return rank(a) - rank(b) })
 
-	applyPinWindowClass(keyUpControllersTitle, config, p)
-	imgui.SetNextWindowSizeV(imgui.Vec2{X: 280, Y: 260}, imgui.CondFirstUseEver)
-	keyUpCabWindowPos(-294, 300)
-	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: 200, Y: 60}, imgui.Vec2{X: 4096, Y: 4096})
 	// Small, as in CRC, so that more fits (Sam, 14-12).
 	if font := keyUpWindowFont(); font != nil {
 		gui.PushFont(font)
 		defer gui.PopFont()
 	}
-	imgui.PushStyleColorVec4(imgui.ColWindowBg, imgui.Vec4{X: 0, Y: 0, Z: 0, W: 1})
-	defer imgui.PopStyleColor()
 	show := true
-	imgui.BeginV(keyUpControllersTitle, &show, 0)
-	drawPinButton(keyUpControllersTitle, config.UnpinnedWindows, p)
+	if docked {
+		if !keyUpBeginDock(displayControllers) {
+			return
+		}
+	} else {
+		applyPinWindowClass(keyUpControllersTitle, config, p)
+		imgui.SetNextWindowSizeV(imgui.Vec2{X: 280, Y: 260}, imgui.CondFirstUseEver)
+		keyUpCabWindowPos(-294, 300)
+		imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: 200, Y: 60}, imgui.Vec2{X: 4096, Y: 4096})
+		imgui.PushStyleColorVec4(imgui.ColWindowBg, imgui.Vec4{X: 0, Y: 0, Z: 0, W: 1})
+		defer imgui.PopStyleColor()
+		imgui.BeginV(keyUpControllersTitle, &show, 0)
+		drawPinButton(keyUpControllersTitle, config.UnpinnedWindows, p)
+	}
 
 	cyan := imgui.Vec4{X: 0.20, Y: 0.85, Z: 0.95, W: 1}
 	white := imgui.Vec4{X: 0.92, Y: 0.92, Z: 0.92, W: 1}
@@ -354,6 +361,10 @@ func keyUpDrawControllerList(c *client.ControlClient, config *Config, p platform
 		}
 	}
 	imgui.PopStyleVar()
+	if docked {
+		keyUpEndDock()
+		return
+	}
 	imgui.End()
 	if !show {
 		config.KeyUpShowControllers = false

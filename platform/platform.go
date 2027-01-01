@@ -89,6 +89,15 @@ type Window interface {
 	// EnableFullScreen switches between the application running in windowed and fullscreen mode.
 	EnableFullScreen(fullscreen bool)
 
+	// KeyUpMonitors returns the monitors, in the order of
+	// GetAllMonitorNames.
+	KeyUpMonitors() []KeyUpMonitor
+
+	// KeyUpFocusMoved reports whether the keyboard just went from one of
+	// the application's windows to another. A key that is held then counts
+	// as released until it repeats.
+	KeyUpFocusMoved() bool
+
 	// IsFullScreen() returns true if the application is in full-screen mode.
 	IsFullScreen() bool
 
@@ -175,4 +184,10 @@ type joined struct {
 func (j joined) Dispose() {
 	j.Engine.Dispose()
 	j.Window.Dispose()
+}
+
+// KeyUpMonitor is a monitor and where it is, in screen coordinates.
+type KeyUpMonitor struct {
+	Name      string
+	Pos, Size [2]float32
 }

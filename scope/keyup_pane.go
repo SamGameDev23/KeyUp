@@ -61,6 +61,10 @@ func (p panePlatform) SetMousePosition(pos [2]float32) {
 	p.Platform.SetMousePosition(math.Add2f(pos, p.offset()))
 }
 
+func (p panePlatform) StartCaptureMouse(e math.Extent2D) {
+	p.Platform.StartCaptureMouse(math.Extent2D{P0: math.Add2f(e.P0, p.offset()), P1: math.Add2f(e.P1, p.offset())})
+}
+
 var paneDragging bool
 
 // KeyUpDrawPane draws the scope for a pane in the lower left corner of the

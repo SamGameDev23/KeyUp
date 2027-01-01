@@ -23,6 +23,7 @@ import (
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/client"
 	"github.com/mmp/vice/platform"
+	"github.com/mmp/vice/scope"
 	"github.com/mmp/vice/sim"
 	"github.com/mmp/vice/util"
 )
@@ -149,19 +150,13 @@ type asdexView struct {
 	undo     []asdexPrefs
 	panning  bool
 	panned   float32
-	coasted  map[av.ADSBCallsign]asdexCoast
-}
-
-type asdexCoast struct {
-	t  sim.CabTarget
-	at time.Time
 }
 
 func makeASDEXView(p asdexPrefs) *asdexView {
 	if p.Chars[0] == 0 {
 		p = defaultASDEXPrefs()
 	}
-	return &asdexView{prefs: p, tags: make(map[av.ADSBCallsign]*asdexTag), coasted: make(map[av.ADSBCallsign]asdexCoast)}
+	return &asdexView{prefs: p, tags: make(map[av.ADSBCallsign]*asdexTag)}
 }
 
 func (a *asdexView) tag(cs av.ADSBCallsign) *asdexTag {
@@ -345,6 +340,32 @@ func (a *asdexView) drawTargets(d *cabDisplays, dl *imgui.DrawList, ft cabFont, 
 			dl.AddLineV(at, v.screen(sim.FeetPt{t.P[0] + ahead*float32(sn), t.P[1] + ahead*float32(cs)}), rgb8{170, 170, 170}.lit(pr.Brite[briteTrack]), 1)
 		}
 
+		// The data block. Its leader goes under the target, from the middle, so
+		// that it meets the aircraft whatever its heading.
+		show := !t.Standby && !tag.suspended && (pr.NoDB == tag.shown || involved)
+		if tag.hidden && !involved {
+			show = false
+		}
+		var lines []string
+		end := at
+		dir, length := pr.LeadDir, pr.Leader
+		if show {
+			if tag.dir != 0 {
+				dir = tag.dir
+			}
+			if tag.length != 0 {
+				length = tag.length
+			}
+			lines = a.block(d, t, tag, known, involved, alerting, alternate)
+			if said && !known && tag.acid == "" {
+				lines = []string{string(t.Callsign)} // what its ADS-B says
+			}
+			if said && !pr.Overlap && pr.Range <= 500 {
+				dir, taken = deconflict(ft, at, dir, length, lines, taken)
+			}
+			end = drawLeader(dl, at, dir, length, asdexBlock.lit(pr.Brite[briteDataBlocks]))
+		}
+
 		col := asdexWhite
 		switch {
 		case involved && blink:
@@ -366,32 +387,15 @@ func (a *asdexView) drawTargets(d *cabDisplays, dl *imgui.DrawList, ft cabFont, 
 			dl.AddCircleV(at, max(size*0.62, 9), asdexRed.lit(pr.Brite[briteTrack]), 8, 1.5)
 		}
 		if over != nil && over.Callsign == t.Callsign {
-			dl.AddCircleV(at, max(size*0.62, 13), asdexWhite.u32(1), 0, 1)
+			// The one a click is for: just around it.
+			smooth := dl.Flags()
+			dl.SetFlags(smooth | imgui.DrawListFlags(imgui.DrawListFlagsAntiAliasedLines))
+			dl.AddCircleV(at, max(size*0.5, 6)+1, asdexWhite.u32(0.75), 0, 1)
+			dl.SetFlags(smooth)
 		}
-
-		// The data block.
-		show := !t.Standby && !tag.suspended && (pr.NoDB == tag.shown || involved)
-		if tag.hidden && !involved {
-			show = false
+		if show {
+			drawBlock(dl, ft, end, dir, lines, asdexBlock.lit(pr.Brite[briteDataBlocks]))
 		}
-		if !show {
-			continue
-		}
-		dir, length := pr.LeadDir, pr.Leader
-		if tag.dir != 0 {
-			dir = tag.dir
-		}
-		if tag.length != 0 {
-			length = tag.length
-		}
-		lines := a.block(t, tag, known, involved, alerting, alternate)
-		if said && !known && tag.acid == "" {
-			lines = []string{string(t.Callsign)} // what its ADS-B says
-		}
-		if said && !pr.Overlap && pr.Range <= 500 {
-			dir, taken = deconflict(ft, at, dir, length, lines, taken)
-		}
-		a.drawBlock(dl, ft, at, dir, length, lines, asdexBlock.lit(pr.Brite[briteDataBlocks]))
 	}
 	return over
 }
@@ -423,7 +427,7 @@ func drawASDEXUnknown(dl *imgui.DrawList, at imgui.Vec2, size, hdg float32, col 
 }
 
 // block is the text of a data block.
-func (a *asdexView) block(t sim.CabTarget, tag *asdexTag, known, involved, alerting, alternate bool) []string {
+func (a *asdexView) block(d *cabDisplays, t sim.CabTarget, tag *asdexTag, known, involved, alerting, alternate bool) []string {
 	pr := &a.prefs
 	if !known {
 		if tag.acid == "" {
@@ -458,10 +462,35 @@ func (a *asdexView) block(t sim.CabTarget, tag *asdexTag, known, involved, alert
 	if pr.Velocity {
 		line2 = append(line2, fmt.Sprintf("%02d", int(t.GS/10+0.5)))
 	}
-	if pr.Scratch && alternate && (tag.sp1 != "" || tag.sp2 != "") {
-		line2 = []string{strings.TrimSpace(tag.sp1 + " " + tag.sp2)}
+	if sp1, sp2 := d.scratchpads(t, tag); pr.Scratch && alternate && (sp1 != "" || sp2 != "") {
+		line2 = []string{strings.TrimSpace(sp1 + " " + sp2)}
 	}
 	return []string{strings.Join(line1, " "), strings.Join(line2, " ")}
+}
+
+// scratchpads are what the scratchpads of a target show: what was typed for
+// it, or else what the tower wants to know of a departure (Sam, 1-1): MON for
+// one that only monitors the tower, and, if the controller asked for it in
+// the settings, the fix to clear an RNAV departure to off the ground. That
+// one goes first. It is for a tower controller with the sim on ground, who
+// has nobody to fill them in.
+func (d *cabDisplays) scratchpads(t sim.CabTarget, tag *asdexTag) (string, string) {
+	sp1, sp2 := tag.sp1, tag.sp2
+	var auto []string
+	if st := d.targets.state; d.rotg && st != nil && st.Tower && !st.Ground && t.FirstFix != "" {
+		auto = append(auto, t.FirstFix)
+	}
+	if t.Monitors {
+		auto = append(auto, "MON")
+	}
+	for _, s := range auto {
+		if sp1 == "" {
+			sp1 = s
+		} else if sp2 == "" {
+			sp2 = s
+		}
+	}
+	return sp1, sp2
 }
 
 // keypadVector is the direction of a keypad digit on the screen.
@@ -509,14 +538,26 @@ func deconflict(ft cabFont, at imgui.Vec2, dir, length int, lines []string, take
 	return best, append(taken, box(best))
 }
 
-func (a *asdexView) drawBlock(dl *imgui.DrawList, ft cabFont, at imgui.Vec2, dir, length int, lines []string, col uint32) {
+// drawLeader draws the leader line of a data block and returns its end.
+func drawLeader(dl *imgui.DrawList, at imgui.Vec2, dir, length int, col uint32) imgui.Vec2 {
 	dx, dy := keypadVector(dir)
-	if dir != 5 && length > 0 {
-		n := float32(length) * 9.5
-		start := imgui.Vec2{X: at.X + dx*2, Y: at.Y + dy*2}
-		at = imgui.Vec2{X: at.X + dx*n, Y: at.Y + dy*n}
-		dl.AddLineV(start, at, col, util.Select(dx != 0 && dy != 0, float32(0.7), 1))
+	if dir == 5 || length == 0 {
+		return at
 	}
+	n := float32(length) * 9.5
+	end := imgui.Vec2{X: at.X + dx*n, Y: at.Y + dy*n}
+	flags := dl.Flags()
+	if dx != 0 && dy != 0 {
+		dl.SetFlags(flags | imgui.DrawListFlags(imgui.DrawListFlagsAntiAliasedLines))
+	}
+	dl.AddLineV(at, end, col, 1)
+	dl.SetFlags(flags)
+	return end
+}
+
+// drawBlock draws the text of a data block at the end of its leader.
+func drawBlock(dl *imgui.DrawList, ft cabFont, at imgui.Vec2, dir int, lines []string, col uint32) {
+	dx, _ := keypadVector(dir)
 	w := float32(0)
 	for _, l := range lines {
 		w = max(w, ft.width(l))
@@ -601,20 +642,13 @@ func (a *asdexView) drawLists(d *cabDisplays, c *client.ControlClient, dl *imgui
 		y += h + 10
 	}
 
-	// The coast and suspend list.
+	// The coast and suspend list. Nothing coasts here: the sim's sensors
+	// never lose a target.
 	rx := p1.X - 252
 	y = top
 	coast.draw(dl, rx, y, now.Format("01/02/06"), col)
 	coast.draw(dl, rx+coast.advance, y+coast.line+3, clock, col)
 	y += 2 * (coast.line + 3)
-	for _, cs := range util.SortedMapKeys(a.coasted) {
-		if co := a.coasted[cs]; time.Since(co.at) < 45*time.Second {
-			coast.draw(dl, rx, y+coast.line, string(cs)+" CST", col)
-			y += coast.line
-		} else {
-			delete(a.coasted, cs)
-		}
-	}
 	for _, cs := range util.SortedMapKeys(a.tags) {
 		if a.tags[cs].suspended {
 			coast.draw(dl, rx, y+coast.line, string(cs)+" SUS", col)
@@ -726,6 +760,16 @@ func (a *asdexView) mouse(d *cabDisplays, c *client.ControlClient, p platform.Pl
 		if a.command != "" {
 			a.respond("NO TARGET")
 		}
+		return
+	}
+	if io.KeyCtrl() {
+		// As on STARS and in CRC.
+		scope.KeyUpRequestFlightPlanWindow(over.Callsign)
+		return
+	}
+	if a.command == cabDeleteCommand {
+		cabDelete(c, over.Callsign)
+		a.command = ""
 		return
 	}
 	tag := a.tag(over.Callsign)
@@ -895,6 +939,8 @@ func (a *asdexView) keys(d *cabDisplays, c *client.ControlClient, p platform.Pla
 			a.menu = asdexParent[a.menu]
 		}
 		a.response = ""
+	case cabDeletePressed():
+		a.typed, a.menu, a.command, a.response = "", "", cabDeleteCommand, ""
 	case enter && a.typed != "":
 		if a.leader(nil, a.typed) {
 			a.response = ""
@@ -970,12 +1016,17 @@ type asdexBtn struct {
 }
 
 func (a *asdexView) dcbHeight(width float32) float32 {
-	return float32(2*asdexDCBSizes[a.dcbSize(width)].row + 3)
+	h := float32(2*asdexDCBSizes[a.dcbSize(width)].row + 3)
+	return util.Select(asdexFoldedDCB(width), 2*h, h)
 }
 
 // The DCB's sizes: how wide a button is, the height of a row, and the font.
 // It takes the largest that fits the window, up to its character size.
 var asdexDCBSizes = []struct{ w, row, font int }{{84, 30, 1}, {84, 30, 1}, {114, 40, 2}, {140, 50, 3}}
+
+// asdexFoldedDCB reports whether the DCB does not fit in a box: its second
+// half then goes under the first.
+func asdexFoldedDCB(width float32) bool { return width < 14*66+3 }
 
 func (a *asdexView) dcbSize(width float32) int {
 	size := min(max(a.prefs.Chars[charsDCB], 1), 3)
@@ -991,18 +1042,30 @@ func (a *asdexView) drawDCB(d *cabDisplays, c *client.ControlClient, p platform.
 	brite := pr.Brite[briteDCB]
 	dl.AddRectFilledV(p0, p1, asdexButton.lit(brite), 0, 0)
 	w, row0 := float32(size.w), float32(size.row)
-	x0 := p0.X + max(float32(int((p1.X-p0.X-14*w-3)/2)), 0)
+	folded, cols := asdexFoldedDCB(p1.X-p0.X), 14
+	if folded {
+		cols = 7
+	}
+	if size.font == 1 { // in a narrow box the buttons are, too
+		w = min(w, max(float32(int((p1.X-p0.X-3)/float32(cols))), 44))
+	}
+	x0 := p0.X + max(float32(int((p1.X-p0.X-float32(cols)*w-3)/2)), 0)
 	ft := d.asdexFont(size.font)
 	ft.line = util.Select(size.font == 1, float32(13), ft.line+2)
 	inside := hovered && mouse.Y >= p0.Y && mouse.Y < p1.Y && mouse.X >= p0.X && mouse.X < p1.X
 
 	// The outside of a button's border; it shares its lines with the next.
 	rect := func(col, row int) (imgui.Vec2, imgui.Vec2) {
-		y0, y1 := p0.Y, p0.Y+2*row0+3
+		top := p0.Y
+		if folded && col >= cols {
+			col -= cols
+			top += 2*row0 + 3
+		}
+		y0, y1 := top, top+2*row0+3
 		if row == 0 {
-			y1 = p0.Y + row0 + 3
+			y1 = top + row0 + 3
 		} else if row == 1 {
-			y0 = p0.Y + row0
+			y0 = top + row0
 		}
 		x := x0 + float32(col)*w
 		return imgui.Vec2{X: x, Y: y0}, imgui.Vec2{X: x + w + 3, Y: y1}

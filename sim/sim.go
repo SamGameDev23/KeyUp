@@ -154,6 +154,7 @@ type Sim struct {
 	keyUpRewind    *keyUpSnaps              // KeyUp: snapshots to rewind to (keyup_rewind.go)
 	keyUpSep       map[string]*keyUpSepPair // KeyUp: separation of two aircraft (keyup_separation.go)
 	cabFlights     *cabFlights              // KeyUp: keyup_cabflights.go
+	keyUpCommands  []string                 // KeyUp: the transmission being carried out
 	// cabCheckOnly takes what the tower cab's checks find, for a test, in
 	// place of a pause.
 	cabCheckOnly   func(KeyUpLOS)

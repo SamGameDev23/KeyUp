@@ -164,6 +164,7 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 	s.keyUpDepartureTransmission(callsign, commands)       // KeyUp
 
 	order, clearance := s.executionOrder(commands)
+	s.keyUpCommands = commands // KeyUp: what else is in the transmission
 	for k, i := range order {
 		command := commands[i]
 		// A pilot who refused part of the transmission stays on frequency so

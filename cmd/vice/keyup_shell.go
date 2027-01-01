@@ -198,7 +198,9 @@ func keyUpHotkeys(mgr *client.ConnectionManager, c *client.ControlClient, p plat
 	if io.KeyCtrl() && !io.KeyShift() && !io.KeyAlt() && c != nil && c.Connected() {
 		guest := keyUpGuest(mgr)
 		if imgui.IsKeyPressedBoolV(imgui.KeyP, false) {
-			if keyUpMulti.open {
+			if keyUpArrange.shown {
+				keyUpArrange.done()
+			} else if keyUpMulti.open {
 				keyUpMulti.open = false
 			} else if guest {
 				keyUpMulti.menu = !keyUpMulti.menu // the clock is the host's
@@ -211,7 +213,7 @@ func keyUpHotkeys(mgr *client.ConnectionManager, c *client.ControlClient, p plat
 		}
 	}
 	if io.KeyAlt() && (imgui.IsKeyPressedBoolV(imgui.KeyEnter, false) || imgui.IsKeyPressedBoolV(imgui.KeyKeypadEnter, false)) {
-		p.EnableFullScreen(!p.IsFullScreen())
+		keyUpToggleFullScreen(p, c)
 	}
 }
 
@@ -358,7 +360,7 @@ func keyUpSessionTrack(mgr *client.ConnectionManager, c *client.ControlClient, e
 			ks.rate = keyUpTrafficTotal(&c.State.LaunchConfig, c.State.Facility, fmt.Sprintf("session %p", c))
 		}
 		ks.debrief = nil
-		c.PostEvent(sim.Event{Type: sim.StatusMessageEvent, WrittenText: util.Select(keyUpGuest(mgr), "Press Ctrl+P for the menu.", "Press Ctrl+P to pause.")})
+		c.PostEvent(sim.Event{Type: sim.StatusMessageEvent, WrittenText: util.Select(keyUpGuest(mgr), "Press Ctrl+P for the menu.", "Press Ctrl+P to pause the scenario.")})
 	}
 	for _, e := range events {
 		switch e.Type {
@@ -392,7 +394,7 @@ var keyUpHintKinds = []struct {
 	title, ref string
 	bad        bool
 }{
-	{regexp.MustCompile("runway \\S+ occupied"), "Runway not clear for an arrival", "3-10-3", true},
+	{regexp.MustCompile(`runway \S+ occupied`), "Runway not clear for an arrival", "3-10-3", true},
 	{regexp.MustCompile("collision on the ground"), "Collision on the ground", "3-7-1", true},
 	{regexp.MustCompile("head to head"), "Head to head on a taxiway", "", true},
 	{regexp.MustCompile("line up and wait without"), "Line up and wait without traffic", "3-9-4", false},

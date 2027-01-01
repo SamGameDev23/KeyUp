@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"runtime"
 	"strconv"
+	"time"
 	"unsafe"
 
 	"github.com/mmp/vice/log"
@@ -51,6 +52,12 @@ type glfwPlatform struct {
 
 	// KeyUp: in borderless full screen (keyup_borderless.go).
 	keyUpBorderless bool
+	// KeyUp: the window that has the keyboard, and the same if it is not
+	// the main one (keyup_viewports.go).
+	keyUpInput, keyUpOther *glfw3.Window
+	keyUpIcons             map[uintptr]bool // windows that have an icon
+	keyUpFocused           uintptr          // the window that had the keyboard
+	keyUpFocusMoved        time.Time
 
 	mouseDeltaMode         bool
 	mouseDeltaStartPos     [2]float32
@@ -149,6 +156,7 @@ func New(config *platform.Config, lg *log.Logger) (platform.Window, error) {
 		appFocused:  true,
 
 		keyUpBorderless: keyUpBorderless,
+		keyUpInput:      window,
 	}
 	g.installCallbacks()
 	g.createMouseCursors()
@@ -247,6 +255,9 @@ func (g *glfwPlatform) GetMouse() *platform.MouseState {
 }
 
 func (g *glfwPlatform) GetKeyboard() *platform.KeyboardState {
+	if g.keyUpOther != nil { // KeyUp
+		return platform.NewKeyboardState(g.keyUpTyped(), g.heldFKeys)
+	}
 	return platform.NewKeyboardState(g.InputCharacters(), g.heldFKeys)
 }
 
@@ -317,6 +328,7 @@ func (g *glfwPlatform) NewFrame() {
 	implglfw.NewFrame()
 	g.ensureViewportMonitors()
 	clampMonitorWorkBounds()
+	g.keyUpUpdateInputWindow()
 
 	// Re-apply the macOS Ctrl↔Super swap. The imgui GLFW backend's
 	// callbacks call ImGui_ImplGlfw_UpdateKeyModifiers which maps
@@ -354,6 +366,7 @@ func (g *glfwPlatform) NewFrame() {
 	} else if g.mouseDeltaMode || imgui_cursor == imgui.MouseCursorNone {
 		// Hide OS mouse cursor (the pane draws its own)
 		g.window.SetInputMode(glfw3.CursorMode, glfw3.CursorHidden)
+		g.keyUpInput.SetInputMode(glfw3.CursorMode, glfw3.CursorHidden) // KeyUp
 	} else {
 		// Show standard OS mouse cursor
 		cursor := g.mouseCursors[imgui_cursor]
@@ -373,12 +386,12 @@ func (g *glfwPlatform) NewFrame() {
 		pc := g.getCursorPos()
 		if !g.mouseCapture.Inside(pc) {
 			pc = g.mouseCapture.ClosestPointInBox(pc)
-			g.window.SetCursorPos(float64(pc[0]), float64(pc[1]))
+			g.keyUpSetCursorPos(pc)
 		}
 	}
 	if g.mouseDeltaMode {
 		g.mouseDelta = math.Sub2f(g.getCursorPos(), g.mouseDeltaWindowCenter)
-		g.window.SetCursorPos(float64(g.mouseDeltaWindowCenter[0]), float64(g.mouseDeltaWindowCenter[1]))
+		g.keyUpSetCursorPos(g.mouseDeltaWindowCenter)
 	}
 }
 
@@ -490,8 +503,8 @@ func clampMonitorWorkBounds() {
 }
 
 func (g *glfwPlatform) getCursorPos() [2]float32 {
-	x, y := g.window.GetCursorPos()
-	return [2]float32{float32(int(x)), float32(int(y))}
+	x, y := g.keyUpInput.GetCursorPos()
+	return math.Add2f([2]float32{float32(int(x)), float32(int(y))}, g.keyUpInputOffset())
 }
 
 func (g *glfwPlatform) PostRender() {
@@ -509,6 +522,8 @@ func (g *glfwPlatform) RenderImgui() {
 		imgui.UpdatePlatformWindows()
 		imgui.RenderPlatformWindowsDefault()
 		g.MakeContextCurrent()
+		// KeyUp: the other windows may be gone by the next frame.
+		g.keyUpInput, g.keyUpOther = g.window, nil
 	}
 }
 
@@ -569,7 +584,7 @@ func (g *glfwPlatform) SetViewportFloating(handle uintptr, floating bool) {
 }
 
 func (g *glfwPlatform) IsAppFocused() bool {
-	return g.appFocused
+	return g.appFocused || g.keyUpOther != nil
 }
 
 func (g *glfwPlatform) installCallbacks() {
@@ -641,10 +656,10 @@ func (g *glfwPlatform) keyChange(window *glfw3.Window, keycode glfw3.Key, scanco
 }
 
 func (g *glfwPlatform) updateKeyModifiers() {
-	g.imguiIO.AddKeyEvent(imgui.ModShift, g.window.GetKey(glfw3.KeyLeftShift) == glfw3.Press || g.window.GetKey(glfw3.KeyRightShift) == glfw3.Press)
-	g.imguiIO.AddKeyEvent(imgui.ModAlt, g.window.GetKey(glfw3.KeyLeftAlt) == glfw3.Press || g.window.GetKey(glfw3.KeyRightAlt) == glfw3.Press)
-	g.imguiIO.AddKeyEvent(imgui.ModCtrl, g.window.GetKey(glfw3.KeyLeftControl) == glfw3.Press || g.window.GetKey(glfw3.KeyRightControl) == glfw3.Press)
-	g.imguiIO.AddKeyEvent(imgui.ModSuper, g.window.GetKey(glfw3.KeyLeftSuper) == glfw3.Press || g.window.GetKey(glfw3.KeyRightSuper) == glfw3.Press)
+	g.imguiIO.AddKeyEvent(imgui.ModShift, g.keyUpInput.GetKey(glfw3.KeyLeftShift) == glfw3.Press || g.keyUpInput.GetKey(glfw3.KeyRightShift) == glfw3.Press)
+	g.imguiIO.AddKeyEvent(imgui.ModAlt, g.keyUpInput.GetKey(glfw3.KeyLeftAlt) == glfw3.Press || g.keyUpInput.GetKey(glfw3.KeyRightAlt) == glfw3.Press)
+	g.imguiIO.AddKeyEvent(imgui.ModCtrl, g.keyUpInput.GetKey(glfw3.KeyLeftControl) == glfw3.Press || g.keyUpInput.GetKey(glfw3.KeyRightControl) == glfw3.Press)
+	g.imguiIO.AddKeyEvent(imgui.ModSuper, g.keyUpInput.GetKey(glfw3.KeyLeftSuper) == glfw3.Press || g.keyUpInput.GetKey(glfw3.KeyRightSuper) == glfw3.Press)
 }
 
 func (g *glfwPlatform) charChange(window *glfw3.Window, char rune) {

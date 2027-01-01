@@ -11,6 +11,7 @@ package sim
 
 import (
 	"slices"
+	"strings"
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/util"
@@ -41,8 +42,10 @@ type KeyUpCabAirport struct {
 	Arrivals, InUse [2][]string
 	// Crossing is an end of the runway that is only in use now and then,
 	// CrossedBy the runways whose departures it is in the way of.
-	Crossing  string
-	CrossedBy []string
+	Crossing string
+	// CrossingDepartures is the share of the FedEx departures that want it.
+	CrossingDepartures float32
+	CrossedBy          []string
 	// Finals are the approach positions that feed the runways.
 	Finals map[string]ControlPosition
 	// Gates are the departure fixes as the display shows them, by SID and
@@ -66,19 +69,82 @@ type KeyUpCabAirport struct {
 	Configs [2]string
 	// Chips is where the lobby's map has the positions, feet.
 	Chips map[TCP][2]float32
+	// Preferred is the runway of each RNAV departure and ELVIS gate, in the
+	// north and the south flow (the departure references of ZME).
+	Preferred map[string][2]string
+	// ExitGates are the departure gates of the exits of the SIDs.
+	ExitGates map[string]string
+	// LocalTaxi is a taxiway between two runways that local works.
+	LocalTaxi *CabLocalTaxi
 	// The paragraphs of the SOP for the coach.
 	SOP struct{ Crossing, GoAround, RNAV string }
 }
 
+// preferredRunway is the runway a departure normally gets, by its SID or its
+// departure gate; "" if it has none.
+func (cab *KeyUpCab) preferredRunway(ac *Aircraft) string {
+	if ac.TypeOfFlight != av.FlightTypeDeparture || ac.FlightRules != av.FlightRulesIFR {
+		return ""
+	}
+	if len(ac.SID) >= 5 {
+		if r := cab.preferredFor(ac.SID[:5]); r != "" {
+			return r
+		}
+	}
+	return cab.preferredFor(ac.Exit.Base())
+}
+
+func (cab *KeyUpCab) preferredFor(name string) string {
+	a := cab.at()
+	if r := a.Preferred[name][cab.flow()]; r != "" {
+		return r
+	}
+	return a.Preferred[a.ExitGates[name]][cab.flow()]
+}
+
+// keyUpPreferred makes the table: the runways of the north and the south
+// flow, and the SIDs and gates that go from them.
+func keyUpPreferred(byRunway map[[2]string]string) map[string][2]string {
+	m := make(map[string][2]string)
+	for runways, names := range byRunway {
+		for _, n := range strings.Fields(names) {
+			m[n] = runways
+		}
+	}
+	return m
+}
+
+// CabLocalTaxi is a taxiway that is local control's, between its parallel
+// runways (Sam, 1-1: Sierra at Memphis, from 36C to 36R up to Bravo). An
+// arrival there either crosses the next runway on local's frequency, or
+// taxis to hold short of the taxiway where ground begins. Ground does not
+// send anybody over it.
+type CabLocalTaxi struct {
+	Name, Short string // "S", and the one to hold short of, "B"
+	Across      string // the runway between it and the terminal, by either end
+	In          func(p FeetPt) bool
+}
+
 var keyUpMEMCab = KeyUpCabAirport{
+	LocalTaxi: &CabLocalTaxi{Name: "S", Short: "B", Across: "36C",
+		In: func(p FeetPt) bool { return p[0] > 300 && p[0] < 1200 && p[1] < 4250 }},
+	ExitGates: map[string]string{"PITEW": "ETWOO", "KERMI": "ETREE", "ANSWA": "WONEE", "HUMMS": "NFOUR", "HELAR": "WTWOO",
+		"DIYAB": "EONEE", "ODATE": "NTWOO", "IBUFY": "STWOO", "OHULO": "NTREE", "FOXOM": "WTREE"},
+	// MEM RNAV Departure Reference.
+	Preferred: keyUpPreferred(map[[2]string]string{
+		{"36C", "18C"}: "AZONE BBKNG CRSON GOETZ SELPH GENEH GMBUD ETWOO ETREE NFOUR EONEE NTREE NFIVE EFOUR",
+		{"36L", "18R"}: "CHLDR DUCKZ JTEEE PIEPE ZUMIT AUTMN BINKY GRRIZ HOTRD NIKEI WONEE WTWOO NTWOO STWOO WTREE SFOUR STREE NRONE WFIVE WFOUR",
+		{"36L", "18C"}: "OLEMS SONEI",
+	}),
 	PatternProp: 1300, PatternJet: 1800, GoAround: 5000, // MEM ATCT SOP 4-1-3, 4-1-7
-	Fix:          "MEM",
-	Departure:    "M03",
-	NorthRunways: []string{"36L", "36R"},
-	Arrivals:     [2][]string{{"36L", "36R"}, {"18R", "18L"}}, // MEM ATCT SOP 4-1-4
-	InUse:        [2][]string{{"36L", "36C", "36R", "27"}, {"18L", "18C", "18R", "27"}},
-	Crossing:     "27",
-	CrossedBy:    []string{"36L", "36C", "36R"},
+	Fix:                "MEM",
+	Departure:          "M03",
+	NorthRunways:       []string{"36L", "36R"},
+	Arrivals:           [2][]string{{"36L", "36R"}, {"18R", "18L"}}, // MEM ATCT SOP 4-1-4
+	InUse:              [2][]string{{"36L", "36C", "36R", "27"}, {"18L", "18C", "18R", "27"}},
+	Crossing:           "27",
+	CrossingDepartures: 0.3,
+	CrossedBy:          []string{"36L", "36C", "36R"},
 	Finals: map[string]ControlPosition{"36L": "1F", "18R": "1F", "27": "1N", "9": "1N",
 		"36R": "1M", "18L": "1M", "36C": "1M", "18C": "1M"},
 	// As in the vNAS data of ZME.
@@ -111,6 +177,13 @@ var keyUpMEMCab = KeyUpCabAirport{
 
 // Nashville: BNA ATCT/TRACON SOP 2.5, airport diagram AL-282.
 var keyUpBNACab = KeyUpCabAirport{
+	ExitGates: map[string]string{"MUNNY": "CHADM", "TPEEE": "DANLS", "JALAR": "DRURY", "HAIGE": "DRURY", "GENDE": "FLAME",
+		"FAPER": "GDOGG", "OLSIE": "KRSTA", "NAKIY": "PARDN", "HODJS": "PARDN", "BURME": "TAZMO", "DENST": "TIPPN"},
+	// BNA RNAV Departure Reference V1.01.
+	Preferred: keyUpPreferred(map[[2]string]string{
+		{"2R", "20C"}: "CHADM FLAME TAZMO TIPPN",
+		{"2L", "20R"}: "DANLS DRURY GDOGG KRSTA PARDN",
+	}),
 	ClassC:      true,
 	PatternProp: 1600, PatternJet: 2100, GoAround: 4000, // 4-1-2, 4-1-3
 	Fix:          "BNA",

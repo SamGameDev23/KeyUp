@@ -71,16 +71,12 @@ type CabAir struct {
 	Ramp    bool   // a helicopter lands at the ramp
 }
 
-func (s *Sim) cabMagToTrue(h float32) float32 {
-	return normHdg(float32(vmath.MagneticToTrue(vmath.MagneticHeading(h), s.State.MagneticVariation)))
+func (s *Sim) cabTrueToMag(h float32) float32 {
+	return normHdg(float32(vmath.TrueToMagnetic(vmath.TrueHeading(h), s.State.MagneticVariation)))
 }
 
-func (s *Sim) cabTrueToMag(h float32) float32 {
-	m := normHdg(float32(vmath.TrueToMagnetic(vmath.TrueHeading(h), s.State.MagneticVariation)))
-	if m < 0.5 {
-		m = 360
-	}
-	return m
+func (s *Sim) cabMagToTrue(h float32) float32 {
+	return normHdg(float32(vmath.MagneticToTrue(vmath.MagneticHeading(h), s.State.MagneticVariation)))
 }
 
 func cabCruise(perf av.AircraftPerformance) float32 {

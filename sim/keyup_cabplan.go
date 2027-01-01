@@ -38,16 +38,17 @@ const (
 	cabTrackStep = 45
 	cabPlanGap   = 45 // feet between the nose and the other's way
 	cabPushWay   = 200
+	cabPastHold  = 20 // how far the tail goes past the hold line of a turnoff
 )
 
 // add puts a point on the track.
-func (t *cabTrack) add(p FeetPt, d float32) {
-	if len(t.pts) == 0 {
-		t.lo, t.hi = p, p
+func (a *cabTrack) add(p FeetPt, d float32) {
+	if len(a.pts) == 0 {
+		a.lo, a.hi = p, p
 	}
-	t.pts, t.d = append(t.pts, p), append(t.d, d)
-	t.lo = FeetPt{min(t.lo[0], p[0]), min(t.lo[1], p[1])}
-	t.hi = FeetPt{max(t.hi[0], p[0]), max(t.hi[1], p[1])}
+	a.pts, a.d = append(a.pts, p), append(a.d, d)
+	a.lo = FeetPt{min(a.lo[0], p[0]), min(a.lo[1], p[1])}
+	a.hi = FeetPt{max(a.hi[0], p[0]), max(a.hi[1], p[1])}
 }
 
 // cabTrackOf is an aircraft's track, or nil if it has no part in this: it is
@@ -548,6 +549,8 @@ func (s *Sim) cabPlanned(cab *KeyUpCab, sf *Surface, ac *Aircraft, from FeetPt, 
 	c := ac.Cab
 	against := s.cabOncoming(cab, sf, ac)
 	avoid := make(map[PathEdge]bool)
+	cab.avoidLocalTaxi(sf, avoid)
+	local := len(avoid)
 	var closed map[int]bool
 	for round := range 4 {
 		if round >= 2 {
@@ -589,19 +592,19 @@ func (s *Sim) cabPlanned(cab *KeyUpCab, sf *Surface, ac *Aircraft, from FeetPt, 
 				}
 			}
 		}
-		against = util.Select(len(avoid) > 0, avoid, against)
+		against = util.Select(len(avoid) > local, avoid, against)
 	}
 	return false
 }
 
 // alongRunway is how much of a path is on the centerline of a runway, feet.
-func (p *SurfacePath) alongRunway() float32 {
+func (sp *SurfacePath) alongRunway() float32 {
 	d := float32(0)
-	for i, n := range p.Names {
+	for i, n := range sp.Names {
 		if n.Name == "RWY" {
-			end := p.length()
-			if i+1 < len(p.Names) {
-				end = p.Names[i+1].D
+			end := sp.length()
+			if i+1 < len(sp.Names) {
+				end = sp.Names[i+1].D
 			}
 			d += end - n.D
 		}

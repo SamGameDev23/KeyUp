@@ -166,6 +166,15 @@ type KeyUpCabAC struct {
 	HoldPos   bool
 	GiveWayTo av.ADSBCallsign
 	Follow    av.ADSBCallsign
+	// Partial: its way ends on a taxiway and not at a stand; ClearOf is the
+	// runway it crosses on it.
+	Partial bool
+	ClearOf string
+	// ClearS is where on its path it is clear of the runway after landing.
+	ClearS float32
+	Wants  string // the runway its pilot asks for, other than its usual one
+	// Queued are the instructions it got on the rollout, for when it is clear.
+	Queued    []string
 	Blocked   int // seconds it has been stopped behind other traffic
 	BlockedBy av.ADSBCallsign
 	Ignore    av.ADSBCallsign // moves past this one, to get out of a deadlock
@@ -510,7 +519,7 @@ func (s *Sim) cabPopulate(cab *KeyUpCab, sf *Surface) {
 			if ac := s.cabDeparture(cab, sf); ac != nil {
 				s.cabReady(ac, 0)
 				if st := sf.stand(ac.Cab.Stand); st != nil && st.Push && st.OnTaxiway == "" &&
-					(cab.UserGround || s.cabMayPush(cab, sf, ac)) {
+					(cab.UserGround && s.cabPushBlocked(sf, ac) == nil || !cab.UserGround && s.cabMayPush(cab, sf, ac)) {
 					s.cabStartPush(cab, sf, ac)
 					for range 240 {
 						if s.cabPush(sf, ac); ac.Cab.Phase != CabPushing {
@@ -690,7 +699,7 @@ func (s *Sim) cabHeldUp() int {
 }
 
 // cabArrivalSpawn is how far out arrivals appear, nm from the threshold.
-const cabArrivalSpawn = 17
+const cabArrivalSpawn = 25
 
 // cabKeepFinal adds an arrival once the last one is far enough ahead.
 func (s *Sim) cabKeepFinal(cab *KeyUpCab, sf *Surface, rwy string, spacing float32) {
@@ -743,6 +752,13 @@ func (s *Sim) cabDeparture(cab *KeyUpCab, sf *Surface) *Aircraft {
 		ac.Cab = &KeyUpCabAC{Kind: kind, Stand: st.ID, Size: size, Half: half, Runway: rwy, P: sf.Nodes[st.Node], Hdg: st.Hdg,
 			SquawkCode: ac.Squawk, Fix: cab.gateFix(ac), Dest: string(ac.ArrivalAirport), Info: s.cabInfo()}
 		ac.Cab.init(s.State.SimTime)
+		// Now and then a freighter wants the crossing runway (Sam, 1-1).
+		if x := cab.at().Crossing; cab.at().CrossingDepartures > 0 && kind == "FDX" && !cab.Combined && s.Rand.Float32() < cab.at().CrossingDepartures {
+			ac.Cab.Wants = x
+			if !cab.UserGround {
+				ac.Cab.Runway = x
+			}
+		}
 		s.cabPlace(sf, ac, sf.Elevation, 0)
 		s.addAircraft(*ac)
 		return s.Aircraft[ac.ADSBCallsign]
@@ -764,6 +780,10 @@ func (cab *KeyUpCab) gateFix(ac *Aircraft) string {
 		}
 	}
 	if g, ok := gates[ac.Exit.Base()]; ok {
+		return g
+	}
+	// A prop out one of the jets' exits files the gate beside it.
+	if g, ok := gates[cab.at().ExitGates[ac.Exit.Base()]]; ok {
 		return g
 	}
 	return ac.Exit.Base()
@@ -963,7 +983,7 @@ func (s *Sim) cabVFRArrival(cab *KeyUpCab, sf *Surface) *Aircraft {
 			c.Stand = st.ID // the ramp it asks for
 		}
 	}
-	c.Air.CruiseAlt = float32(s.Rand.IntRange(3, 6))*500 + 500
+	c.Air.CruiseAlt = s.cabBelowBravo(sf, p, float32(s.Rand.IntRange(3, 6))*500+500)
 	c.Alt = c.Air.CruiseAlt
 	c.V = cabCruise(perf)
 	if s.Rand.Float32() < r.Pattern && !isHelicopter(ac) && !s.cabPatternFull() {
@@ -973,6 +993,26 @@ func (s *Sim) cabVFRArrival(cab *KeyUpCab, sf *Surface) *Aircraft {
 	s.cabPlace(sf, ac, c.Alt, c.V)
 	s.addAircraft(*ac)
 	return s.Aircraft[ac.ADSBCallsign]
+}
+
+// cabBelowBravo is the altitude for a VFR aircraft that comes in from p: the
+// one it likes, or, where the Class B begins lower than that on its way to
+// the tower's part of it, below the shelf. Above it, it would be approach's
+// (Sam, 1-1).
+func (s *Sim) cabBelowBravo(sf *Surface, p FeetPt, alt float32) float32 {
+	if s.bravoAirspace == nil {
+		return alt
+	}
+	for ; alt > 1500; alt -= 500 {
+		inside := false
+		for d := p.len(); d > 9*feetPerNM && !inside; d -= feetPerNM / 2 {
+			inside = s.bravoAirspace.Inside(sf.ToLL(p.scale(d/p.len())), int(alt)+100)
+		}
+		if !inside {
+			break
+		}
+	}
+	return max(alt, 1500)
 }
 
 // cabVFRTransition makes a VFR aircraft that wants to go through the Class
@@ -989,7 +1029,7 @@ func (s *Sim) cabVFRTransition(cab *KeyUpCab, sf *Surface) *Aircraft {
 	beside := headingVec(c.Hdg + 90).scale(s.Rand.Float32Range(-2, 2) * feetPerNM)
 	c.Hdg = feetHeading(beside.sub(c.P))
 	c.Air.Course = c.Hdg
-	c.Air.CruiseAlt = float32(s.Rand.IntRange(3, 5)) * 500 // local has up to 2,000 (MEM ATCT SOP 4-1-1)
+	c.Air.CruiseAlt = s.cabBelowBravo(sf, c.P, float32(s.Rand.IntRange(3, 5))*500) // local has up to 2,000 (MEM ATCT SOP 4-1-1)
 	c.Alt = c.Air.CruiseAlt
 	s.cabPlace(sf, ac, c.Alt, c.V)
 	return ac

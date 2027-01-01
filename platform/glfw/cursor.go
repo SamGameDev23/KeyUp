@@ -96,10 +96,9 @@ func (g *glfwPlatform) StartMouseDeltaMode() {
 	// Put the mouse at the center of the window (where we'll reset it
 	// after each frame) so that there's plenty of room for movement to get
 	// deltas in all directions.
-	wsz := g.WindowSize()
-	wsz[0] /= 2
-	wsz[1] /= 2
-	g.window.SetCursorPos(float64(wsz[0]), float64(wsz[1]))
+	// KeyUp: of the window that the mouse is in, which may be another one.
+	w, h := g.keyUpInput.GetSize()
+	g.keyUpInput.SetCursorPos(float64(w/2), float64(h/2))
 	g.mouseDeltaWindowCenter = g.getCursorPos()
 }
 
@@ -111,5 +110,5 @@ func (g *glfwPlatform) StopMouseDeltaMode() {
 }
 
 func (g *glfwPlatform) SetMousePosition(p [2]float32) {
-	g.window.SetCursorPos(float64(p[0]), float64(p[1]))
+	g.keyUpSetCursorPos(p)
 }

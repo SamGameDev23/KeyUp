@@ -89,6 +89,9 @@ func (s *Sim) cabPush(sf *Surface, ac *Aircraft) {
 		return
 	}
 	join := sf.Nodes[st.Join]
+	if s.KeyUpCab.UserGround && c.V == 0 && c.P.dist(sf.Nodes[st.Node]) < 5 && s.cabPushBlocked(sf, ac) != nil {
+		return // the tug waits for them to go; the sim's ground has a plan for it
+	}
 	c.V = min(c.V+0.5, 4)
 	if d := c.P.dist(join); d > 6 {
 		// Traffic behind it: the tug waits.
@@ -118,6 +121,65 @@ func (s *Sim) cabPush(sf *Surface, ac *Aircraft) {
 	c.V = 0
 	c.setPhase(CabPushed, s.State.SimTime)
 	c.ReadyAt = s.State.SimTime.Add(s.Rand.DurationRange(40e9, 130e9)) // the engines
+}
+
+// cabPushBlocked is who would be in the way of a push, or boxed in by it
+// (Sam, 1-1: two pushed back nose to tail, and neither could taxi): an
+// aircraft where this one comes to stand, one about to taxi by, or one that
+// was pushed back and has to come past. nil if the ramp is free.
+func (s *Sim) cabPushBlocked(sf *Surface, ac *Aircraft) *Aircraft {
+	c := ac.Cab
+	st := sf.stand(c.Stand)
+	if st == nil {
+		return nil
+	}
+	join := sf.Nodes[st.Join]
+	for _, o := range util.SortedMap(s.Aircraft) {
+		oc := o.Cab
+		if o == ac || oc == nil || !oc.onSurface() {
+			continue
+		}
+		need := c.Half + oc.Half + 50
+		at, waits := oc.P, false
+		switch oc.Phase {
+		case CabPushing:
+			ost := sf.stand(oc.Stand)
+			if ost == nil {
+				continue
+			}
+			if oc.V == 0 && oc.P.dist(sf.Nodes[ost.Node]) < 5 && (c.Phase != CabPushing ||
+				oc.Since.After(c.Since) || oc.Since == c.Since && o.ADSBCallsign > ac.ADSBCallsign) {
+				continue // still at its gate, and after this one
+			}
+			at, waits = sf.Nodes[ost.Join], true
+		case CabPushed:
+			waits = true
+		case CabTaxi, CabTaxiIn:
+			if oc.Path == nil {
+				break
+			}
+			for d := oc.S; d < min(oc.S+900, oc.Path.length()); d += 50 {
+				if p, _ := oc.Path.at(d); p.dist(join) < (c.Half+oc.Half)*0.85 {
+					return o
+				}
+			}
+		default:
+			continue
+		}
+		d := at.dist(join)
+		if d < need {
+			return o
+		}
+		// The way its nose points is the way it wants to leave.
+		if waits && d < 750 {
+			u := headingVec(oc.PushHdg)
+			v := join.sub(at)
+			if v.dot(u) > 0 && cabAbs(v.dot(FeetPt{u[1], -u[0]})) < (c.Half+oc.Half)*0.6 {
+				return o
+			}
+		}
+	}
+	return nil
 }
 
 func normHdg(h float32) float32 {
@@ -229,6 +291,7 @@ func (s *Sim) cabOncoming(cab *KeyUpCab, sf *Surface, ac *Aircraft) map[PathEdge
 		north := cabAbs(turnFrom(e.startHeading(true), 0)) < 90
 		m[PathEdge{Edge: i, Forward: north != cab.North}] = true
 	}
+	cab.avoidLocalTaxi(sf, m)
 	for _, o := range s.Aircraft {
 		if o == ac || o.Cab == nil || o.Cab.Path == nil || !o.Cab.onSurface() || o.Cab.Phase == CabArrived {
 			continue
@@ -242,31 +305,134 @@ func (s *Sim) cabOncoming(cab *KeyUpCab, sf *Surface, ac *Aircraft) map[PathEdge
 	return m
 }
 
+// avoidLocalTaxi keeps the sim's ground off the taxiway that is local's.
+func (cab *KeyUpCab) avoidLocalTaxi(sf *Surface, m map[PathEdge]bool) {
+	z := cab.at().LocalTaxi
+	if z == nil {
+		return
+	}
+	for i := range sf.Edges {
+		if e := &sf.Edges[i]; e.Name == z.Name && z.In(sf.Nodes[e.A]) && z.In(sf.Nodes[e.B]) {
+			m[PathEdge{Edge: i, Forward: true}], m[PathEdge{Edge: i, Forward: false}] = true, true
+		}
+	}
+}
+
 // cabRouteToRunway finds the way to the runway for the taxiways of a
 // clearance, and starts the aircraft on it.
 func (s *Sim) cabRouteToRunway(cab *KeyUpCab, sf *Surface, ac *Aircraft, runway string, via []string) bool {
 	c := ac.Cab
-	goals := sf.HoldGoals(runway, via)
-	if len(goals) == 0 {
+	goals := func(via []string) map[int]float32 { return sf.HoldGoals(runway, via) }
+	if len(goals(via)) == 0 {
 		return false
 	}
-	rq := RouteRequest{From: c.P, Heading: c.Hdg, AnyWay: c.V < 2, Via: via, Goals: goals, Against: s.cabOncoming(cab, sf, ac)}
-	p := sf.Route(rq)
+	rq := RouteRequest{From: c.P, Heading: c.Hdg, AnyWay: c.V < 2, Via: via, Against: s.cabOncoming(cab, sf, ac)}
+	p := sf.cabFindRoute(rq, goals)
 	if p == nil {
 		return false
 	}
 	// The way the tug left it facing, if that is not a detour.
 	if _, h := p.at(5); rq.AnyWay && c.Phase == CabPushed && cabAbs(turnFrom(c.Hdg, h)) > 100 {
 		rq.AnyWay = false
-		if q := sf.Route(rq); q != nil && q.length() < p.length()+800 {
+		if q := sf.cabFindRoute(rq, goals); q != nil && q.length() < p.length()+800 {
 			p = q
 		} else if cab.UserGround {
 			s.keyUpCoachHint(cab.posFor(ac), fmt.Sprintf("%s: it faces %s and has to turn around on the ramp for this route. Have it face %s with the push",
 				ac.ADSBCallsign, cabCompass(c.Hdg), cabCompass(h)))
 		}
 	}
-	c.Path, c.S = p, 0
+	c.Path, c.S, c.Partial = p, 0, false
 	c.Runway, c.Via = runway, via
+	return true
+}
+
+// cabRoutePartial starts an aircraft on a way that does not go all the way
+// to its stand: "taxi via Sierra, hold short of Bravo". short is the taxiway
+// to hold short of, "" for the far end of the last one.
+func (s *Sim) cabRoutePartial(cab *KeyUpCab, sf *Surface, ac *Aircraft, via []string, short string) bool {
+	c := ac.Cab
+	if len(via) == 0 {
+		return false
+	}
+	crosses := func(p FeetPt) bool {
+		for i := range sf.Edges {
+			if e := &sf.Edges[i]; e.Name == short {
+				if _, off, _ := e.nearest(p); off < 60 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	goals := func(via []string) map[int]float32 {
+		m := make(map[int]float32)
+		for i := range sf.Edges {
+			e := &sf.Edges[i]
+			if e.Name != via[len(via)-1] {
+				continue
+			}
+			for _, n := range []int{e.A, e.B} {
+				if short != "" && crosses(sf.Nodes[n]) {
+					m[n] = 0
+				} else if d := sf.Nodes[n].dist(c.P); short == "" && d > 800 {
+					m[n] = max(0, 12000-d) * 2
+				}
+			}
+		}
+		return m
+	}
+	if len(goals(via)) == 0 {
+		return false
+	}
+	p := sf.cabFindRoute(RouteRequest{From: c.P, Heading: c.Hdg, AnyWay: c.V < 2, Via: via}, goals)
+	if p == nil || p.length() < 60 {
+		return false
+	}
+	if _, _, _, gap := cabRouteGap(sf, p, c.P, via); gap {
+		return false
+	}
+	s.cabUnplan(ac)
+	c.Path, c.S, c.Via, c.Partial, c.ClearOf, c.ClearS = p, 0, via, true, "", 0
+	return true
+}
+
+// cabRouteAcross starts an aircraft on its way over a runway, to where it is
+// clear of it on the other side: local has an arrival cross the next
+// parallel itself (Sam, 1-1).
+func (s *Sim) cabRouteAcross(cab *KeyUpCab, sf *Surface, ac *Aircraft, strip, twy string) bool {
+	c := ac.Cab
+	var rw *SurfaceRunway
+	for i := range sf.Runways {
+		if sf.Runways[i].ID == strip {
+			rw = &sf.Runways[i]
+		}
+	}
+	if rw == nil {
+		return false
+	}
+	_, here := rw.onStrip(c.P)
+	goals := make(map[int]float32)
+	for _, h := range sf.Holds {
+		if h.Runway != strip {
+			continue
+		}
+		if _, off := rw.onStrip(sf.Nodes[h.Node]); off*here < 0 && (twy == "" || sf.holdTwy[h.Node] == twy) {
+			goals[h.Node] = 0
+		}
+	}
+	rq := RouteRequest{From: c.P, Heading: c.Hdg, AnyWay: c.V < 2, Goals: goals}
+	if twy != "" {
+		rq.Via = []string{twy}
+	}
+	p := sf.Route(rq)
+	if p == nil || p.alongRunway() > 400 || len(p.Holds) < 2 {
+		return false
+	}
+	// The last one is the hold line of those that come the other way.
+	p.Holds = p.Holds[:len(p.Holds)-1]
+	sf.extendPath(p, c.Half+20)
+	s.cabUnplan(ac)
+	c.Path, c.S, c.Via, c.Partial, c.ClearOf, c.ClearS = p, 0, nil, true, cab.runwayName(sf, strip), 0
 	return true
 }
 
@@ -281,31 +447,77 @@ func (s *Sim) cabRouteToStand(cab *KeyUpCab, sf *Surface, ac *Aircraft, via []st
 		c.Stand = st.ID
 	}
 	st := sf.stand(c.Stand)
-	p := sf.Route(RouteRequest{From: c.P, Heading: c.Hdg, AnyWay: c.V < 2, Via: via, Goals: map[int]float32{st.Node: 0}, Stand: true, Against: s.cabOncoming(cab, sf, ac)})
+	p := sf.cabFindRoute(RouteRequest{From: c.P, Heading: c.Hdg, AnyWay: c.V < 2, Via: via, Stand: true, Against: s.cabOncoming(cab, sf, ac)},
+		func([]string) map[int]float32 { return map[int]float32{st.Node: 0} })
 	if p == nil {
 		return false
 	}
-	c.Path, c.S = p, 0
+	c.Path, c.S, c.Partial = p, 0, false
 	c.Via = via
 	return true
 }
 
+// How much of other taxiways a route may have before the pilot asks: on the
+// way off the ramp to the first one of the clearance, and in between.
+const (
+	cabLeadIn  = 2600
+	cabBetween = 450
+)
+
 // cabRouteGap finds what does not fit in the taxi route the controller gave,
 // once the way over it is found: two taxiways that do not meet, or one that
-// the way does not pass (Sam, 31-12). from and to are the taxiways on both
-// sides of it, "" for where the aircraft is and for where it goes; between
-// are the taxiways it takes there.
+// does not lead to where the aircraft goes (Sam, 31-12). from and to are the
+// taxiways on both sides of it, "" for where the aircraft is and for where it
+// goes; between are the taxiways it takes there. A way around is no gap: when
+// the short way is taken a controller sends somebody the long way (Sam, 1-1).
 func cabRouteGap(sf *Surface, p *SurfacePath, start FeetPt, via []string) (from, to string, between []string, gap bool) {
+	from, to, between, gap = cabRouteFits(sf, p, start, via)
+	if !gap {
+		return
+	}
+	// One that the way only touches, at a corner: "November, Romeo, Mike one".
+	for i := range via {
+		if len(via) < 2 || !sf.touches(p, via[i]) {
+			continue
+		}
+		if _, _, _, g := cabRouteFits(sf, p, start, slices.Delete(slices.Clone(via), i, i+1)); !g {
+			return "", "", nil, false
+		}
+	}
+	return
+}
+
+// touches reports whether a path comes by a taxiway; at the end of the
+// runway, where they all come together, it does not have to be so close.
+func (sf *Surface) touches(p *SurfacePath, twy string) bool {
+	for i := range sf.Edges {
+		e := &sf.Edges[i]
+		if e.Name != twy {
+			continue
+		}
+		for d := float32(0); d <= p.length(); d += 60 {
+			q, _ := p.at(d)
+			if _, off, _ := e.nearest(q); off < util.Select(d > p.length()-900, float32(700), cabBetween) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// cabRouteFits is cabRouteGap for exactly these taxiways.
+func cabRouteFits(sf *Surface, p *SurfacePath, start FeetPt, via []string) (from, to string, between []string, gap bool) {
 	if len(via) == 0 {
 		return
 	}
 	type run struct {
-		name string
-		l    float32
+		name  string
+		l     float32
+		at, d float32 // from, to
 	}
 	var runs []run
 	for i, n := range p.Names {
-		if n.Name == "" || n.Name == "RWY" {
+		if n.Name == "" || n.Name == "RWY" || slices.Contains(sf.RampTaxiways, n.Name) && !slices.Contains(via, n.Name) {
 			continue
 		}
 		end := p.length()
@@ -314,9 +526,15 @@ func cabRouteGap(sf *Surface, p *SurfacePath, start FeetPt, via []string) (from,
 		}
 		if k := len(runs); k > 0 && runs[k-1].name == n.Name {
 			runs[k-1].l += end - n.D
+			runs[k-1].d = end
 		} else {
-			runs = append(runs, run{n.Name, end - n.D})
+			runs = append(runs, run{n.Name, end - n.D, n.D, end})
 		}
+	}
+	// The hold line on the last one may be all there is of it.
+	hold := ""
+	if n := len(p.Holds); n > 0 && p.Holds[n-1].D > p.length()-5 {
+		hold = p.Holds[n-1].Twy
 	}
 	idx := -1
 	at := func(i int) string {
@@ -337,7 +555,7 @@ func cabRouteGap(sf *Surface, p *SurfacePath, start FeetPt, via []string) (from,
 		return false
 	}
 	var pend []string
-	var pendL float32
+	var pendL, lastD float32
 	for i, r := range runs {
 		k := -1
 		for j := max(idx, 0); j < len(via); j++ {
@@ -347,6 +565,9 @@ func cabRouteGap(sf *Surface, p *SurfacePath, start FeetPt, via []string) (from,
 			}
 		}
 		if k < 0 {
+			if idx == len(via)-1 && hold == "" && len(pend) == 0 && r.at-lastD > 400 {
+				return // on the ramp already, the pilot finds the gate from there
+			}
 			// A piece of the taxiway it stands on, and the short connectors
 			// that carry the taxiway's own name with a number.
 			if i == 0 && idx < 0 && r.l < 1600 || r.l <= 160 || strings.TrimRight(r.name, "0123456789") == at(idx) && idx == len(via)-1 {
@@ -359,19 +580,48 @@ func cabRouteGap(sf *Surface, p *SurfacePath, start FeetPt, via []string) (from,
 			continue
 		}
 		skipped := k > idx+1 && !(idx < 0 && k == 1 && near(via[0]))
-		// Off the ramp there may be a bit of another taxiway first.
-		if len(pend) > 0 && pendL > util.Select(idx < 0, float32(600), 220) || skipped {
+		if len(pend) > 0 && pendL > util.Select(idx < 0, float32(cabLeadIn), cabBetween) || skipped {
 			return at(idx), at(idx + 1), pend, true
 		}
-		idx, pend, pendL = k, nil, 0
+		idx, pend, pendL, lastD = k, nil, 0, r.d
+	}
+	if idx == len(via)-2 && hold == via[len(via)-1] && pendL <= cabBetween {
+		return
 	}
 	if idx < len(via)-1 {
 		return at(idx), at(idx + 1), pend, true
 	}
-	if pendL > 220 {
+	if pendL > cabBetween {
 		return at(idx), "", pend, true
 	}
-	return
+	return "", "", nil, false
+}
+
+// cabFindRoute is the way over the taxiways of a clearance. goals are the
+// places it may end at for a list of taxiways.
+func (sf *Surface) cabFindRoute(rq RouteRequest, goals func(via []string) map[int]float32) *SurfacePath {
+	via := rq.Via
+	rq.Goals = goals(via)
+	best := sf.Route(rq)
+	if len(via) < 2 || best == nil {
+		return best
+	}
+	if _, _, _, gap := cabRouteGap(sf, best, rq.From, via); !gap {
+		return best
+	}
+	// One that the way only touches does not have to be on it.
+	for i := range via {
+		rq.Via = slices.Delete(slices.Clone(via), i, i+1)
+		if rq.Goals = goals(rq.Via); len(rq.Goals) == 0 {
+			continue
+		}
+		if p := sf.Route(rq); p != nil && sf.touches(p, via[i]) {
+			if _, _, _, gap := cabRouteFits(sf, p, rq.From, rq.Via); !gap {
+				return p
+			}
+		}
+	}
+	return best
 }
 
 // cabNoSuchTaxiway is what the pilot says to a taxiway the airport does not
@@ -550,6 +800,11 @@ func (s *Sim) cabTaxi(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 	if c.HoldPos {
 		stop = min(stop, c.S)
 	}
+	if c.Phase == CabClear && c.ClearS > 0 && cab.isLocal(TCP(ac.ControllerFrequency)) && cab.UserTower {
+		// Off the runway, and not a foot further until it is ground's: it has
+		// no taxi clearance yet (Sam, 1-1).
+		stop = min(stop, max(c.ClearS, c.S))
+	}
 
 	limit := float32(20)
 	if c.Kind == "GA" {
@@ -581,7 +836,7 @@ func (s *Sim) cabTaxi(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 			limit = min(limit, 9+ahead/25)
 		}
 	}
-	if c.Phase == CabClear {
+	if c.Phase == CabClear && c.ClearS == 0 {
 		limit = max(limit, min(c.V, 30))
 	}
 	if cabAbs(turnFrom(c.Hdg, h0)) > 60 {
@@ -631,7 +886,12 @@ func (s *Sim) cabTaxi(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 			c.setPhase(CabLinedUp, now)
 		}
 	case CabTaxiIn:
-		if c.Path.length()-c.S < 2 {
+		if c.Partial {
+			if c.Path.length()-c.S < 2 {
+				c.Partial, c.Path, c.V = false, nil, 0
+				c.setPhase(CabClear, now)
+			}
+		} else if c.Path.length()-c.S < 2 {
 			if st := sf.stand(c.Stand); st != nil && cabAbs(turnFrom(c.Hdg, st.Hdg)) < 100 {
 				c.Hdg = st.Hdg
 			}
@@ -723,6 +983,21 @@ func (s *Sim) cabTraffic(sf *Surface, ac *Aircraft) (float32, av.ADSBCallsign) {
 				stop, by, inFront = max(lim, c.S), cs, true
 			}
 			continue
+		}
+		if oc.V < 1 && !sf.OnApron(oc.P) {
+			// One that holds beside the way, with its tail or its nose in it.
+			u, clips := headingVec(oc.Hdg).scale(oc.Half), false
+			for _, end := range []FeetPt{oc.P.sub(u), oc.P.add(u)} {
+				if d, off := c.Path.project(end, c.S); off < c.Half*0.55+15 && d > c.S+c.Half && d < ahead {
+					if lim := d - c.Half - 45; lim < stop {
+						stop, by, inFront = max(lim, c.S), cs, true
+					}
+					clips = true
+				}
+			}
+			if clips {
+				continue
+			}
 		}
 		// Paths that cross: the one who gets there first goes, unless told
 		// to give way.
@@ -917,6 +1192,10 @@ func (s *Sim) cabTakeoffRoll(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 	c.Alt = sf.Elevation + 15
 	s.cabPlace(sf, ac, c.Alt, max(c.V, vr))
 	if ac.FlightRules == av.FlightRulesIFR {
+		if sf.StripOf(c.Runway) == sf.StripOf(cab.at().Crossing) && c.Air.Hdg == 0 {
+			// Those get runway heading and not the RNAV departure.
+			c.Air.Hdg, c.Air.Turn = s.cabTrueToMag(hdg), av.TurnClosest
+		}
 		s.cabHandToNav(sf, ac, hdg)
 		c.setPhase(CabClimb, now)
 	} else {
@@ -1077,8 +1356,9 @@ func (s *Sim) cabPlanExit(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 		best = len(exits) - 1
 	}
 	e := exits[best]
-	// On past the hold line, until the tail is clear of it.
-	sf.extendPath(e.path, 2*c.Half+45)
+	// On past the hold line until the tail is clear of it, and no further:
+	// where it goes from there is ground's to say (Sam, 1-1).
+	sf.extendPath(e.path, c.Half+cabPastHold)
 	e.path.Holds = []PathHold{{D: e.hold, Runway: sf.StripOf(c.Runway), Twy: e.twy}}
 	c.Path, c.S = e.path, 0
 	c.ExitTwy = util.Select(e.twy != "", e.twy, c.ExitTwy)
@@ -1207,8 +1487,12 @@ func (s *Sim) cabRollout(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 	want := min(limit, coast)
 	if cabAbs(turnFrom(runway, h0)) > 12 || leave <= c.S {
 		want = ve
-		if c.Path.length()-c.S < 400 {
-			want = max(8, float32(math.Sqrt(2*cabTaxiBrake*float64(c.Path.length()-c.S)))/fpsPerKnot)
+		end := c.Path.length()
+		if cab.UserTower {
+			end = min(end, hold+c.Half+cabPastHold)
+		}
+		if end-c.S < 400 {
+			want = max(8, float32(math.Sqrt(2*cabTaxiBrake*float64(max(end-c.S, 0))))/fpsPerKnot)
 		}
 	}
 	if c.V > want {
@@ -1233,6 +1517,7 @@ func (s *Sim) cabRollout(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 	c.P = p
 	c.Hdg = normHdg(c.Hdg + min(max(turnFrom(c.Hdg, h), -14), 14))
 	if c.S > hold+c.Half+15 || c.S >= c.Path.length()-1 {
+		c.ClearS = hold + c.Half + cabPastHold
 		c.setPhase(CabClear, now)
 		c.Path.Holds = nil
 	}

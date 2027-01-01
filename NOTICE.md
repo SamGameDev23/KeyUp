@@ -35,6 +35,33 @@ While controlling, all of Pixabay: music by Dmitrii Kolesnikov (the_mountain;
 
 ## Changes made in KeyUp (most recent first)
 
+- 2027-01-01, evening: after the first hours on Memphis tower, and for playing
+  together. Most of it is in the files of the entries below.
+  - Ground: taxi routes are taken as they are given when they can be taxied
+    at all, with gaps filled in and partly given routes finished later; the
+    computer's controllers use the routes that Memphis does, and the taxiway
+    between the parallels is Local's; pushes wait for each other; aircraft
+    stop after the exit until Ground calls; runways by departure fix
+    (sim/keyup_cabairport.go); the odd cargo departure from runway 27.
+  - Radio and landline: check-in with the callsign only, monitoring when
+    Ground is busy, "standby" and calling back on the landline, in both
+    directions; flight plans with Ctrl+click and dropping a track with the
+    Delete key on the ASDE-X, SAID and tower cab; the RNAV fix in
+    scratchpad 1.
+  - Display windows on other monitors: the keyboard, the function keys, the
+    mouse of the DCB and push-to-talk work there as in the main window
+    (platform/glfw/keyup_viewports.go, scope/keyup_pane.go); STARS larger
+    than the main window (renderer/ogl21/keyup_copy.go).
+  - Arrange screens: KeyUp's window is a canvas with the displays in boxes
+    (cmd/vice/keyup_layout.go, keyup_displays.go), set up in a screen of its
+    own (cmd/vice/keyup_arrange.go) that comes up the first time at a place;
+    the STARS-only scenarios have it as well. The messages, the coach and the
+    controller list can be in a box (cmd/vice/messages.go, keyup_coach.go,
+    keyup_controllers.go).
+  - A simpler Multiplayer screen (cmd/vice/keyup_multi.go).
+  - Installers for Windows (windows/keyup.nsi, .github/workflows/trainer.yml).
+  - scenario/catalog.go, scenario/load.go: from vice, commit 6766a1de: arrivals
+    that no published STAR traffic goes to no longer stop the start.
 - 2027-01-01, later: Nashville tower and ground, and more of the ground.
   - Eight scenarios for Nashville (KBNA TWR + GND, Tower, Ground and TRACON +
     ATCT, South and North; resources/scenarios/bna.json,

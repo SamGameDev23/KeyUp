@@ -87,12 +87,21 @@ func keyUpCoachAmendLast(more string) {
 
 // keyUpDrawCoachWindow draws the coach window, if it is shown.
 func keyUpDrawCoachWindow(config *Config, p platform.Platform) {
+	if keyUpDocked(displayCoach) { // in a box
+		gui.PushFont(keyUpWindowFont())
+		if keyUpBeginDock(displayCoach) {
+			keyUpDrawCoachNotes()
+			keyUpEndDock()
+		}
+		gui.PopFont()
+		return
+	}
 	if config.KeyUpHideCoach {
 		return
 	}
 	show := true
 	applyPinWindowClass(keyUpCoachWindowTitle, config, p)
-	imgui.SetNextWindowSizeV(util.Select(keyUpCab != nil, imgui.Vec2{X: 330, Y: 95}, imgui.Vec2{X: 420, Y: 160}), imgui.CondFirstUseEver)
+	imgui.SetNextWindowSizeV(util.Select(keyUpCab != nil && keyUpCab.cabin, imgui.Vec2{X: 330, Y: 95}, imgui.Vec2{X: 420, Y: 160}), imgui.CondFirstUseEver)
 	imgui.SetNextWindowSizeConstraints(imgui.Vec2{X: 250, Y: 80}, imgui.Vec2{X: 4096, Y: 4096})
 	keyUpApplyPendingSize(keyUpCoachWindowTitle)
 	keyUpCabWindowPos(14, 160)
@@ -102,6 +111,15 @@ func keyUpDrawCoachWindow(config *Config, p platform.Platform) {
 	}
 	imgui.BeginV(keyUpCoachWindowTitle, &show, 0)
 	drawPinButton(keyUpCoachWindowTitle, config.UnpinnedWindows, p)
+	keyUpDrawCoachNotes()
+	imgui.End()
+	if !show {
+		config.KeyUpHideCoach = true
+	}
+}
+
+// keyUpDrawCoachNotes draws the hints, in the window or in a box.
+func keyUpDrawCoachNotes() {
 	if imgui.BeginChildStrV("##keyup_coach_scroll", imgui.Vec2{}, 0, 0) {
 		if len(keyUpCoachMessages) == 0 {
 			imgui.PushStyleColorVec4(imgui.ColText, imgui.Vec4{X: 0.55, Y: 0.55, Z: 0.55, W: 1})
@@ -125,8 +143,4 @@ func keyUpDrawCoachWindow(config *Config, p platform.Platform) {
 		}
 	}
 	imgui.EndChild()
-	imgui.End()
-	if !show {
-		config.KeyUpHideCoach = true
-	}
 }

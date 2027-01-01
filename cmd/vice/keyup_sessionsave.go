@@ -97,7 +97,7 @@ func keyUpRestoreSession(c *client.ControlClient, lg *log.Logger) {
 	for _, text := range saved.Coach {
 		keyUpCoachMessages = append(keyUpCoachMessages, keyUpCoachMessage{text: text})
 	}
-	c.PostEvent(sim.Event{Type: sim.StatusMessageEvent, WrittenText: "Press Ctrl+P to pause."})
+	c.PostEvent(sim.Event{Type: sim.StatusMessageEvent, WrittenText: "Press Ctrl+P to pause the scenario."})
 }
 
 // keyUpCarry is what a continued session counted before it was saved.

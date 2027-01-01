@@ -29,10 +29,8 @@ func keyUpPrefsKey(ss client.SimState) string {
 // keyUpTowerDefaults sets up the preferences the first time the tower's
 // STARS is used.
 func (p *Preferences) keyUpTowerDefaults(ss client.SimState) {
-	// As the tower has it in CRC: its own radar, and everything bright.
-	if ss.KeyUpCab != nil {
-		p.RadarSiteSelected, p.FusedRadarMode = strings.TrimPrefix(string(ss.KeyUpCab.Airport), "K"), false
-	}
+	// Fused, with the round targets (Sam, 1-1), and everything bright.
+	p.RadarSiteSelected, p.FusedRadarMode = "", true
 	p.LeaderLineLength = 2
 	b := &p.Brightness
 	b.FullDatablocks, b.LimitedDatablocks, b.OtherTracks, b.Positions = 100, 100, 100, 100
@@ -94,4 +92,21 @@ func keyUpEmptyCoastList(ctx *scope.Context) bool {
 		}
 	}
 	return true
+}
+
+// keyUpSSAWind is the wind at the tower's airport, between the time and the
+// altimeter setting of the SSA (Sam, 1-1); "" on the TRACON's scope.
+func keyUpSSAWind(ctx *scope.Context) string {
+	ss := &ctx.Client.State
+	if !ss.KeyUpTowerScope() || ss.KeyUpCab == nil {
+		return ""
+	}
+	if m, ok := ss.METAR[ss.KeyUpCab.Airport]; ok {
+		for _, f := range strings.Fields(m.Raw) {
+			if strings.HasSuffix(f, "KT") {
+				return f + " "
+			}
+		}
+	}
+	return ""
 }

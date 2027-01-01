@@ -10,6 +10,7 @@ package sim
 // words for each are in speech/stt/phraseology_tower.go.
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -64,7 +65,9 @@ func (s *Sim) cabCallApplies(ac *Aircraft, topic string) bool {
 	case "LAND":
 		return c.Land == "" && (c.Phase == CabFinal || c.Phase == CabVFR)
 	case "CLEAR", "GROUND":
-		return c.Phase == CabClear
+		return c.Phase == CabClear || c.Partial
+	case "HELLO":
+		return c.Phase == CabHoldShort && !c.LUAW && !c.Takeoff || c.Phase == CabTaxi
 	case "INBOUND":
 		return c.Phase == CabVFR && !c.Air.Bravo && c.Air.Entry == ""
 	case "ENTRY":
@@ -96,6 +99,12 @@ func (s *Sim) cabFrequency(cab *KeyUpCab, ac *Aircraft) {
 		return
 	}
 	to := c.SwitchTo
+	if len(c.Queued) > 0 {
+		return
+	}
+	if c.Partial && len(c.Cross) > 0 && cab.isGround(to) && cab.isLocal(TCP(ac.ControllerFrequency)) {
+		return // "cross 36C, contact ground": once it is across
+	}
 	c.SwitchTo = ""
 	if to == "DEP" {
 		c.Called["DEPSWITCHED"] = s.State.SimTime
@@ -114,7 +123,7 @@ func (s *Sim) cabFrequency(cab *KeyUpCab, ac *Aircraft) {
 		return
 	}
 	s.setControllerFrequency(ac, ControlPosition(to))
-	for _, k := range []string{"READY", "TOWER", "CLEAR", "GROUND", "CROSS", "FINAL", "LAND", "TAXI"} {
+	for _, k := range []string{"READY", "TOWER", "CLEAR", "GROUND", "CROSS", "FINAL", "LAND", "TAXI", "HELLO"} {
 		delete(c.Called, k)
 	}
 	c.NextCall = s.State.SimTime.Add(s.Rand.DurationRange(2*time.Second, 6*time.Second))
@@ -152,7 +161,11 @@ func (s *Sim) cabRampName(ac *Aircraft) string {
 func (s *Sim) cabPilot(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 	c := ac.Cab
 	now := s.State.SimTime
-	if now.Before(c.NextCall) || c.SwitchTo != "" {
+	if now.Before(c.NextCall) || c.SwitchTo != "" && len(c.Queued) == 0 {
+		return
+	}
+	if c.Phase == CabClear && len(c.Queued) > 0 {
+		s.cabDoQueued(cab, sf, ac)
 		return
 	}
 	pos := TCP(ac.ControllerFrequency)
@@ -184,6 +197,10 @@ func (s *Sim) cabPilot(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 			return
 		}
 		st := sf.stand(c.Stand)
+		if st != nil && st.Push && s.cabPushBlocked(sf, ac) != nil {
+			c.NextCall = now.Add(s.Rand.DurationRange(8*time.Second, 20*time.Second))
+			return // somebody stands behind it: it does not ask yet
+		}
 		if st != nil && st.Push && st.OnTaxiway == "" {
 			// On to the ramp: nothing to ask ground for.
 			s.cabStartPush(cab, sf, ac)
@@ -193,7 +210,7 @@ func (s *Sim) cabPilot(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 			if c.since("PUSH", now) > time.Hour && !s.cabGroundTurn(cab) || c.since("PUSH", now) < 140*time.Second {
 				return
 			}
-			s.cabSay(ac, "PUSH", soon(), "at "+s.cabRampName(ac)+", [request push and start|ready to push] onto {twy}, "+info, st.OnTaxiway, c.Info)
+			s.cabSay(ac, "PUSH", soon(), "at "+s.cabRampName(ac)+", [request push and start|ready to push] onto {twy}, "+s.cabWants(ac)+info, st.OnTaxiway, c.Info)
 			return
 		}
 		if c.since("TAXI", now) > time.Hour && !s.cabGroundTurn(cab) || c.since("TAXI", now) < 140*time.Second {
@@ -213,7 +230,7 @@ func (s *Sim) cabPilot(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 		if vfr {
 			s.cabSay(ac, "TAXI", soon(), "{actype} at "+s.cabRampName(ac)+", ready to taxi, "+s.cabVFRWants(ac)+", "+info, ac.AircraftType, c.Info)
 		} else {
-			s.cabSay(ac, "TAXI", soon(), "at "+s.cabRampName(ac)+", ready to taxi, IFR to {airport}, "+info, ac.ArrivalAirport, c.Info)
+			s.cabSay(ac, "TAXI", soon(), "at "+s.cabRampName(ac)+", ready to taxi, IFR to {airport}, "+s.cabWants(ac)+info, ac.ArrivalAirport, c.Info)
 		}
 
 	case CabPushed:
@@ -222,9 +239,9 @@ func (s *Sim) cabPilot(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 			return
 		}
 		if _, asked := c.Called["PUSH"]; asked {
-			s.cabSay(ac, "TAXI", soon(), "[ready to taxi|ready for taxi|push complete, ready to taxi]")
+			s.cabSay(ac, "TAXI", soon(), "[ready to taxi|ready for taxi|push complete, ready to taxi]"+util.Select(c.Wants != "", ", "+strings.TrimSuffix(s.cabWants(ac), ", "), ""))
 		} else {
-			s.cabSay(ac, "TAXI", soon(), "at "+s.cabRampName(ac)+", [ready to taxi|taxi], "+info, c.Info)
+			s.cabSay(ac, "TAXI", soon(), "at "+s.cabRampName(ac)+", [ready to taxi|taxi], "+s.cabWants(ac)+info, c.Info)
 		}
 
 	case CabTaxi, CabTaxiIn:
@@ -238,6 +255,14 @@ func (s *Sim) cabPilot(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 			return
 		}
 		delete(c.Told, "ATTWY")
+		if c.Partial && cab.isGround(pos) && c.since("CLEAR", now) > time.Hour {
+			at, args := "on {twy}", []any{util.Select(c.Path.nameAt(c.S) != "", c.Path.nameAt(c.S), "the taxiway")}
+			if c.ClearOf != "" {
+				at, args = "[clear of|across] {rwy} at {twy}", append([]any{c.ClearOf}, args...)
+			}
+			s.cabSay(ac, "CLEAR", soon(), at+", [taxi|going] to "+s.cabRampName(ac), args...)
+			return
+		}
 		h, last, ok := c.nextHold(sf)
 		if !ok || last || c.V > 0.5 || c.HoldPos || c.crossingCleared(h.Runway) || c.BlockedBy != "" {
 			delete(c.Told, "ATHOLD")
@@ -248,6 +273,11 @@ func (s *Sim) cabPilot(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 		}
 		if !c.told("ATHOLD") {
 			c.Told["ATHOLD"] = now
+			if cab.isLocal(pos) && !cab.UserGround && c.since("HELLO", now) > time.Hour && !c.told("MONITOR") {
+				// Ground sent it to local for the crossing.
+				s.cabSay(ac, "HELLO", soon(), "holding short [of|] runway {rwy} at {twy}", cab.runwayName(sf, h.Runway), h.Twy)
+				return
+			}
 		}
 		if now.Sub(c.Told["ATHOLD"]) > 35*time.Second && c.since("CROSS", now) > 90*time.Second {
 			s.cabSay(ac, "CROSS", soon(), "holding short [of|] runway {rwy} at {twy}", cab.runwayName(sf, h.Runway), h.Twy)
@@ -264,14 +294,21 @@ func (s *Sim) cabPilot(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 			}
 			return
 		}
-		wait := 100 * time.Second
 		if c.told("MONITOR") {
-			wait = 1000 * time.Hour
-			if now.Sub(c.Since) > 100*time.Second && c.since("READY", now) > 100*time.Second {
-				wait = 0
+			return // it listens, however long it takes (Sam, 1-1)
+		}
+		if !cab.UserGround {
+			// Sent over by the sim's ground: it checks in with its callsign,
+			// and only asks when it waits for very long.
+			if c.since("READY", now) > time.Hour {
+				s.cabSay(ac, "READY", soon(), "")
+				return
+			}
+			if c.since("READY", now) < 7*time.Minute {
+				return
 			}
 		}
-		if c.since("READY", now) > wait {
+		if c.since("READY", now) > 100*time.Second {
 			if vfr {
 				s.cabSay(ac, "READY", soon(), "holding short [of|] runway {rwy} at {twy}, ready for departure, "+s.cabVFRWants(ac), c.Runway, h.Twy)
 			} else {
@@ -317,12 +354,12 @@ func (s *Sim) cabPilot(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 	case CabClear:
 		if cab.isLocal(pos) {
 			if now.Sub(c.Since) > 40*time.Second && c.since("GROUND", now) > 120*time.Second {
-				s.cabSay(ac, "GROUND", soon(), "clear of {rwy} at {twy}, [over to ground|want us with ground]?", c.Runway, util.Select(c.ExitTwy != "", c.ExitTwy, "the turnoff"))
+				s.cabSay(ac, "GROUND", soon(), c.clearOf()+", [over to ground|want us with ground]?", c.clearArgs()...)
 			}
 			return
 		}
 		if c.since("CLEAR", now) > 90*time.Second {
-			s.cabSay(ac, "CLEAR", soon(), "[clear of|off of|clear] {rwy} at {twy}, [taxi|going] to "+s.cabRampName(ac), c.Runway, util.Select(c.ExitTwy != "", c.ExitTwy, "the turnoff"))
+			s.cabSay(ac, "CLEAR", soon(), c.clearOf()+", [taxi|going] to "+s.cabRampName(ac), c.clearArgs()...)
 		}
 
 	case CabClimb:
@@ -333,6 +370,55 @@ func (s *Sim) cabPilot(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
 	case CabVFR:
 		s.cabVFRPilot(cab, sf, ac, soon, info)
 	}
+}
+
+// cabWants is what the pilot of a freighter adds who wants the crossing
+// runway.
+func (s *Sim) cabWants(ac *Aircraft) string {
+	if w := ac.Cab.Wants; w != "" && w != ac.Cab.Runway {
+		return "[request|we'd like|requesting] runway " + w + ", "
+	}
+	return ""
+}
+
+// cabDoQueued carries out what the controller said during the rollout. The
+// pilot read it back then, and only speaks up if it does not work.
+func (s *Sim) cabDoQueued(cab *KeyUpCab, sf *Surface, ac *Aircraft) {
+	c := ac.Cab
+	queued := c.Queued
+	c.Queued, s.keyUpCommands = nil, nil
+	for _, q := range queued {
+		s.keyUpCommands = append(s.keyUpCommands, "TW/"+q)
+	}
+	for _, q := range queued {
+		f := strings.Split(q, "/")
+		if _, no := s.cabInstruction(cab, sf, ac, f[0], f[1:]).(speech.Refusal); no {
+			c.SwitchTo = ""
+			s.cabSay(ac, "GROUND", 0, c.clearOf()+", [say again the taxi instructions|where would you like us to go]?", c.clearArgs()...)
+			return
+		}
+	}
+}
+
+// clearOf and clearArgs are where a pilot says it is after landing.
+func (c *KeyUpCabAC) clearOf() string {
+	switch {
+	case c.ClearOf != "":
+		return "[clear of|across] {rwy}"
+	case c.Path == nil && len(c.Via) > 0:
+		return "on {twy}"
+	}
+	return "[clear of|off of|clear] {rwy} at {twy}"
+}
+
+func (c *KeyUpCabAC) clearArgs() []any {
+	switch {
+	case c.ClearOf != "":
+		return []any{c.ClearOf}
+	case c.Path == nil && len(c.Via) > 0:
+		return []any{c.Via[len(c.Via)-1]}
+	}
+	return []any{c.Runway, util.Select(c.ExitTwy != "", c.ExitTwy, "the turnoff")}
 }
 
 // cabJitter is a number from 0 to 1 that stays the same for an aircraft.
@@ -518,8 +604,8 @@ func (s *Sim) keyUpCabCommand(tcw TCW, ac *Aircraft, command string) (speech.Com
 		f := strings.Split(rest, "/")
 		return do(func() speech.CommandIntent { return s.cabInstruction(cab, sf, ac, f[0], f[1:]) })
 	}
-	if c.Phase == CabClimb || c.Flown {
-		return nil, false, nil // vice flies it
+	if c.Phase == CabClimb || c.Flown || command == "X" {
+		return nil, false, nil // vice flies it, or deletes it
 	}
 	if cab.at().ClassC && ac.FlightRules == av.FlightRulesVFR && !c.onSurface() && command != "ROB" && cab.user(TCP(ac.ControllerFrequency)) {
 		c.Air.Bravo = true // answered: that is enough in Class C
@@ -530,8 +616,11 @@ func (s *Sim) keyUpCabCommand(tcw TCW, ac *Aircraft, command string) (speech.Com
 	case command == "FC" || command == "TO":
 		return do(func() speech.CommandIntent { return s.cabInstruction(cab, sf, ac, "CTC", []string{"T"}) })
 	case strings.HasPrefix(command, "SAYAGAIN") || command == "AFF" || command == "SA" || command == "SS" || command == "SH" ||
-		strings.HasPrefix(command, "SQ") || command == "ID":
+		strings.HasPrefix(command, "SQ") || command == "ID" || command == "SAC":
 		return nil, false, nil
+	case strings.HasPrefix(command, "TRAFFIC"):
+		c.Told["TRF"] = s.State.SimTime
+		return nil, false, nil // vice's pilots look for it
 	case command == "CLB":
 		return do(func() speech.CommandIntent { return s.cabInstruction(cab, sf, ac, "BRAVO", nil) })
 	case command == "ROB":
@@ -597,6 +686,36 @@ func (s *Sim) cabInstruction(cab *KeyUpCab, sf *Surface, ac *Aircraft, what stri
 	} else if what == "CONT" && !ground {
 		what = "CONTAPP"
 	}
+	// Said while it is still rolling out: it does that once it is clear.
+	if c.Phase == CabRollout {
+		switch what {
+		case "TAXI", "RAMP":
+			if via := arg(args, 1); rwy == "" && via != "" {
+				if reply := s.cabNoSuchTaxiway(cab, sf, ac, cabVia(via)); reply != nil {
+					return reply
+				}
+				c.Queued = []string{"RAMP//" + via}
+				for _, cmd := range s.keyUpCommands {
+					if strings.HasPrefix(cmd, "TW/HST/") {
+						c.Queued = append(c.Queued, strings.TrimPrefix(cmd, "TW/"))
+					}
+				}
+				return cabReadback("[taxi via|via] {twy}", strings.Join(cabVia(via), " "))
+			}
+		case "HST":
+			if len(c.Queued) > 0 {
+				return cabReadback("hold short [of|] {twy}", rwy)
+			}
+		case "X":
+			if strip := sf.StripOf(rwy); strip != "" && strip != sf.StripOf(c.Runway) {
+				c.Queued = []string{"X/" + rwy + "/" + arg(args, 1)}
+				if at := arg(args, 1); at != "" {
+					return cabReadback("[cross|crossing] runway {rwy} at {twy}", rwy, at)
+				}
+				return cabReadback("[cross|crossing] runway {rwy}", rwy)
+			}
+		}
+	}
 	classC := cab.at().ClassC
 	if classC && vfr && !ground && what != "OUTSIDE" {
 		a.Bravo = true // the tower answered it: it may come in (7110.65 7-8-4)
@@ -620,14 +739,20 @@ func (s *Sim) cabInstruction(cab *KeyUpCab, sf *Surface, ac *Aircraft, what stri
 			}
 			s.cabTransponderOn(ac)
 			s.cabStartPush(cab, sf, ac)
+			waits := func(back speech.CommandIntent) speech.CommandIntent {
+				if o := s.cabPushBlocked(sf, ac); o != nil {
+					return keyUpIntents{back, cabReadback(", [we'll wait for the {actype} behind us|once the {actype} behind us is gone]", o.AircraftType)}
+				}
+				return back
+			}
 			if ok {
 				c.PushHdg = h
 				if face[0] == '@' {
-					return cabReadback("push and start approved, facing " + cabCompass(cabCompass8[face[1:]]))
+					return waits(cabReadback("push and start approved, facing " + cabCompass(cabCompass8[face[1:]])))
 				}
-				return cabReadback("push and start approved, facing {twy}", face)
+				return waits(cabReadback("push and start approved, facing {twy}", face))
 			}
-			return cabReadback("[push and start approved|push approved]")
+			return waits(cabReadback("[push and start approved|push approved]"))
 		case c.Phase == CabPushing || c.Phase == CabPushed:
 			return cabReadback("[we're already pushing|already off the gate]")
 		}
@@ -639,7 +764,7 @@ func (s *Sim) cabInstruction(cab *KeyUpCab, sf *Surface, ac *Aircraft, what stri
 	case "TAXI":
 		via := cabVia(arg(args, 1))
 		if rwy == "" {
-			rwy = c.Runway
+			rwy = s.cabRunwayOfVia(cab, sf, c.Runway, via)
 		}
 		if !ground {
 			return cabUnable("[we're in the air|say again?]")
@@ -674,6 +799,7 @@ func (s *Sim) cabInstruction(cab *KeyUpCab, sf *Surface, ac *Aircraft, what stri
 		}
 		c.setPhase(CabTaxi, now)
 		c.NextCall = now.Add(10 * time.Second)
+		s.cabPreferredHint(cab, ac, rwy)
 		if len(via) == 0 {
 			return cabReadback("[taxi to runway|runway] {rwy}", rwy)
 		}
@@ -688,13 +814,47 @@ func (s *Sim) cabInstruction(cab *KeyUpCab, sf *Surface, ac *Aircraft, what stri
 		if reply := s.cabNoSuchTaxiway(cab, sf, ac, via); reply != nil {
 			return reply
 		}
+		// A part of the way: "taxi via Sierra, hold short of Bravo".
+		short := ""
+		for _, cmd := range s.keyUpCommands {
+			if t, ok := strings.CutPrefix(cmd, "TW/HST/"); ok {
+				short = t
+			}
+		}
+		part := func() speech.CommandIntent {
+			if !cab.isLocal(TCP(ac.ControllerFrequency)) && short == "" || !s.cabRoutePartial(cab, sf, ac, via, short) {
+				return nil
+			}
+			c.HoldPos, c.HoldTwy, c.Cross = false, "", nil
+			c.setPhase(CabTaxiIn, now)
+			return cabReadback("[taxi via|via] {twy}", strings.Join(via, " "))
+		}
+		if short != "" {
+			if back := part(); back != nil {
+				return back
+			}
+		}
 		if !s.cabRouteToStand(cab, sf, ac, via) {
 			*c = old
+			if back := part(); back != nil {
+				return back
+			}
 			return cabUnable("[unable that route|we can't get there that way], say again the taxi route")
+		}
+		if _, _, _, gap := cabRouteGap(sf, c.Path, c.P, via); gap && cab.isLocal(TCP(ac.ControllerFrequency)) {
+			fits := *c
+			*c = old
+			if back := part(); back != nil {
+				return back
+			}
+			*c = fits
 		}
 		if reply := s.cabGapReply(cab, sf, ac, via); reply != nil {
 			*c = old
 			return reply
+		}
+		if c.Planned {
+			s.cabUnplan(ac)
 		}
 		c.HoldPos, c.HoldTwy, c.Cross = false, "", nil
 		c.setPhase(CabTaxiIn, now)
@@ -749,6 +909,16 @@ func (s *Sim) cabInstruction(cab *KeyUpCab, sf *Surface, ac *Aircraft, what stri
 		if strip := sf.StripOf(rwy); strip == "" {
 			return cabUnable("cross which runway?")
 		} else if !slices.Contains(c.Cross, strip) {
+			if (c.Phase == CabClear || c.Partial) && cab.isLocal(TCP(ac.ControllerFrequency)) &&
+				!slices.ContainsFunc(c.pathHolds(), func(h PathHold) bool { return h.Runway == strip && h.D > c.S }) {
+				// Local has an arrival cross the next parallel itself.
+				if !s.cabRouteAcross(cab, sf, ac, strip, arg(args, 1)) && !s.cabRouteAcross(cab, sf, ac, strip, "") {
+					return cabUnable("[unable, we can't get to runway {rwy} from here|we don't see how to cross runway {rwy} from here]", rwy)
+				}
+				c.HoldTwy = ""
+				c.setPhase(CabTaxiIn, now)
+				c.NextCall = now.Add(10 * time.Second)
+			}
 			c.Cross = append(c.Cross, strip)
 			s.cabUserCrosses(cab, sf, ac, strip)
 		}
@@ -841,7 +1011,7 @@ func (s *Sim) cabInstruction(cab *KeyUpCab, sf *Surface, ac *Aircraft, what stri
 		case rwy != first:
 			return cabUnable("[we have {fix} as the first fix|our first fix is {fix}]", first)
 		}
-		return cabReadback("R NAV to {fix}", first)
+		return cabReadback("RNAV to {fix}", first)
 
 	case "TKO":
 		if isHelicopter(ac) && c.Phase <= CabPushed {
@@ -1003,7 +1173,9 @@ func (s *Sim) cabInstruction(cab *KeyUpCab, sf *Surface, ac *Aircraft, what stri
 			}
 		}
 		side := map[string]string{"L": "left ", "R": "right "}[arg(args, 0)]
-		if t := arg(args, 1); t != "" {
+		if t := arg(args, 1); t == "" && side != "" {
+			return cabReadback("[turn off " + side + "when able|" + side + "when able]")
+		} else if t != "" {
 			return cabReadback(side+"[at|on] {twy}", t)
 		}
 		return cabReadback(side + "[turn off|when able]")
@@ -1185,6 +1357,9 @@ func (s *Sim) cabInstruction(cab *KeyUpCab, sf *Surface, ac *Aircraft, what stri
 // cabFirstFix is the first waypoint of an RNAV departure, "" for one that is
 // not on an RNAV SID.
 func (s *Sim) cabFirstFix(ac *Aircraft) string {
+	if c, sf := ac.Cab, s.cabSurface(); c != nil && sf != nil && sf.StripOf(c.Runway) == sf.StripOf(s.KeyUpCab.at().Crossing) {
+		return "" // runway heading
+	}
 	if len(ac.SID) < 5 || s.KeyUpCab.at().Gates[ac.SID[:5]] == "" || ac.FlightRules != av.FlightRulesIFR {
 		return ""
 	}
@@ -1289,6 +1464,14 @@ func (s *Sim) cabContact(cab *KeyUpCab, ac *Aircraft, what, who string) speech.C
 	if TCP(ac.ControllerFrequency) == to {
 		return cabUnable("[we're with you on this frequency|we're on your frequency already]")
 	}
+	if z := cab.at().LocalTaxi; who == "G" && z != nil && c.Phase == CabClear && z.In(c.P) && !cab.oneMind(to, TCP(ac.ControllerFrequency)) && !cab.Warned["LOCALTAXI"] {
+		if cab.Warned == nil {
+			cab.Warned = make(map[string]bool)
+		}
+		cab.Warned["LOCALTAXI"] = true
+		s.cabHint(cab, ac, fmt.Sprintf("%s: taxiway %s between the parallels is Local's. Have it cross runway %s, or taxi via %s to hold short of %s, before you send it to ground",
+			ac.ADSBCallsign, z.Name, cab.runwayName(s.cabSurface(), s.cabSurface().StripOf(z.Across)), z.Name, z.Short))
+	}
 	if what == "MON" {
 		c.Told["MONITOR"] = s.State.SimTime
 	} else {
@@ -1299,6 +1482,49 @@ func (s *Sim) cabContact(cab *KeyUpCab, ac *Aircraft, what, who string) speech.C
 		return cabReadback(verb+"[over to "+name+"|"+name+" on {freq}|"+name+"]", ctrl.Frequency)
 	}
 	return cabReadback(verb + name)
+}
+
+func (c *KeyUpCabAC) pathHolds() []PathHold {
+	if c.Path == nil {
+		return nil
+	}
+	return c.Path.Holds
+}
+
+// cabRunwayOfVia is the runway a taxi clearance without one is for: the one
+// the last taxiway leads to, if that is not the one it has ("taxi November,
+// Mike one" is to 36L).
+func (s *Sim) cabRunwayOfVia(cab *KeyUpCab, sf *Surface, has string, via []string) string {
+	if len(via) == 0 {
+		return has
+	}
+	strips := map[string]bool{}
+	for _, h := range sf.Holds {
+		if sf.holdTwy[h.Node] == via[len(via)-1] {
+			strips[h.Runway] = true
+		}
+	}
+	if len(strips) != 1 || strips[sf.StripOf(has)] {
+		return has
+	}
+	for strip := range strips {
+		if rwy := cab.runwayName(sf, strip); rwy != strip {
+			return rwy
+		}
+	}
+	return has
+}
+
+// cabPreferredHint says so when ground sends an aircraft to another runway
+// than the one for its departure (Sam, 1-1); 9/27 is for who asks for it.
+func (s *Sim) cabPreferredHint(cab *KeyUpCab, ac *Aircraft, rwy string) {
+	c := ac.Cab
+	want := cab.preferredRunway(ac)
+	if want == "" || want == rwy || c.Wants == rwy || rwy == cab.at().Crossing || !cab.user(TCP(ac.ControllerFrequency)) || c.told("PREF") {
+		return
+	}
+	c.Told["PREF"] = s.State.SimTime
+	s.cabHint(cab, ac, fmt.Sprintf("%s: the %s departure (%s) normally goes from runway %s", ac.ADSBCallsign, ac.SID, c.Fix, want))
 }
 
 // cabNextGround is the ground an aircraft is sent to: the one whose part it

@@ -152,6 +152,7 @@ func (sp *Scope) drawSSAList(ctx *scope.Context, pw [2]float32, listStyle render
 		if filter.All || filter.Time {
 			text += ctx.InterpolatedSimTime.UTC().Format("1504/05 ")
 		}
+		text += keyUpSSAWind(ctx)
 		if filter.All || filter.Altimeter {
 			if metar, ok := ctx.Client.State.METAR[systemAltimeter(ctx)]; ok {
 				text += fmt.Sprintf("%4.2f", metar.Altimeter_inHg())
